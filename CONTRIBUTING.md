@@ -47,7 +47,7 @@ symphonia (no system FFmpeg), cpal, rubato, rtrb, lofty, rusqlite (`bundled`, FT
 - Cover edge cases, not just the happy path: empty and single-item inputs, boundaries, missing or malformed tags, unusual sample rates and formats, non-UTF-8 paths, and interactions such as editing the queue mid-playback.
 - Test observable behavior through public APIs rather than implementation details, so tests survive refactors.
 - Prefer properties over examples: state a rule that holds for every input and let `proptest` generate the inputs. Common shapes are round trips (save then load), invariants (a sort is a permutation ordered by its key, widths fill the row), model tests (random edit sequences on `Queue` compared with plain lists), hostile input (any bytes never panic), and clamps.
-- Before adding a `#[test]`, look for a property, model, or table that already states the rule, and extend it: a variant in its generator, a line in its oracle (e.g. `sort_key` in `browse_test.rs`), or a row in its table. Build generators from `ALL` arrays so new variants are covered without new tests. Shared generators (`arb_tracks`, `arb_grouping`, …) live in `test_util`.
+- Before adding a `#[test]`, look for a property, model, or table that already states the rule, and extend it: a variant in its generator, a line in its oracle (e.g. `sort_key` in `tests/browse/catalog_test.rs`), or a row in its table. Build generators from `ALL` arrays so new variants are covered without new tests. Shared generators (`arb_tracks`, `arb_grouping`, …) live in `test_util`.
 - Keep example tests for what a generator can't express well: file-system and platform cases (links, non-UTF-8 paths), migrations, and slow end-to-end flows.
 - Every bug fix comes with a test that fails without the fix. A pinned case in an existing table or a committed `proptest-regressions/` seed counts.
 - `just test` runs everything. Run one crate's tests with `cargo test -p lune-core` or `cargo test -p lune-engine`, and one test with `cargo test -p lune-engine a_queue_edit`.
@@ -67,10 +67,10 @@ symphonia (no system FFmpeg), cpal, rubato, rtrb, lofty, rusqlite (`bundled`, FT
 
 ## Adding a browsable field
 
-A field the filter pane can group by (`Field` in `crates/core/src/browse.rs`):
+A field the filter pane can group by. Its definition goes in `crates/core/src/browse/field.rs` and its grouping in `browse/grouping.rs`; `browse/catalog.rs`, which builds the panes from those definitions, doesn't change:
 
-1. Add the variant to `Field`, `Field::ALL`, and `field_count` in `browse_test.rs`, and give it an entry in `Field::def`: where its key comes from, its label, and its placeholder when the tag is missing. A text field only needs `key`, `label`, and `missing` on top of `FieldDef::TEXT`.
-2. Add a `Grouping` variant that lists it (to `Grouping::ALL`, `Grouping::def`, and `grouping_count`), and its title in `Tab::title` in `crates/app/src/sources_model.rs`. The grouping bar lists `Grouping::ALL` through `SourcesModel`, so it gets a button without other changes.
+1. Add the variant to `Field`, `Field::ALL`, and `field_count` in `tests/browse/field_test.rs`, and give it an entry in `Field::def`: where its key comes from, its label, and its placeholder when the tag is missing. A text field only needs `key`, `label`, and `missing` on top of `FieldDef::TEXT`.
+2. Add a `Grouping` variant that lists it (to `Grouping::ALL`, `Grouping::def`, and `grouping_count` in `tests/browse/grouping_test.rs`), and its title in `Tab::title` in `crates/app/src/sources_model.rs`. The grouping bar lists `Grouping::ALL` through `SourcesModel`, so it gets a button without other changes.
 3. If the data isn't on `ListTrack` yet: add it to `ListTrack` and `LIST_TRACK_COLUMNS` in `query.rs`, write a migration in `db.rs`, read it in `tags.rs`, and bump `READER_VERSION`.
 
-The proptests in `browse_test.rs` run over `Grouping::ALL`, so the new grouping is tested without new tests.
+The proptests in `tests/browse/catalog_test.rs` run over `Grouping::ALL`, so the new grouping is tested without new tests.
