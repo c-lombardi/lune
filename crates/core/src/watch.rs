@@ -53,8 +53,13 @@ impl FolderWatcher {
             };
             match watcher.watch(&root, RecursiveMode::Recursive) {
                 Ok(()) => roots.push(root),
-                // On Linux this is usually the inotify watch limit.
-                Err(err) => failed.push((folder.clone(), CoreError::Watch(err.to_string()))),
+                // On Linux this is usually the inotify watch limit. Watches
+                // added before it stay unless removed, using up the limit
+                // with events for a root no longer reported.
+                Err(err) => {
+                    let _ = watcher.unwatch(&root);
+                    failed.push((folder.clone(), CoreError::Watch(err.to_string())));
+                }
             }
         }
         // Ends when the watcher is dropped, which drops the sender.

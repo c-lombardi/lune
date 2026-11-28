@@ -690,6 +690,46 @@ fn a_folder_unavailable_at_startup_is_watched_once_it_is_scanned() {
     assert_eq!(h.library_size(), 2);
 }
 
+// inotify refuses a folder it can't read; making one needs `std::os::unix`.
+// Root (as in the Linux CI container) reads it anyway, so there it checks
+// nothing.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_folder_that_cant_be_watched_is_tried_once_at_startup_and_again_by_the_next_scan() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new();
+    let locked = dir.path().join("locked");
+    std::fs::create_dir(&locked).unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read_dir(&locked).is_ok() {
+        return;
+    }
+    Settings {
+        library_folders: vec![locked.clone()],
+        ..Settings::default()
+    }
+    .save(&Harness::config(&dir))
+    .unwrap();
+    let h = Harness::start(dir);
+    let watch_attempts = || {
+        let mut attempts = 0;
+        h.wait_for(|u| match u {
+            Update::Status(Some(status)) => {
+                attempts += usize::from(status == "Setting up folder watching");
+                None
+            }
+            Update::Status(None) => Some(()),
+            _ => None,
+        });
+        attempts
+    };
+    let at_startup = watch_attempts();
+    h.service.send(Job::RescanAll);
+    let by_the_next_scan = watch_attempts();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!((at_startup, by_the_next_scan), (1, 1));
+}
+
 #[test]
 fn a_removed_folder_added_again_starts_unscanned() {
     let dir = two_folders();

@@ -111,6 +111,7 @@ impl LibraryService {
                     now: Box::new(now),
                     watchers: Vec::new(),
                     unwatched: Vec::new(),
+                    scans: 0,
                     jobs: watcher_jobs,
                     notify: Box::new(notify),
                     left_out: Arc::default(),
@@ -146,8 +147,12 @@ struct Worker {
     rescan_every: Duration,
     now: Box<dyn Fn() -> SystemTime + Send>,
     watchers: Vec<FolderWatcher>,
-    /// Folders that couldn't be watched, tried again before their next scan.
-    unwatched: Vec<PathBuf>,
+    /// Folders that couldn't be watched, each with how many scans had
+    /// started then. One is tried again before a scan of it that starts
+    /// later, so not by the scan already due (at startup, or of a folder just
+    /// added), which would walk it twice for nothing.
+    unwatched: Vec<(PathBuf, u64)>,
+    scans: u64,
     jobs: Sender<Job>,
     notify: Box<dyn Fn(Update) + Send>,
     /// What the scans saw but didn't add, as [`Update::LeftOut`] sends it.
@@ -406,19 +411,19 @@ impl Worker {
             let _ = jobs.send(Job::Rescan(dirs));
         }) {
             Ok((watcher, failed)) => {
-                // Dropped if it watches nothing, so a retry that fails again
-                // doesn't keep whatever watches it managed to add.
                 if failed.len() < folders.len() {
                     self.watchers.push(watcher);
                 }
                 for (folder, err) in failed {
                     tracing::warn!(%err, folder = %folder.display(), "not watching folder");
-                    self.unwatched.push(folder);
+                    self.unwatched.push((folder, self.scans));
                 }
             }
             Err(err) => {
                 tracing::warn!(%err, "not watching the library folders");
-                self.unwatched.extend(folders);
+                let scans = self.scans;
+                self.unwatched
+                    .extend(folders.into_iter().map(|folder| (folder, scans)));
             }
         }
     }
@@ -427,12 +432,15 @@ impl Worker {
     /// are there now (a drive mounted since), before they are scanned, so
     /// no change after the scan is missed.
     fn retry_watching(&mut self, dirs: &[PathBuf]) {
-        let (retry, still): (Vec<PathBuf>, Vec<PathBuf>) = mem::take(&mut self.unwatched)
+        let scans = self.scans;
+        let (retry, still): (Vec<_>, Vec<_>) = mem::take(&mut self.unwatched)
             .into_iter()
-            .partition(|folder| dirs.contains(folder) && folder.is_dir());
+            .partition(|(folder, failed_at)| {
+                *failed_at < scans && dirs.contains(folder) && folder.is_dir()
+            });
         self.unwatched = still;
         if !retry.is_empty() {
-            self.start_watching(retry);
+            self.start_watching(retry.into_iter().map(|(folder, _)| folder).collect());
         }
     }
 
@@ -446,6 +454,7 @@ impl Worker {
                 .collect(),
         );
         self.retry_watching(&dirs);
+        self.scans += 1;
         let mut changed = false;
         let mut recorded = false;
         let mut left_out_changed = false;

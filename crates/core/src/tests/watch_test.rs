@@ -268,6 +268,35 @@ fn a_missing_folder_is_reported_and_the_rest_are_watched() {
     assert_eq!(failed[0].0, missing);
 }
 
+// inotify refuses a folder it can't read; making one needs `std::os::unix`.
+// Root (as in the Linux CI container) reads it anyway, so there it checks
+// nothing.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_folder_that_cant_be_watched_is_reported_as_given() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new();
+    let locked = dir.path().join("locked");
+    std::fs::create_dir(&locked).unwrap();
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(&locked, &link).unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read_dir(&locked).is_ok() {
+        return;
+    }
+    let started = FolderWatcher::start(
+        std::slice::from_ref(&link),
+        Duration::from_millis(100),
+        |_| {},
+    );
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (_watcher, failed) = started.unwrap();
+    let [(folder, CoreError::Watch(_))] = failed.as_slice() else {
+        panic!("{failed:?}");
+    };
+    assert_eq!(folder, &link);
+}
+
 proptest! {
     #[test]
     fn collapsing_keeps_the_outermost_directories_sorted_and_covering_every_one(
