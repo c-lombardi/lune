@@ -23,6 +23,7 @@ mod preferences;
 mod properties_model;
 mod property;
 mod queue_model;
+mod selection;
 mod session;
 mod sort_menu;
 mod sources_model;

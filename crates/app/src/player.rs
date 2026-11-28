@@ -7,7 +7,9 @@
     reason = "the CXX-Qt bridge below generates its FFI glue as unsafe code"
 )]
 
-use std::collections::BTreeSet;
+mod opening;
+mod volume;
+
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,12 +18,15 @@ use std::time::{Duration, Instant};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QList, QString, QUrl};
-use lune_core::{Catalog, ListId, Queue, QueueItem, SlotId, TrackRef, View};
-use lune_engine::{EntryId, OutputKind, PlaybackState, Player, PlayerConfig, Status};
+use lune_core::{ListId, Queue, SlotId, TrackRef};
+use lune_engine::{EntryId, OutputKind, PlaybackState, Player, PlayerConfig};
 
+use self::opening::{Finished, Opening, Resume, resume_from};
+use self::volume::Volume;
 use crate::media_controls::{self, MediaCommand, MediaControls, NowPlaying, Playback};
 use crate::preferences::with_store;
 use crate::property::set;
+use crate::selection::{Selection, index, queue_slots, selected_tracks, selection};
 use crate::session::{self, Change, Save};
 use crate::{covers, format, ticker};
 
@@ -289,80 +294,6 @@ impl cxx_qt::Initialize for qobject::PlayerController {
 
 fn apply_gapless(player: &Player) {
     log_err(player.set_gapless(with_store(|store| store.settings().gapless)));
-}
-
-/// Rows of one of the lists QML shows tracks in, ascending and without
-/// repeats.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Selection {
-    /// Indices into the main pane's view.
-    View(Vec<usize>),
-    Queue(Vec<usize>),
-}
-
-impl Selection {
-    /// Negative rows are left out.
-    pub fn new(source: &str, rows: impl IntoIterator<Item = i32>) -> Option<Self> {
-        let rows: Vec<usize> = rows
-            .into_iter()
-            .filter_map(index)
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        match source {
-            "view" => Some(Self::View(rows)),
-            "queue" => Some(Self::Queue(rows)),
-            _ => {
-                tracing::error!(source, "no such track list");
-                None
-            }
-        }
-    }
-
-    /// Its tracks, in order. Rows past the end of the list are left out.
-    pub fn tracks(&self, catalog: &Catalog, view: &View, queue: &[QueueItem]) -> Vec<TrackRef> {
-        match self {
-            Self::View(rows) => rows_of(&view.tracks, rows)
-                .filter_map(|&i| catalog.track(i))
-                .map(|t| TrackRef {
-                    id: t.id,
-                    path: t.path.clone(),
-                })
-                .collect(),
-            Self::Queue(rows) => rows_of(queue, rows)
-                .map(|item| TrackRef {
-                    id: item.track_id,
-                    path: item.path.clone(),
-                })
-                .collect(),
-        }
-    }
-}
-
-fn rows_of<'a, T>(list: &'a [T], rows: &'a [usize]) -> impl Iterator<Item = &'a T> {
-    rows.iter().filter_map(|&row| list.get(row))
-}
-
-fn index(i: i32) -> Option<usize> {
-    usize::try_from(i).ok()
-}
-
-fn selection(source: &QString, rows: &QList<i32>) -> Option<Selection> {
-    Selection::new(&source.to_string(), rows.iter().copied())
-}
-
-fn queue_slots(queue: &Queue, rows: &QList<i32>) -> Vec<SlotId> {
-    let rows = rows.iter().filter_map(|&row| index(row));
-    rows.filter_map(|row| queue.items().get(row))
-        .map(|item| item.slot)
-        .collect()
-}
-
-/// `None` until the library has loaded.
-fn selected_tracks(selection: &Selection) -> Option<Vec<TrackRef>> {
-    let catalog = session::catalog()?;
-    let queue = session::lock_queue();
-    Some(selection.tracks(&catalog, &session::view(), queue.items()))
 }
 
 impl qobject::PlayerController {
@@ -926,154 +857,8 @@ impl qobject::PlayerController {
 const POLL_PLAYING: Duration = Duration::from_millis(100);
 const POLL_STOPPED: Duration = Duration::from_millis(250);
 
-const REOPEN_EVERY: Duration = Duration::from_secs(2);
-/// Longest wait between tries while no output opens, e.g. on a machine
-/// without sound.
-const REOPEN_AT_MOST_EVERY: Duration = Duration::from_secs(30);
-
-/// Where a new output goes on from: the entry heard, its position, and
-/// whether it was playing (a paused one waits to be resumed).
-type Resume = (EntryId, Duration, bool);
-
-/// When to open the output, and what the next one goes on from.
-#[derive(Debug, Default)]
-struct Opening {
-    running: bool,
-    /// Asked for while one was running, which then opens with out of date
-    /// settings, so it is opened again.
-    again: bool,
-    last_start: Option<Instant>,
-    /// Opens failed in a row; each one waits twice as long.
-    failures: u32,
-    /// Kept until an output opens, so one that fails to open doesn't lose it.
-    resume: Option<Resume>,
-}
-
-#[derive(Debug, PartialEq)]
-enum Finished<T, E> {
-    /// With what opened, if it did, to close.
-    Again(Option<T>),
-    /// With what to go on from.
-    Opened(T, Option<Resume>),
-    /// And whether it's the first failure in a row.
-    Failed(E, bool),
-}
-
-impl Opening {
-    /// Whether to start an open now; else one is running, and another
-    /// follows it.
-    fn start(&mut self, resume: Option<Resume>, now: Instant) -> bool {
-        if resume.is_some() {
-            self.resume = resume;
-        }
-        if self.running {
-            self.again = true;
-            return false;
-        }
-        self.running = true;
-        self.last_start = Some(now);
-        true
-    }
-
-    fn finish<T, E>(&mut self, opened: Result<T, E>) -> Finished<T, E> {
-        self.running = false;
-        if std::mem::take(&mut self.again) {
-            return Finished::Again(opened.ok());
-        }
-        match opened {
-            Ok(opened) => {
-                self.failures = 0;
-                Finished::Opened(opened, self.resume.take())
-            }
-            Err(err) => {
-                self.failures = self.failures.saturating_add(1);
-                Finished::Failed(err, self.failures == 1)
-            }
-        }
-    }
-
-    /// Whether what the next output goes on from plays, if there is one.
-    fn resumes_playing(&self) -> Option<bool> {
-        self.resume.map(|(_, _, playing)| playing)
-    }
-
-    /// Pauses or unpauses what the next output goes on from, so a pause
-    /// while there is no output isn't undone when one opens.
-    fn toggle_resume(&mut self) -> Option<bool> {
-        let (_, _, playing) = self.resume.as_mut()?;
-        *playing = !*playing;
-        Some(*playing)
-    }
-
-    fn seek_resume(&mut self, position: Duration) {
-        if let Some((_, at, _)) = &mut self.resume {
-            *at = position;
-        }
-    }
-
-    /// The user chose what plays while there was no output, so the next
-    /// one doesn't go back to where the old one was. Returns whether there
-    /// was somewhere to go back to.
-    fn forget_resume(&mut self) -> bool {
-        self.resume.take().is_some()
-    }
-
-    /// Whether to open the output again: there is none, it failed, or it
-    /// plays in place of the preferred device, which is back. At most once
-    /// per [`REOPEN_EVERY`], doubled for each open that failed in a row.
-    fn due(&self, status: Option<&Status>, now: Instant) -> bool {
-        let wanted = status.is_none_or(|status| status.output_failed || status.preferred_back);
-        let wait = REOPEN_EVERY
-            .saturating_mul(2u32.saturating_pow(self.failures))
-            .min(REOPEN_AT_MOST_EVERY);
-        !self.running
-            && wanted
-            && self
-                .last_start
-                .is_none_or(|at| now.duration_since(at) >= wait)
-    }
-}
-
-fn resume_from(status: &Status) -> Option<Resume> {
-    let entry = status.entry?;
-    Some((
-        entry,
-        status.position,
-        status.state == PlaybackState::Playing,
-    ))
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Volume {
-    level: f64,
-    muted: bool,
-}
-
-impl Volume {
-    /// Choosing a level unmutes, so the change is heard. A non-finite level
-    /// changes nothing.
-    fn set_level(&mut self, level: f64) {
-        if level.is_finite() {
-            self.level = level.clamp(0.0, 1.0);
-            self.muted = false;
-        }
-    }
-
-    fn toggle_mute(&mut self) {
-        self.muted = !self.muted;
-    }
-
-    fn output(self) -> f64 {
-        if self.muted { 0.0 } else { self.level }
-    }
-}
-
 fn log_err(result: lune_engine::Result<()>) {
     if let Err(err) = result {
         tracing::error!(%err, "playback command failed");
     }
 }
-
-#[cfg(test)]
-#[path = "tests/player_test.rs"]
-mod tests;
