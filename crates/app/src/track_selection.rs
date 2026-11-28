@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicI64, Ordering};
 
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QList, QString};
@@ -29,6 +30,9 @@ pub mod qobject {
         #[qproperty(i32, count, READ, NOTIFY)]
         /// Changes with every change to the selection.
         #[qproperty(i32, revision, READ, NOTIFY)]
+        /// When rows were last selected, as a number that grows across
+        /// every selection in the app; 0 while nothing is selected.
+        #[qproperty(i64, selected_at, cxx_name = "selectedAt", READ, NOTIFY)]
         type TrackSelection = super::TrackSelectionRust;
     }
 
@@ -154,7 +158,19 @@ pub fn drop_line(row: usize, last_row: Option<usize>, drop_row: Option<usize>) -
 pub struct TrackSelectionRust {
     count: i32,
     revision: i32,
+    selected_at: i64,
     rows: Rows,
+}
+
+static SELECTIONS: AtomicI64 = AtomicI64::new(0);
+
+/// `selectedAt` after an edit leaves `rows` selected.
+fn selected_at(rows: &Rows) -> i64 {
+    if rows.len() > 0 {
+        SELECTIONS.fetch_add(1, Ordering::Relaxed) + 1
+    } else {
+        0
+    }
 }
 
 fn index(i: i32) -> Option<usize> {
@@ -180,6 +196,8 @@ impl qobject::TrackSelection {
         set!(self, count, count_changed, count);
         let revision = self.revision.wrapping_add(1);
         set!(self, revision, revision_changed, revision);
+        let selected_at = selected_at(&self.rows);
+        set!(self, selected_at, selected_at_changed, selected_at);
     }
 
     fn click(self: Pin<&mut Self>, row: i32, extend: bool, toggle: bool) {

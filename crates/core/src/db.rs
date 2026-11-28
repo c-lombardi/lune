@@ -256,6 +256,16 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE queue_state ADD COLUMN repeat INTEGER NOT NULL DEFAULT 0;
     "#,
+    // v16: everything each file's tags hold (`TrackDetails` as JSON), for
+    // Properties. Reader version 3 reads it, so the next scan fills it in. A
+    // migration that rebuilds `tracks` the way v14 does deletes these rows
+    // with it (the foreign key cascades), so it must reset `reader_version`.
+    r#"
+    CREATE TABLE track_tags (
+        track_id INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+        json     TEXT NOT NULL
+    );
+    "#,
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;

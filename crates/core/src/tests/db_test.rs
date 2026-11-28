@@ -199,6 +199,7 @@ fn a_v7_database_rereads_every_file_once_to_fill_in_bit_rates() {
          ALTER TABLE albums DROP COLUMN genre;
          ALTER TABLE queue_state DROP COLUMN resume_ms;
          ALTER TABLE queue_state DROP COLUMN repeat;
+         DROP TABLE track_tags;
          {UNDO_V12}
          PRAGMA user_version = 7;"
     ))
@@ -237,6 +238,7 @@ fn a_v8_database_rereads_every_file_once() {
          ALTER TABLE albums DROP COLUMN genre;
          ALTER TABLE queue_state DROP COLUMN resume_ms;
          ALTER TABLE queue_state DROP COLUMN repeat;
+         DROP TABLE track_tags;
          {UNDO_V12}
          PRAGMA user_version = 8;"
     ))
@@ -272,6 +274,7 @@ fn a_v9_database_rereads_every_file_once_to_fill_in_genres() {
          UPDATE tracks SET reader_version = 1;
          ALTER TABLE queue_state DROP COLUMN resume_ms;
          ALTER TABLE queue_state DROP COLUMN repeat;
+         DROP TABLE track_tags;
          {UNDO_V12}
          PRAGMA user_version = 9;"
     ))
@@ -282,6 +285,40 @@ fn a_v9_database_rereads_every_file_once_to_fill_in_genres() {
     assert_eq!(quick(&mut conn).updated, 1);
     let jazz = Some("Jazz".to_owned());
     assert_eq!(genres(&conn), (jazz.clone(), jazz));
+    assert_eq!(quick(&mut conn).updated, 0);
+}
+
+#[test]
+fn a_v15_database_rereads_every_file_once_to_store_its_tags() {
+    let dir = crate::test_util::TempDir::new();
+    dir.write("1.wav", &crate::test_util::wav_bytes(1000));
+    let mut conn = open_in_memory().unwrap();
+    let quick = |conn: &mut Connection| {
+        crate::scan::scan(conn, dir.path(), crate::ScanMode::Quick, &mut |_| {}).unwrap()
+    };
+    let details = |conn: &Connection| {
+        let id = crate::query::track_list(conn).unwrap()[0].id;
+        crate::query::track_properties(conn, id)
+            .unwrap()
+            .unwrap()
+            .details
+    };
+    quick(&mut conn);
+    conn.execute_batch(
+        "DROP TABLE track_tags;
+         UPDATE tracks SET reader_version = 2;
+         PRAGMA user_version = 15;",
+    )
+    .unwrap();
+
+    migrate(&conn).unwrap();
+    assert_eq!(details(&conn), None);
+    assert_eq!(quick(&mut conn).updated, 1);
+    let stored = details(&conn).unwrap();
+    assert_eq!(
+        (stored.file_type.as_str(), stored.properties.channels),
+        ("Wav", Some(1))
+    );
     assert_eq!(quick(&mut conn).updated, 0);
 }
 

@@ -3,10 +3,12 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::SystemTime;
 
-use rusqlite::{Connection, Row, RowIndex, named_params};
+use rusqlite::{Connection, OptionalExtension, Row, RowIndex, named_params};
+use serde::Serialize;
 
 use crate::Result;
 use crate::scan::unix_ns;
+use crate::tag_details::TrackDetails;
 
 /// Track order within an album: disc (missing = 1), then track number
 /// (missing last), then path. The single definition of album order: every
@@ -127,6 +129,40 @@ pub struct MissingTrack {
     pub album: String,
     /// When a scan first found it gone, in nanoseconds since the Unix epoch.
     pub missing_ns: i64,
+}
+
+/// Everything the library knows about one track, for Properties.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TrackProperties {
+    pub id: i64,
+    /// As stored; always UTF-8, since non-UTF-8 names aren't added.
+    pub path: String,
+    pub size: u64,
+    /// Times in nanoseconds since the Unix epoch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modified_ns: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub added_ns: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub played_ns: Option<i64>,
+    /// When a scan first found it gone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missing_ns: Option<i64>,
+    pub codec: String,
+    pub duration_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sample_rate: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bitrate_kbps: Option<u32>,
+    /// `None` until a scan by this version reads the file.
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub details: Option<TrackDetails>,
+}
+
+impl TrackProperties {
+    pub fn to_json(&self) -> Result<String> {
+        Ok(serde_json::to_string_pretty(self)?)
+    }
 }
 
 /// Reads a non-negative integer column. SQLite has no unsigned type; negative
@@ -264,6 +300,45 @@ pub(crate) fn missing_tracks(conn: &Connection) -> Result<Vec<MissingTrack>> {
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub(crate) fn track_properties(conn: &Connection, id: i64) -> Result<Option<TrackProperties>> {
+    let found = conn
+        .prepare_cached(
+            "SELECT t.id, t.path, t.size, t.mtime_ns, t.added_ns, t.played_ns, t.missing_ns,
+                    t.codec, t.duration_ms, t.sample_rate, t.bitrate_kbps, d.json
+             FROM tracks t LEFT JOIN track_tags d ON d.track_id = t.id
+             WHERE t.id = :id",
+        )?
+        .query_row(named_params! { ":id": id }, |row| {
+            let properties = TrackProperties {
+                id: row.get("id")?,
+                path: row.get("path")?,
+                size: get_u64(row, "size")?,
+                // 0 is an unreadable time, and -1 marks rows to re-read (v8).
+                modified_ns: row.get::<_, Option<i64>>("mtime_ns")?.filter(|&ns| ns > 0),
+                added_ns: row.get("added_ns")?,
+                played_ns: row.get("played_ns")?,
+                missing_ns: row.get("missing_ns")?,
+                codec: row.get("codec")?,
+                duration_ms: get_u64(row, "duration_ms")?,
+                sample_rate: row.get("sample_rate")?,
+                bitrate_kbps: row.get("bitrate_kbps")?,
+                details: None,
+            };
+            Ok((properties, row.get::<_, Option<String>>("json")?))
+        })
+        .optional()?;
+    let Some((mut properties, json)) = found else {
+        return Ok(None);
+    };
+    // Unreadable stored tags leave the rest of the track's properties to show.
+    properties.details = json.and_then(|json| {
+        serde_json::from_str(&json)
+            .inspect_err(|err| tracing::warn!(id, %err, "could not read a track's stored tags"))
+            .ok()
+    });
+    Ok(Some(properties))
 }
 
 pub(crate) fn record_play(conn: &Connection, track_id: i64, at: SystemTime) -> Result<()> {

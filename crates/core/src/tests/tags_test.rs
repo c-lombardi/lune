@@ -1,0 +1,119 @@
+use super::*;
+use crate::test_util::{
+    TempDir, flac_with_comments, id3_frame, id3_tag, m4a_with_tags, mp3, wav_bytes,
+};
+
+fn entry(tag: &str, key: &str, value: &str) -> TagEntry {
+    TagEntry {
+        tag: tag.to_owned(),
+        key: key.to_owned(),
+        value: Some(value.to_owned()),
+        bytes: None,
+    }
+}
+
+#[test]
+fn a_flacs_comments_are_stored_whole_including_keys_lofty_has_no_name_for() {
+    let dir = TempDir::new();
+    let lyrics = "la ".repeat(100_000);
+    let path = dir.write(
+        "1.flac",
+        &flac_with_comments(
+            "enc",
+            &[
+                ("TITLE", "Song"),
+                ("ARTIST", "A"),
+                ("ARTIST", "B"),
+                ("DISCOGS_RELEASE_ID", "42"),
+                ("LYRICS", &lyrics),
+            ],
+        ),
+    );
+
+    let meta = read_track_meta(&path).unwrap();
+    assert_eq!(meta.title.as_deref(), Some("Song"));
+    let name = "Vorbis comments";
+    assert_eq!(
+        meta.details.tags,
+        [
+            entry(name, "Vendor", "enc"),
+            entry(name, "TITLE", "Song"),
+            entry(name, "ARTIST", "A"),
+            entry(name, "ARTIST", "B"),
+            entry(name, "DISCOGS_RELEASE_ID", "42"),
+            entry(name, "LYRICS", &lyrics),
+        ]
+    );
+    assert_eq!(meta.details.file_type, "Flac");
+    assert_eq!(
+        (
+            meta.details.properties.sample_rate,
+            meta.details.properties.channels,
+            meta.details.properties.bit_depth,
+        ),
+        (Some(44_100), Some(2), Some(16))
+    );
+}
+
+#[test]
+fn an_mp3s_id3v2_frames_are_stored_with_custom_ones() {
+    let dir = TempDir::new();
+    let frames = [
+        id3_frame(4, b"TIT2", 0, b"\x03Song\0"),
+        id3_frame(4, b"TXXX", 0, b"\x03MY OWN KEY\0mine"),
+    ];
+    let path = dir.write("1.mp3", &mp3(id3_tag(4, 0, &frames, 0)));
+
+    let meta = read_track_meta(&path).unwrap();
+    assert_eq!(meta.title.as_deref(), Some("Song"));
+    assert_eq!(
+        meta.details.tags,
+        [
+            entry("ID3v2.4", "TIT2", "Song"),
+            entry("ID3v2.4", "TXXX:MY OWN KEY", "mine"),
+        ]
+    );
+    assert_eq!(meta.details.properties.duration_ms, meta.duration_ms);
+}
+
+#[test]
+fn a_file_without_tags_has_its_properties_and_no_entries() {
+    let dir = TempDir::new();
+    let path = dir.write("1.wav", &wav_bytes(44_100));
+
+    let details = read_track_meta(&path).unwrap().details;
+    assert!(details.tags.is_empty() && details.pictures.is_empty());
+    assert_eq!(details.file_type, "Wav");
+    assert_eq!(details.properties.duration_ms, 1000);
+    assert_eq!(details.properties.channels, Some(1));
+}
+
+#[test]
+fn an_m4as_atoms_are_stored_with_freeform_ones() {
+    let dir = TempDir::new();
+    let path = dir.write(
+        "1.m4a",
+        &m4a_with_tags(&[(b"\xA9nam", "Song")], &[("MOOD", "calm")]),
+    );
+
+    let meta = read_track_meta(&path).unwrap();
+    assert_eq!(meta.title.as_deref(), Some("Song"));
+    assert_eq!(
+        meta.details.tags,
+        [
+            entry("MP4", "©nam", "Song"),
+            entry("MP4", "----:com.apple.iTunes:MOOD", "calm"),
+        ]
+    );
+    assert_eq!(meta.details.file_type, "Mp4");
+}
+
+#[test]
+fn id3v2_3_frames_are_named_as_lofty_upgrades_them() {
+    let dir = TempDir::new();
+    let frames = [id3_frame(3, b"TYER", 0, b"\x001999\0")];
+    let path = dir.write("1.mp3", &mp3(id3_tag(3, 0, &frames, 0)));
+
+    let tags = read_track_meta(&path).unwrap().details.tags;
+    assert_eq!(tags, [entry("ID3v2.3", "TDRC", "1999")]);
+}

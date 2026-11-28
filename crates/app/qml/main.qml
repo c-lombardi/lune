@@ -127,6 +127,16 @@ ApplicationWindow {
         sequences: [StandardKey.Find]
         onActivated: filterPane.focusSearch()
     }
+    // Ctrl+I is Cmd+I on macOS, Get Info there.
+    Shortcut {
+        id: propertiesKey
+        sequence: "Ctrl+I"
+        autoRepeat: false
+        onActivated: TrackProperties.showSelected(trackPane.selectedTrackId(),
+                                                  trackPane.selectedAt,
+                                                  queuePane.selectedTrackId(),
+                                                  queuePane.visible ? queuePane.selectedAt : 0)
+    }
     // Only name the menu items' keys for the shortcut list, which reads
     // each key from its Shortcut so it shows what this platform binds.
     Shortcut {
@@ -156,6 +166,7 @@ ApplicationWindow {
             [previousKey.nativeText, qsTr("Previous track")],
             [nextKey.nativeText, qsTr("Next track")],
             [findKey.nativeText, qsTr("Search")],
+            [propertiesKey.nativeText, qsTr("Properties of the selected track")],
             [qsTr("Esc"), qsTr("Clear the search (while typing in it)")],
             [qsTr("Up / Down"), qsTr("Previous or next entry in the filter list")],
             [qsTr("Return"), qsTr("Press the focused speaker or queue button")],
@@ -192,6 +203,12 @@ ApplicationWindow {
         anchors.centerIn: parent
         width: Math.min(720, window.width - 40)
         height: Math.min(560, window.height - 40)
+    }
+
+    PropertiesDialog {
+        anchors.centerIn: parent
+        width: Math.min(720, window.width - 40)
+        height: Math.min(640, window.height - 40)
     }
 
     ColumnLayout {

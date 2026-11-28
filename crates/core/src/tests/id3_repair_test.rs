@@ -1,29 +1,9 @@
 use super::*;
 use crate::tags::{read_cover, read_track_meta};
-use crate::test_util::TempDir;
+use crate::test_util::{TempDir, id3_frame as frame, id3_tag as tag, mp3, mp3_audio as audio};
 use proptest::prelude::*;
 
 const COVER: &[u8] = b"not really a jpeg";
-
-/// MPEG-1 Layer III frames at 128 kbps and 44.1 kHz, enough for lofty to find
-/// the audio and estimate a duration.
-fn audio() -> Vec<u8> {
-    let mut frame = vec![0; 417];
-    frame[..4].copy_from_slice(&[0xFF, 0xFB, 0x90, 0x64]);
-    frame.repeat(20)
-}
-
-fn frame(major: u8, id: &[u8; 4], format_flags: u8, body: &[u8]) -> Vec<u8> {
-    let size = u32::try_from(body.len()).unwrap();
-    let mut frame = id.to_vec();
-    frame.extend(match major {
-        3 => size.to_be_bytes(),
-        _ => to_syncsafe(size),
-    });
-    frame.extend([0, format_flags]);
-    frame.extend(body);
-    frame
-}
 
 /// A UTF-16 text frame body; `stray` adds the extra null some taggers write
 /// after the terminator.
@@ -38,30 +18,6 @@ fn utf16(encoding: u8, text: &str, stray: bool) -> Vec<u8> {
         body.push(0);
     }
     body
-}
-
-fn extended_header(major: u8) -> Vec<u8> {
-    match major {
-        3 => vec![0, 0, 0, 6, 0, 0, 0, 0, 0, 0],
-        _ => vec![0, 0, 0, 6, 1, 0],
-    }
-}
-
-fn tag(major: u8, flags: u8, frames: &[Vec<u8>], padding: usize) -> Vec<u8> {
-    let mut body = Vec::new();
-    if flags & EXTENDED_HEADER != 0 {
-        body.extend(extended_header(major));
-    }
-    body.extend(frames.concat());
-    body.resize(body.len() + padding, 0);
-    let mut tag = vec![b'I', b'D', b'3', major, 0, flags];
-    tag.extend(to_syncsafe(u32::try_from(body.len()).unwrap()));
-    tag.extend(body);
-    tag
-}
-
-fn mp3(tag: Vec<u8>) -> Vec<u8> {
-    [tag, audio()].concat()
 }
 
 fn picture_frame(major: u8) -> Vec<u8> {
@@ -111,6 +67,11 @@ fn a_file_with_odd_length_utf16_text_frames_is_read_with_its_tags_and_cover() {
         assert!(meta.duration_ms > 0);
         assert!(meta.art.is_some());
         assert_eq!(read_cover(&path).unwrap().as_deref(), Some(COVER));
+        let tags = &meta.details.tags;
+        let title = tags.iter().find(|e| e.key == "TIT2").unwrap();
+        assert_eq!(title.value.as_deref(), Some("VIPs (Demo)"));
+        assert_eq!(title.tag, format!("ID3v2.{major}"));
+        assert_eq!(meta.details.pictures.len(), 1);
     }
 }
 

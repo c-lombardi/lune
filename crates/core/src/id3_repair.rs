@@ -6,13 +6,14 @@ use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use lofty::config::ParseOptions;
-use lofty::file::TaggedFile;
 use lofty::probe::Probe;
+
+use crate::tags::{Listing, Parsed, parse};
 
 const HEADER_LEN: usize = 10;
 const FRAME_HEADER_LEN: usize = 10;
 const UNSYNCHRONISATION: u8 = 0x80;
-const EXTENDED_HEADER: u8 = 0x40;
+pub(crate) const EXTENDED_HEADER: u8 = 0x40;
 const FOOTER: u8 = 0x10;
 const UTF16_WITH_BOM: u8 = 1;
 const UTF16_BE: u8 = 2;
@@ -20,7 +21,11 @@ const UTF16_BE: u8 = 2;
 /// Reads `path` with its tag repaired, for when lofty can't read the file
 /// itself. `None` when there is nothing to repair or lofty can't read the
 /// repaired file either. Only the tag is read into memory.
-pub(crate) fn read_repaired(path: &Path, options: ParseOptions) -> Option<TaggedFile> {
+pub(crate) fn read_repaired(
+    path: &Path,
+    options: ParseOptions,
+    listing: Listing,
+) -> Option<Parsed> {
     let mut file = File::open(path).ok()?;
     let mut header = [0; HEADER_LEN];
     file.read_exact(&mut header).ok()?;
@@ -33,14 +38,14 @@ pub(crate) fn read_repaired(path: &Path, options: ParseOptions) -> Option<Tagged
         .read_to_end(&mut tag)
         .ok()?;
     let repaired = repair(&tag)?;
-    let tagged = Probe::new(BufReader::new(Spliced::new(repaired, file)))
+    let probe = Probe::new(BufReader::new(Spliced::new(repaired, file)))
         .options(options)
         .guess_file_type()
-        .ok()?
-        .read()
         .ok()?;
+    let file_type = probe.file_type();
+    let parsed = parse(&mut probe.into_inner(), file_type, options, listing).ok()?;
     tracing::debug!(path = %path.display(), "read tags after repairing odd-length UTF-16 text frames");
-    Some(tagged)
+    Some(parsed)
 }
 
 /// The length of the ID3v2.3 or 2.4 tag `header` starts, header included,
@@ -182,7 +187,7 @@ fn syncsafe(bytes: [u8; 4]) -> Option<u32> {
 
 /// `n` must fit in 28 bits; callers pass a size no larger than one read with
 /// [`syncsafe`].
-fn to_syncsafe(n: u32) -> [u8; 4] {
+pub(crate) fn to_syncsafe(n: u32) -> [u8; 4] {
     [21, 14, 7, 0].map(|shift| ((n >> shift) & 0x7f) as u8)
 }
 

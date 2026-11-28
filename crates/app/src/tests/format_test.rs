@@ -22,6 +22,31 @@ fn missing_values_get_placeholders() {
 }
 
 #[test]
+fn file_sizes_use_decimal_units_with_one_decimal() {
+    for (bytes, shown) in [
+        (0, "0 bytes"),
+        (999, "999 bytes"),
+        (1000, "1.0 KB"),
+        (4_213_334, "4.2 MB"),
+        (999_950, "1.0 MB"),
+        (1_500_000_000, "1.5 GB"),
+        (u64::MAX, "18446744.1 TB"),
+    ] {
+        assert_eq!(file_size(bytes), shown, "{bytes}");
+    }
+}
+
+#[test]
+fn sample_rates_and_channels_read_naturally() {
+    assert_eq!(sample_rate(44_100), "44.1 kHz");
+    assert_eq!(sample_rate(48_000), "48 kHz");
+    assert_eq!(sample_rate(22_050), "22.05 kHz");
+    assert_eq!(channels(1), "1 (mono)");
+    assert_eq!(channels(2), "2 (stereo)");
+    assert_eq!(channels(6), "6");
+}
+
+#[test]
 fn filter_labels_depend_on_the_field() {
     let filter = |value, field, label: &str| Filter {
         value,

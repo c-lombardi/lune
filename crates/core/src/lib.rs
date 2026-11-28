@@ -17,6 +17,7 @@ mod scan;
 mod settings;
 #[cfg(feature = "synthetic")]
 mod synthetic;
+mod tag_details;
 mod tags;
 #[cfg(test)]
 #[path = "tests/test_util.rs"]
@@ -35,12 +36,13 @@ pub use paths::{
     LibraryLock, default_config_path, default_db_path, default_log_path, default_thumbnail_dir,
     lock_library, window_state_path,
 };
-pub use query::{AlbumRow, LibraryStats, ListTrack, MissingTrack};
+pub use query::{AlbumRow, LibraryStats, ListTrack, MissingTrack, TrackProperties};
 pub use queue::{Queue, QueueCursor, QueueItem, Repeat, SlotId, TrackRef};
 pub use scan::{LeftOut, LeftOutCounts, LeftOutReason, ScanMode, ScanProgress, ScanReport};
 pub use settings::{
     DEFAULT_SCROLL_SPEED, SCROLL_SPEEDS, Settings, add_folder, clamp_scroll_speed, remove_folder,
 };
+pub use tag_details::{AudioProperties, PictureInfo, TagEntry, TrackDetails};
 pub use tags::{EmbeddedArt, TrackMeta, is_audio_path, read_track_meta};
 pub use watch::{FolderWatcher, collapse_nested};
 pub use window_state::{BrowseState, MAX_VOLUME_PERCENT, WindowState};

@@ -4,7 +4,8 @@ import QtQuick.Controls
 import com.lune.player
 
 // What can be done with some rows of a track list. Items declared inside a
-// TrackMenu come after these. Play and Go to Album use the first row.
+// TrackMenu come after these. Play, Go to Album, and Properties use the
+// first row.
 Menu {
     id: trackMenu
     // The list the rows are in: "view" (the main pane) or "queue", as
@@ -69,6 +70,11 @@ Menu {
         text: qsTr("Go to Album")
         enabled: trackMenu.trackId >= 0
         onTriggered: Filters.showAlbum(trackMenu.trackId)
+    }
+    MenuItem {
+        text: qsTr("Properties…")
+        enabled: trackMenu.trackId >= 0
+        onTriggered: TrackProperties.show(trackMenu.trackId)
     }
 
     Component {

@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 use crate::query::ListTrack;
+use crate::tag_details::{TagEntry, TrackDetails};
 use crate::test_util::{TempDir, meta, non_utf8_name, wav_bytes};
 use crate::{db, query};
 
@@ -545,7 +546,18 @@ fn every_tag_comes_back_in_its_own_field() {
             hash: "abc".into(),
             mime: None,
         }),
+        details: TrackDetails {
+            file_type: "Flac".to_owned(),
+            tags: vec![TagEntry {
+                tag: "Vorbis comments".to_owned(),
+                key: "MOOD".to_owned(),
+                value: Some("calm".to_owned()),
+                bytes: None,
+            }],
+            ..TrackDetails::default()
+        },
     };
+    let details = tags.details.clone();
     let mut conn = db::open_in_memory().unwrap();
     scan_tags(&mut conn, &dir, &[("1.flac", tags)]);
     let id = query::track_list(&conn).unwrap()[0].id;
@@ -587,6 +599,25 @@ fn every_tag_comes_back_in_its_own_field() {
     assert!(track.added_ns.is_some_and(|added| added != unix_ns(played)));
     assert_eq!(query::album_tracks(&conn, track.album_id).unwrap(), list);
     assert_eq!(query::search(&conn, "title", 10).unwrap(), list);
+    let properties = query::track_properties(&conn, id).unwrap().unwrap();
+    assert_eq!(
+        properties,
+        query::TrackProperties {
+            id,
+            path: track.path.to_str().unwrap().to_owned(),
+            size: 0,
+            modified_ns: properties.modified_ns,
+            added_ns: track.added_ns,
+            played_ns: Some(unix_ns(played)),
+            missing_ns: None,
+            codec: "flac".to_owned(),
+            duration_ms: 234_567,
+            sample_rate: Some(48_000),
+            bitrate_kbps: Some(912),
+            details: Some(details),
+        }
+    );
+    assert!(properties.modified_ns.is_some());
 }
 
 #[test]
@@ -746,6 +777,10 @@ fn prune_removes_tracks_outside_the_folders_and_their_empty_albums() {
         query::search_ids(&conn, "dropped").unwrap().is_empty(),
         "FTS rows go too"
     );
+    let stored_tags: i64 = conn
+        .query_row("SELECT COUNT(*) FROM track_tags", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(stored_tags, 2, "stored tags go too");
 }
 
 #[test]
@@ -1572,6 +1607,24 @@ fn track_id(conn: &Connection, title: &str) -> i64 {
     .unwrap()
 }
 
+fn ids(conn: &Connection, sql: &str) -> Vec<i64> {
+    conn.prepare(sql)
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+fn track_ids(conn: &Connection) -> Vec<i64> {
+    ids(conn, "SELECT id FROM tracks ORDER BY id")
+}
+
+/// The tracks whose tags are stored.
+fn tag_rows(conn: &Connection) -> Vec<i64> {
+    ids(conn, "SELECT track_id FROM track_tags ORDER BY track_id")
+}
+
 #[test]
 fn forgetting_missing_tracks_deletes_only_those_asked_for_and_never_present_ones() {
     let dir = TempDir::new();
@@ -1590,6 +1643,7 @@ fn forgetting_missing_tracks_deletes_only_those_asked_for_and_never_present_ones
     assert_eq!(present_titles(&conn), ["keep"]);
     assert_eq!(forget_missing(&mut conn, Some(&[])).unwrap(), 0);
     assert_eq!(missing_titles(&conn), ["gone2"]);
+    assert_eq!(tag_rows(&conn), track_ids(&conn));
 }
 
 #[test]
@@ -1619,6 +1673,7 @@ fn forgetting_every_missing_track_drops_their_albums_and_covers() {
     assert!(query::missing_tracks(&conn).unwrap().is_empty());
     assert_eq!(album_count(&conn), 1);
     assert_eq!(art_hashes(&conn), ["kept"]);
+    assert_eq!(tag_rows(&conn), track_ids(&conn));
     assert_eq!(forget_missing(&mut conn, None).unwrap(), 0);
 }
 

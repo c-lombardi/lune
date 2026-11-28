@@ -53,6 +53,33 @@ pub fn bit_rate(kbps: Option<u32>) -> String {
     kbps.map_or_else(String::new, |kbps| format!("{kbps} kbps"))
 }
 
+/// In decimal units, as macOS and most Linux file managers show them.
+pub fn file_size(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if bytes < 1000 {
+        return format!("{bytes} bytes");
+    }
+    let mut size = bytes as f64 / 1000.0;
+    let mut unit = 0;
+    while size >= 999.95 && unit + 1 < UNITS.len() {
+        size /= 1000.0;
+        unit += 1;
+    }
+    format!("{size:.1} {}", UNITS[unit])
+}
+
+pub fn sample_rate(hz: u32) -> String {
+    format!("{} kHz", f64::from(hz) / 1000.0)
+}
+
+pub fn channels(count: u8) -> String {
+    match count {
+        1 => "1 (mono)".to_owned(),
+        2 => "2 (stereo)".to_owned(),
+        n => n.to_string(),
+    }
+}
+
 pub fn filter_label(filter: &Filter) -> String {
     if filter.value == FilterValue::All {
         return "All".to_owned();

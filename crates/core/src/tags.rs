@@ -1,17 +1,30 @@
 //! Files are opened with `File::open` (read-only). Never call lofty write APIs here.
 
 use std::fs::File;
-use std::io::{BufReader, Seek};
+use std::io::{BufReader, Read, Seek};
 use std::path::Path;
 
+use lofty::aac::AacFile;
+use lofty::ape::ApeFile;
 use lofty::config::ParseOptions;
+use lofty::error::FileParseError;
 use lofty::file::{AudioFile, FileType, TaggedFile};
+use lofty::flac::FlacFile;
+use lofty::iff::aiff::AiffFile;
+use lofty::iff::wav::WavFile;
 use lofty::mp4::{Mp4Codec, Mp4File};
+use lofty::mpeg::MpegFile;
+use lofty::musepack::MpcFile;
+use lofty::ogg::{OpusFile, SpeexFile, VorbisFile};
 use lofty::picture::{Picture, PictureType};
 use lofty::prelude::{Accessor, ItemKey, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::Tag;
+use lofty::wavpack::WavPackFile;
 
+use crate::tag_details::{
+    AudioProperties, Entries, PictureInfo, TagEntry, TrackDetails, file_type_name,
+};
 use crate::{CoreError, Result};
 
 /// File extensions the scanner picks up (lowercase). These are the formats
@@ -46,6 +59,7 @@ pub struct TrackMeta {
     pub sample_rate: Option<u32>,
     pub bitrate_kbps: Option<u32>,
     pub art: Option<EmbeddedArt>,
+    pub details: TrackDetails,
 }
 
 /// A reference to embedded cover art. The image itself is not stored; it is
@@ -59,43 +73,34 @@ pub struct EmbeddedArt {
 
 /// Bump when [`read_track_meta`] returns new or different data: the next scan
 /// re-reads every track stored by an older version.
-pub(crate) const READER_VERSION: i64 = 2;
+pub(crate) const READER_VERSION: i64 = 3;
 
 pub fn read_track_meta(path: &Path) -> Result<TrackMeta> {
-    let io_err = |source| CoreError::Io {
-        path: path.to_path_buf(),
-        source,
-    };
-    let tag_err = |cause| CoreError::Tags {
-        path: path.to_path_buf(),
-        cause,
-    };
-
-    let file = File::open(path).map_err(io_err)?;
     let options = ParseOptions::new()
         .read_properties(true)
         .read_cover_art(true);
-    let probe = Probe::new(BufReader::new(file))
-        .options(options)
-        .guess_file_type()
-        .map_err(io_err)?;
-
-    // The generic properties don't say whether an MP4 holds AAC or ALAC, so MP4
-    // files are read through `Mp4File` to get the codec.
-    let (tagged, mp4_codec) = if probe.file_type() == Some(FileType::Mp4) {
-        let mut reader = probe.into_inner();
-        reader.rewind().map_err(io_err)?;
-        let mp4 = Mp4File::read_from(&mut reader, options).map_err(tag_err)?;
-        let codec = mp4.properties().codec();
-        (TaggedFile::from(mp4), codec)
-    } else {
-        (read_tagged(path, probe, options)?, None)
-    };
+    let Parsed {
+        tagged,
+        native,
+        mp4_codec,
+    } = read_parsed(path, options, Listing::Entries)?;
 
     let props = tagged.properties();
     let tag = tagged.primary_tag().or_else(|| tagged.first_tag());
 
     let text = |f: fn(&Tag) -> Option<String>| tag.and_then(f).filter(|s| !s.trim().is_empty());
+
+    let details = TrackDetails {
+        file_type: file_type_name(tagged.file_type()).to_owned(),
+        properties: AudioProperties::of(props),
+        tags: native,
+        pictures: tagged
+            .tags()
+            .iter()
+            .flat_map(Tag::pictures)
+            .map(PictureInfo::of)
+            .collect(),
+    };
 
     Ok(TrackMeta {
         title: text(|t| t.title().map(|s| s.into_owned())),
@@ -109,25 +114,149 @@ pub fn read_track_meta(path: &Path) -> Result<TrackMeta> {
             .map(|d| i32::from(d.year))
             .filter(|y| *y > 0),
         genre: text(|t| t.genre().map(|s| s.into_owned())),
-        duration_ms: u64::try_from(props.duration().as_millis()).unwrap_or(u64::MAX),
+        duration_ms: details.properties.duration_ms,
         codec: codec_name(tagged.file_type(), mp4_codec),
         sample_rate: props.sample_rate(),
         bitrate_kbps: props.audio_bitrate().filter(|&kbps| kbps > 0),
         art: tag.and_then(embedded_art),
+        details,
     })
 }
 
-fn read_tagged(
-    path: &Path,
-    probe: Probe<BufReader<File>>,
+/// Whether [`parse`] lists the entries of a file's own tags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Listing {
+    Entries,
+    Skip,
+}
+
+/// A file as lofty reads it, and every entry of its own tags unless they
+/// were skipped.
+pub(crate) struct Parsed {
+    pub(crate) tagged: TaggedFile,
+    pub(crate) native: Vec<TagEntry>,
+    /// The generic properties don't say whether an MP4 holds AAC or ALAC.
+    mp4_codec: Option<Mp4Codec>,
+}
+
+/// Goes through [`crate::id3_repair`] when lofty rejects the file's ID3v2 tag.
+fn read_parsed(path: &Path, options: ParseOptions, listing: Listing) -> Result<Parsed> {
+    let io_err = |source| CoreError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    let file = File::open(path).map_err(io_err)?;
+    let probe = Probe::new(BufReader::new(file))
+        .options(options)
+        .guess_file_type()
+        .map_err(io_err)?;
+    let file_type = probe.file_type();
+    let tag_err = |cause| CoreError::Tags {
+        path: path.to_path_buf(),
+        cause,
+    };
+    match parse(&mut probe.into_inner(), file_type, options, listing) {
+        Ok(parsed) => Ok(parsed),
+        // An MP4 file has no ID3v2 tag to repair.
+        Err(cause) if file_type == Some(FileType::Mp4) => Err(tag_err(cause)),
+        Err(cause) => {
+            crate::id3_repair::read_repaired(path, options, listing).ok_or_else(|| tag_err(cause))
+        }
+    }
+}
+
+/// Reads `reader` as a `file_type` file. Each format is read through its
+/// own type, before it becomes a [`TaggedFile`], to list its tags in full.
+pub(crate) fn parse<R: Read + Seek>(
+    reader: &mut R,
+    file_type: Option<FileType>,
     options: ParseOptions,
-) -> Result<TaggedFile> {
-    probe.read().or_else(|cause| {
-        crate::id3_repair::read_repaired(path, options).ok_or_else(|| CoreError::Tags {
-            path: path.to_path_buf(),
-            cause,
+    listing: Listing,
+) -> std::result::Result<Parsed, FileParseError> {
+    fn read<F: AudioFile + Into<TaggedFile>, R: Read + Seek>(
+        reader: &mut R,
+        options: ParseOptions,
+        listing: Listing,
+        list: impl FnOnce(&F, &mut Entries),
+    ) -> std::result::Result<Parsed, FileParseError> {
+        let file = F::read_from(reader, options)?;
+        let mut entries = Entries::new();
+        if listing == Listing::Entries {
+            list(&file, &mut entries);
+        }
+        Ok(Parsed {
+            tagged: file.into(),
+            native: entries.into_vec(),
+            mp4_codec: None,
         })
-    })
+    }
+
+    match file_type {
+        Some(FileType::Mp4) => {
+            let mp4 = Mp4File::read_from(reader, options)?;
+            let mut entries = Entries::new();
+            if listing == Listing::Entries {
+                entries.ilst(mp4.ilst());
+            }
+            let mp4_codec = mp4.properties().codec();
+            Ok(Parsed {
+                tagged: mp4.into(),
+                native: entries.into_vec(),
+                mp4_codec,
+            })
+        }
+        Some(FileType::Mpeg) => read(reader, options, listing, |f: &MpegFile, e| {
+            e.id3v2(f.id3v2());
+            e.ape(f.ape());
+            e.id3v1(f.id3v1());
+        }),
+        Some(FileType::Flac) => read(reader, options, listing, |f: &FlacFile, e| {
+            e.vorbis(f.vorbis_comments());
+            e.id3v2(f.id3v2());
+        }),
+        Some(FileType::Aac) => read(reader, options, listing, |f: &AacFile, e| {
+            e.id3v2(f.id3v2());
+            e.id3v1(f.id3v1());
+        }),
+        Some(FileType::Wav) => read(reader, options, listing, |f: &WavFile, e| {
+            e.id3v2(f.id3v2());
+            e.riff_info(f.riff_info());
+        }),
+        Some(FileType::Aiff) => read(reader, options, listing, |f: &AiffFile, e| {
+            e.id3v2(f.id3v2());
+            e.aiff_text(f.text_chunks());
+        }),
+        Some(FileType::Vorbis) => read(reader, options, listing, |f: &VorbisFile, e| {
+            e.vorbis(Some(f.vorbis_comments()));
+        }),
+        Some(FileType::Opus) => read(reader, options, listing, |f: &OpusFile, e| {
+            e.vorbis(Some(f.vorbis_comments()));
+        }),
+        Some(FileType::Speex) => read(reader, options, listing, |f: &SpeexFile, e| {
+            e.vorbis(Some(f.vorbis_comments()));
+        }),
+        Some(FileType::Ape) => read(reader, options, listing, |f: &ApeFile, e| {
+            e.ape(f.ape());
+            e.id3v2(f.id3v2());
+            e.id3v1(f.id3v1());
+        }),
+        Some(FileType::Mpc) => read(reader, options, listing, |f: &MpcFile, e| {
+            e.ape(f.ape());
+            e.id3v2(f.id3v2());
+            e.id3v1(f.id3v1());
+        }),
+        Some(FileType::WavPack) => read(reader, options, listing, |f: &WavPackFile, e| {
+            e.ape(f.ape());
+            e.id3v1(f.id3v1());
+        }),
+        // Not a format lofty reads without a custom resolver, which Lune
+        // doesn't register: the probe reports why.
+        _ => Probe::new(reader).read().map(|tagged| Parsed {
+            tagged,
+            native: Vec::new(),
+            mp4_codec: None,
+        }),
+    }
 }
 
 fn codec_name(file_type: FileType, mp4_codec: Option<Mp4Codec>) -> String {
@@ -161,21 +290,10 @@ fn cover(tag: &Tag) -> Option<&Picture> {
 
 /// The bytes of the file's cover image (the one [`TrackMeta::art`] refers to).
 pub fn read_cover(path: &Path) -> Result<Option<Vec<u8>>> {
-    let file = File::open(path).map_err(|source| CoreError::Io {
-        path: path.to_path_buf(),
-        source,
-    })?;
     let options = ParseOptions::new()
         .read_properties(false)
         .read_cover_art(true);
-    let probe = Probe::new(BufReader::new(file))
-        .options(options)
-        .guess_file_type()
-        .map_err(|source| CoreError::Io {
-            path: path.to_path_buf(),
-            source,
-        })?;
-    let tagged = read_tagged(path, probe, options)?;
+    let tagged = read_parsed(path, options, Listing::Skip)?.tagged;
     let tag = tagged.primary_tag().or_else(|| tagged.first_tag());
     Ok(tag.and_then(cover).map(|p| p.data().to_vec()))
 }
@@ -187,3 +305,7 @@ fn embedded_art(tag: &Tag) -> Option<EmbeddedArt> {
         mime: picture.mime_type().map(|m| m.as_str().to_owned()),
     })
 }
+
+#[cfg(test)]
+#[path = "tests/tags_test.rs"]
+mod tests;

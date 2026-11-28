@@ -20,6 +20,9 @@ pub enum CoreError {
         cause: lofty::error::FileParseError,
     },
 
+    #[error("could not convert a track's tags to or from JSON: {0}")]
+    TagsJson(#[from] serde_json::Error),
+
     #[error("the tag parser panicked on {0}")]
     TagPanic(PathBuf),
 

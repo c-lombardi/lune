@@ -44,6 +44,7 @@ fn main() -> std::io::Result<()> {
             "src/player.rs",
             "src/playlists_model.rs",
             "src/preferences.rs",
+            "src/properties_model.rs",
             "src/queue_model.rs",
             "src/sources_model.rs",
             "src/track_selection.rs",

@@ -26,6 +26,19 @@ fn arb_op() -> impl Strategy<Value = Op> {
     ]
 }
 
+fn apply(rows: &mut Rows, op: &Op) {
+    match *op {
+        Op::Click {
+            row,
+            extend,
+            toggle,
+        } => rows.click(row, extend, toggle),
+        Op::Keep(row) => rows.keep(row),
+        Op::Range(start, count) => rows.select_range(start, count),
+        Op::Clear => rows.clear(),
+    }
+}
+
 proptest! {
     #[test]
     fn each_click_changes_the_selection_as_file_managers_do(
@@ -65,12 +78,7 @@ proptest! {
                     BTreeSet::new()
                 }
             };
-            match *op {
-                Op::Click { row, extend, toggle } => rows.click(row, extend, toggle),
-                Op::Keep(row) => rows.keep(row),
-                Op::Range(start, count) => rows.select_range(start, count),
-                Op::Clear => rows.clear(),
-            }
+            apply(&mut rows, op);
             prop_assert_eq!(rows.rows().collect::<BTreeSet<_>>(), expected.clone(), "{:?}", op);
             prop_assert_eq!(rows.len(), rows.rows().count());
             for row in 0..14 {
@@ -82,6 +90,21 @@ proptest! {
                 };
                 prop_assert_eq!(rows.dragged(row), dragged);
             }
+        }
+    }
+
+    // Ctrl+I's rule: of the main pane and the queue, the one selected in last.
+    #[test]
+    fn the_selection_edited_last_has_the_latest_selected_at(
+        ops in prop::collection::vec((0..2usize, arb_op()), 0..30),
+    ) {
+        let mut panes = [Rows::default(), Rows::default()];
+        let mut stamps = [0, 0];
+        for (pane, op) in &ops {
+            apply(&mut panes[*pane], op);
+            stamps[*pane] = selected_at(&panes[*pane]);
+            prop_assert_eq!(stamps[*pane] == 0, panes[*pane].len() == 0);
+            prop_assert!(stamps[*pane] == 0 || stamps[*pane] > stamps[1 - pane]);
         }
     }
 }

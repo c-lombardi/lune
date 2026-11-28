@@ -149,6 +149,52 @@ pub fn wav_bytes(frames: u32) -> Vec<u8> {
     b
 }
 
+/// MPEG-1 Layer III frames at 128 kbps and 44.1 kHz, enough for lofty to find
+/// the audio and estimate a duration.
+pub fn mp3_audio() -> Vec<u8> {
+    let mut frame = vec![0; 417];
+    frame[..4].copy_from_slice(&[0xFF, 0xFB, 0x90, 0x64]);
+    frame.repeat(20)
+}
+
+pub fn id3_frame(major: u8, id: &[u8; 4], format_flags: u8, body: &[u8]) -> Vec<u8> {
+    let size = u32::try_from(body.len()).unwrap();
+    let mut frame = id.to_vec();
+    frame.extend(match major {
+        3 => size.to_be_bytes(),
+        _ => crate::id3_repair::to_syncsafe(size),
+    });
+    frame.extend([0, format_flags]);
+    frame.extend(body);
+    frame
+}
+
+fn extended_header(major: u8) -> Vec<u8> {
+    match major {
+        3 => vec![0, 0, 0, 6, 0, 0, 0, 0, 0, 0],
+        _ => vec![0, 0, 0, 6, 1, 0],
+    }
+}
+
+pub fn id3_tag(major: u8, flags: u8, frames: &[Vec<u8>], padding: usize) -> Vec<u8> {
+    let mut body = Vec::new();
+    if flags & crate::id3_repair::EXTENDED_HEADER != 0 {
+        body.extend(extended_header(major));
+    }
+    body.extend(frames.concat());
+    body.resize(body.len() + padding, 0);
+    let mut tag = vec![b'I', b'D', b'3', major, 0, flags];
+    tag.extend(crate::id3_repair::to_syncsafe(
+        u32::try_from(body.len()).unwrap(),
+    ));
+    tag.extend(body);
+    tag
+}
+
+pub fn mp3(tag: Vec<u8>) -> Vec<u8> {
+    [tag, mp3_audio()].concat()
+}
+
 /// A FLAC file with no audio: STREAMINFO, then a front-cover PICTURE block
 /// holding `cover` (none when `cover` is empty).
 pub fn flac_with_cover(cover: &[u8], mime: &str) -> Vec<u8> {
@@ -179,6 +225,100 @@ pub fn flac_with_cover(cover: &[u8], mime: &str) -> Vec<u8> {
     b.extend_from_slice(&(picture.len() as u32).to_be_bytes()[1..]);
     b.extend_from_slice(&picture);
     b
+}
+
+/// A FLAC file with no audio and a VORBIS_COMMENT block of `comments`.
+pub fn flac_with_comments(vendor: &str, comments: &[(&str, &str)]) -> Vec<u8> {
+    let mut b = flac_with_cover(&[], "");
+    b[4] = 0; // STREAMINFO is no longer the last block
+    let mut block = Vec::new();
+    block.extend_from_slice(&(vendor.len() as u32).to_le_bytes());
+    block.extend_from_slice(vendor.as_bytes());
+    block.extend_from_slice(&(comments.len() as u32).to_le_bytes());
+    for (key, value) in comments {
+        let comment = format!("{key}={value}");
+        block.extend_from_slice(&(comment.len() as u32).to_le_bytes());
+        block.extend_from_slice(comment.as_bytes());
+    }
+    b.push(0x80 | 4);
+    b.extend_from_slice(&(block.len() as u32).to_be_bytes()[1..]);
+    b.extend_from_slice(&block);
+    b
+}
+
+fn mp4_box(name: &[u8; 4], body: &[u8]) -> Vec<u8> {
+    let mut b = (8 + body.len() as u32).to_be_bytes().to_vec();
+    b.extend_from_slice(name);
+    b.extend_from_slice(body);
+    b
+}
+
+/// A UTF-8 `data` atom, as in an `ilst` item.
+fn mp4_text(text: &str) -> Vec<u8> {
+    mp4_box(
+        b"data",
+        &[&[0, 0, 0, 1, 0, 0, 0, 0][..], text.as_bytes()].concat(),
+    )
+}
+
+/// An M4A file with no audio samples: one second of 44.1 kHz stereo AAC,
+/// tagged with `text` items (four-character codes) and `freeform` ones
+/// (`----:com.apple.iTunes:<name>`).
+pub fn m4a_with_tags(text: &[(&[u8; 4], &str)], freeform: &[(&str, &str)]) -> Vec<u8> {
+    let full = |name: &[u8; 4], body: &[u8]| mp4_box(name, &[&[0, 0, 0, 0][..], body].concat());
+    let mut mvhd = Vec::new();
+    mvhd.extend_from_slice(&[0; 8]); // creation and modification times
+    mvhd.extend_from_slice(&1000u32.to_be_bytes());
+    mvhd.extend_from_slice(&1000u32.to_be_bytes());
+    mvhd.extend_from_slice(&0x0001_0000u32.to_be_bytes()); // rate
+    mvhd.extend_from_slice(&0x0100u16.to_be_bytes()); // volume
+    mvhd.resize(mvhd.len() + 10 + 36 + 24, 0);
+    mvhd.extend_from_slice(&2u32.to_be_bytes()); // next track id
+    let mut mdhd = vec![0; 8];
+    mdhd.extend_from_slice(&44_100u32.to_be_bytes());
+    mdhd.extend_from_slice(&44_100u32.to_be_bytes());
+    mdhd.extend_from_slice(&[0; 4]); // language, quality
+    let hdlr = [&[0; 4][..], b"soun", &[0; 12], b"\0"].concat();
+    let mut mp4a = vec![0; 6];
+    mp4a.extend_from_slice(&1u16.to_be_bytes()); // data reference index
+    mp4a.extend_from_slice(&[0; 8]); // version, revision, vendor
+    mp4a.extend_from_slice(&2u16.to_be_bytes()); // channels
+    mp4a.extend_from_slice(&16u16.to_be_bytes()); // sample size
+    mp4a.extend_from_slice(&[0; 4]); // compression id, packet size
+    mp4a.extend_from_slice(&(44_100u32 << 16).to_be_bytes());
+    let stsd = full(
+        b"stsd",
+        &[&1u32.to_be_bytes()[..], &mp4_box(b"mp4a", &mp4a)].concat(),
+    );
+    let stbl = mp4_box(b"stbl", &stsd);
+    let minf = mp4_box(b"minf", &stbl);
+    let mdia = mp4_box(
+        b"mdia",
+        &[full(b"mdhd", &mdhd), full(b"hdlr", &hdlr), minf].concat(),
+    );
+    let trak = mp4_box(b"trak", &mdia);
+
+    let mut items: Vec<u8> = text
+        .iter()
+        .flat_map(|(code, value)| mp4_box(code, &mp4_text(value)))
+        .collect();
+    for (name, value) in freeform {
+        let body = [
+            full(b"mean", b"com.apple.iTunes"),
+            full(b"name", name.as_bytes()),
+            mp4_text(value),
+        ]
+        .concat();
+        items.extend(mp4_box(b"----", &body));
+    }
+    let meta_hdlr = full(b"hdlr", &[&[0; 4][..], b"mdirappl", &[0; 9]].concat());
+    let meta = full(b"meta", &[meta_hdlr, mp4_box(b"ilst", &items)].concat());
+    let moov = mp4_box(
+        b"moov",
+        &[full(b"mvhd", &mvhd), trak, mp4_box(b"udta", &meta)].concat(),
+    );
+    let ftyp = mp4_box(b"ftyp", b"M4A \0\0\0\0M4A isom");
+    [ftyp, moov, mp4_box(b"mdat", &[])].concat()
 }
 
 /// Few, clashing values (case, spacing, and composition variants of one

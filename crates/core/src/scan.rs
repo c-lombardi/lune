@@ -998,8 +998,9 @@ pub(crate) fn upsert_track(
     touched.albums.insert(album_id);
 
     // Upsert keeps the track id stable across rescans (the queue refers to it).
-    tx.prepare_cached(
-        "INSERT INTO tracks (path, mtime_ns, size, title, artist, album_artist, album_id,
+    let track_id: i64 = tx
+        .prepare_cached(
+            "INSERT INTO tracks (path, mtime_ns, size, title, artist, album_artist, album_id,
                              disc_no, track_no, year, duration_ms, codec, sample_rate, art_id,
                              album, added_ns, bitrate_kbps, reader_version, genre)
          VALUES (:path, :mtime_ns, :size, :title, :artist, :album_artist, :album_id,
@@ -1015,28 +1016,40 @@ pub(crate) fn upsert_track(
              album = excluded.album, bitrate_kbps = excluded.bitrate_kbps,
              reader_version = excluded.reader_version, genre = excluded.genre,
              added_ns = COALESCE(tracks.added_ns, excluded.added_ns),
-             missing_ns = NULL",
+             missing_ns = NULL
+         RETURNING id",
+        )?
+        .query_row(
+            named_params! {
+                ":path": file.path,
+                ":mtime_ns": file.mtime_ns,
+                ":size": file.size,
+                ":title": meta.title,
+                ":artist": meta.artist,
+                ":album_artist": meta.album_artist,
+                ":album_id": album_id,
+                ":disc_no": meta.disc_no,
+                ":track_no": meta.track_no,
+                ":year": meta.year,
+                ":duration_ms": i64::try_from(meta.duration_ms).unwrap_or(i64::MAX),
+                ":codec": meta.codec,
+                ":sample_rate": meta.sample_rate,
+                ":art_id": art_id,
+                ":album": meta.album,
+                ":added_ns": file.added_ns,
+                ":bitrate_kbps": meta.bitrate_kbps,
+                ":reader_version": READER_VERSION,
+                ":genre": meta.genre,
+            },
+            |row| row.get("id"),
+        )?;
+    tx.prepare_cached(
+        "INSERT INTO track_tags (track_id, json) VALUES (:track_id, :json)
+         ON CONFLICT (track_id) DO UPDATE SET json = excluded.json",
     )?
     .execute(named_params! {
-        ":path": file.path,
-        ":mtime_ns": file.mtime_ns,
-        ":size": file.size,
-        ":title": meta.title,
-        ":artist": meta.artist,
-        ":album_artist": meta.album_artist,
-        ":album_id": album_id,
-        ":disc_no": meta.disc_no,
-        ":track_no": meta.track_no,
-        ":year": meta.year,
-        ":duration_ms": i64::try_from(meta.duration_ms).unwrap_or(i64::MAX),
-        ":codec": meta.codec,
-        ":sample_rate": meta.sample_rate,
-        ":art_id": art_id,
-        ":album": meta.album,
-        ":added_ns": file.added_ns,
-        ":bitrate_kbps": meta.bitrate_kbps,
-        ":reader_version": READER_VERSION,
-        ":genre": meta.genre,
+        ":track_id": track_id,
+        ":json": serde_json::to_string(&meta.details)?,
     })?;
     Ok(())
 }

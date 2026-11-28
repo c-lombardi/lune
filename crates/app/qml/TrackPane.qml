@@ -27,6 +27,15 @@ ColumnLayout {
 
     signal playRequested(int start)
 
+    readonly property alias selectedAt: trackSelection.selectedAt
+
+    // The first selected track, or -1 when there is none or it is no longer
+    // in the library.
+    function selectedTrackId(): real {
+        const rows = trackSelection.rows()
+        return rows.length > 0 ? Player.trackId("view", rows[0]) : -1
+    }
+
     // The first grid row in view and the columns it had, so the album that
     // starts it stays in view when the grid is relaid.
     property int keptRow

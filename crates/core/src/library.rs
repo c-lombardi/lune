@@ -6,7 +6,7 @@ use rusqlite::Connection;
 
 use crate::art;
 use crate::lists::{self, ListId, Playlist};
-use crate::query::{self, AlbumRow, LibraryStats, ListTrack, MissingTrack};
+use crate::query::{self, AlbumRow, LibraryStats, ListTrack, MissingTrack, TrackProperties};
 use crate::queue::{self, Queue, QueueCursor};
 use crate::scan::{self, ScanMode, ScanProgress, ScanReport};
 use crate::{Result, db};
@@ -115,6 +115,11 @@ impl Library {
 
     pub fn missing_tracks(&self) -> Result<Vec<MissingTrack>> {
         query::missing_tracks(&self.conn)
+    }
+
+    /// `None` for an id no track has.
+    pub fn track_properties(&self, id: i64) -> Result<Option<TrackProperties>> {
+        query::track_properties(&self.conn, id)
     }
 
     pub fn search(&self, text: &str, limit: u32) -> Result<Vec<ListTrack>> {

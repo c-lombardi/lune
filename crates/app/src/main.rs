@@ -20,6 +20,7 @@ mod missing_model;
 mod player;
 mod playlists_model;
 mod preferences;
+mod properties_model;
 mod property;
 mod queue_model;
 mod session;

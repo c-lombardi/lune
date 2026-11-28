@@ -11,6 +11,15 @@ ColumnLayout {
         queueList.positionViewAtIndex(queueModel.currentRow, ListView.Contain)
     }
 
+    readonly property alias selectedAt: queueSelection.selectedAt
+
+    // The first selected track, or -1 when there is none or it is no longer
+    // in the library.
+    function selectedTrackId(): real {
+        const rows = queueSelection.rows()
+        return rows.length > 0 ? Player.trackId("queue", rows[0]) : -1
+    }
+
     spacing: 0
 
     QueueModel {
