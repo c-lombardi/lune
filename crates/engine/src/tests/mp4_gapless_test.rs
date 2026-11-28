@@ -99,6 +99,23 @@ fn reads_an_ffmpeg_edit_list() {
 }
 
 #[test]
+fn traks_before_the_sound_one_are_skipped_however_odd() {
+    let text_hdlr = [[0u8; 8].as_slice(), b"text", &[0u8; 12]].concat();
+    for odd in [
+        bx(b"trak", &bx(b"tkhd", &[0u8; 84])),
+        bx(b"trak", b""),
+        bx(b"trak", &bx(b"mdia", b"")),
+        bx(b"trak", &bx(b"mdia", &bx(b"hdlr", &text_hdlr))),
+    ] {
+        let moov = elst_moov(&[(1000, 1024)], 1);
+        let mvhd_len = bx(b"mvhd", &timescale_box(1000)).len();
+        let (mvhd, sound) = moov[8..].split_at(mvhd_len);
+        let file = bx(b"moov", &[mvhd, &odd, sound].concat());
+        assert_eq!(trim(&file).map(|t| t.delay), Some(1024), "{odd:?}");
+    }
+}
+
+#[test]
 fn skips_empty_edits() {
     let t = trim(&elst_moov(&[(500, -1), (1000, 2048)], 2)).unwrap();
     assert_eq!(t.delay, 2048);

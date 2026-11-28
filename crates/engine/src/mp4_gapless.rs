@@ -182,7 +182,9 @@ fn edit_list(moov: &[u8], sample_rate: u32) -> Option<Mp4Trim> {
         if &kind != b"trak" {
             continue;
         }
-        let mdia = child(trak, b"mdia")?;
+        let Some(mdia) = child(trak, b"mdia") else {
+            continue;
+        };
         let handler = child(mdia, b"hdlr").and_then(|h| h.get(8..12));
         if handler != Some(b"soun".as_slice()) {
             continue;
