@@ -35,6 +35,10 @@ impl Harness {
     }
 
     fn start_with_clock(dir: TempDir, clock: &FakeClock) -> Self {
+        Self::start_with(dir, clock, PUBLISH_DELAY)
+    }
+
+    fn start_with(dir: TempDir, clock: &FakeClock, publish_delay: Duration) -> Self {
         let (tx, updates) = mpsc::channel();
         let clock = clock.clone();
         let service = LibraryService::start(
@@ -42,6 +46,7 @@ impl Harness {
             Store::load(Self::config(&dir)).startup_folders(),
             Some(Self::thumbnails(&dir)),
             RESCAN_EVERY,
+            publish_delay,
             move || clock.now(),
             move |u| {
                 let _ = tx.send(u);
@@ -292,6 +297,79 @@ fn files_added_to_and_removed_from_a_watched_folder_show_up() {
         _ => None,
     });
     assert_eq!(missing.len(), 2);
+}
+
+/// Folder `a` added and scanned, with watched changes sent `publish_delay`
+/// after the first.
+fn watching_a(publish_delay: Duration) -> (Harness, PathBuf) {
+    let dir = two_folders();
+    let a = dir.path().join("a");
+    let h = Harness::start_with(dir, &FakeClock::default(), publish_delay);
+    h.idle();
+    h.service.send(Job::AddFolder(a.clone()));
+    assert_eq!(h.library_size(), 2);
+    h.idle();
+    (h, a.join("New"))
+}
+
+/// Adds track `n` under `a/New` and sends the watcher's rescan of it.
+fn watched_change(h: &Harness, new: &Path, n: usize) {
+    h.dir.wav(&format!("a/New/{n}.wav"));
+    h.service.send(Job::Rescan(vec![new.to_path_buf()]));
+}
+
+#[test]
+fn watched_changes_wait_and_a_job_the_user_starts_sends_them_together_at_once() {
+    const CHANGES: usize = 3;
+    // Longer than the test waits, so only the job can send them.
+    let (h, new) = watching_a(WAIT * 2);
+    let started = format!("Scanning {}: listing files", new.display());
+    for n in 0..CHANGES {
+        watched_change(&h, &new, n);
+        h.wait_for(|u| match u {
+            Update::Library(catalog) => panic!("sent after {n} changes: {}", catalog.len()),
+            Update::Status(None) => panic!("idle with changes not sent"),
+            Update::Status(Some(s)) => (s == started).then_some(()),
+            _ => None,
+        });
+    }
+    // Finds nothing new itself.
+    h.service.send(Job::RescanAll);
+    assert_eq!(h.library_size(), 2 + CHANGES);
+    h.wait_for(|u| match u {
+        Update::Library(catalog) => panic!("sent again: {}", catalog.len()),
+        Update::Status(None) => Some(()),
+        _ => None,
+    });
+}
+
+#[test]
+fn watched_changes_that_keep_coming_are_sent_while_they_do() {
+    const CHANGES: usize = 10;
+    const EVERY: Duration = Duration::from_millis(200);
+    let (h, new) = watching_a(Duration::from_secs(1));
+    let (mut first, mut last) = (None, None);
+    for n in 0..CHANGES {
+        watched_change(&h, &new, n);
+        std::thread::sleep(EVERY);
+        for update in h.updates.try_iter() {
+            if let Update::Library(catalog) = update {
+                first.get_or_insert(catalog.len());
+                last = Some(catalog.len());
+            }
+        }
+    }
+    let first = first.expect("not sent until the changes stopped");
+    assert!(
+        first < 2 + CHANGES,
+        "only some changes were sent first: {first}"
+    );
+    if last != Some(2 + CHANGES) {
+        h.wait_for(|u| match u {
+            Update::Library(catalog) => (catalog.len() == 2 + CHANGES).then_some(()),
+            _ => None,
+        });
+    }
 }
 
 /// Sends a job that does nothing, so the thread checks the clock.
@@ -1074,6 +1152,7 @@ fn start_holding(
         Store::load(Harness::config(&dir)).startup_folders(),
         None,
         RESCAN_EVERY,
+        PUBLISH_DELAY,
         SystemTime::now,
         move |u| {
             let held = matches!(&u, Update::Status(Some(status)) if hold(status));

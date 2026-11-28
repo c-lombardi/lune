@@ -15,7 +15,9 @@ use std::time::SystemTime;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QUrl, QVariant};
 
-use crate::library_service::{Folder, Job, LibraryService, RESCAN_EVERY, Update, left_out_summary};
+use crate::library_service::{
+    Folder, Job, LibraryService, PUBLISH_DELAY, RESCAN_EVERY, Update, left_out_summary,
+};
 use crate::preferences::with_store;
 use crate::property::set;
 use crate::{connections, covers, format, session};
@@ -113,6 +115,7 @@ impl cxx_qt::Initialize for qobject::LibraryManager {
             folders,
             Some(crate::config().thumbnail_dir.clone()),
             RESCAN_EVERY,
+            PUBLISH_DELAY,
             SystemTime::now,
             move |update| {
                 if let Update::Loaded(_, _, playlists) = &update {

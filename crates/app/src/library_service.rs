@@ -20,6 +20,11 @@ use lune_core::{
 /// How long changes must settle before a watched folder is rescanned.
 const WATCH_DELAY: Duration = Duration::from_secs(2);
 
+/// How long the library waits to be sent after a watched change, so changes
+/// arriving one after another, such as a slow download, are sent together
+/// instead of reloading the whole library each time.
+pub const PUBLISH_DELAY: Duration = Duration::from_secs(3);
+
 /// How often every folder is rescanned (quickly), for changes the watcher
 /// can't see, such as ones made on a network share by another machine.
 pub const RESCAN_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -86,12 +91,14 @@ impl LibraryService {
     /// `thumbnail_dir`, if any, is cleared of stale covers after the startup
     /// scan. Every folder is
     /// rescanned `rescan_every` after the last full scan, by the wall clock
-    /// `now` (`SystemTime::now` outside tests).
+    /// `now` (`SystemTime::now` outside tests). Watched changes are sent
+    /// `publish_delay` after the first of them, unless a job sends them first.
     pub fn start(
         db_path: PathBuf,
         folders: Option<Vec<PathBuf>>,
         thumbnail_dir: Option<PathBuf>,
         rescan_every: Duration,
+        publish_delay: Duration,
         now: impl Fn() -> SystemTime + Send + 'static,
         notify: impl Fn(Update) + Send + 'static,
     ) -> Self {
@@ -108,6 +115,7 @@ impl LibraryService {
                     folders: Vec::new(),
                     thumbnail_dir,
                     rescan_every,
+                    publish_delay,
                     now: Box::new(now),
                     watchers: Vec::new(),
                     unwatched: Vec::new(),
@@ -117,6 +125,7 @@ impl LibraryService {
                     left_out: Arc::default(),
                     interrupt: worker_interrupt,
                     unfinished: None,
+                    publish_due: None,
                 };
                 worker.run(folders, rx);
             });
@@ -145,6 +154,7 @@ struct Worker {
     folders: Vec<PathBuf>,
     thumbnail_dir: Option<PathBuf>,
     rescan_every: Duration,
+    publish_delay: Duration,
     now: Box<dyn Fn() -> SystemTime + Send>,
     watchers: Vec<FolderWatcher>,
     /// Folders that couldn't be watched, each with how many scans had
@@ -160,6 +170,8 @@ struct Worker {
     interrupt: Arc<AtomicBool>,
     /// What a scan stopped for a job left to do, resumed once jobs are done.
     unfinished: Option<(Vec<PathBuf>, ScanMode)>,
+    /// When watched changes not sent yet are sent.
+    publish_due: Option<Instant>,
 }
 
 impl Worker {
@@ -167,6 +179,10 @@ impl Worker {
         self.startup(folders);
         let mut rescan_due = (self.now)() + self.rescan_every;
         loop {
+            if self.publish_due.is_some_and(|due| due <= Instant::now()) {
+                self.publish_library();
+                self.status_idle();
+            }
             let Some(wait) = rescan_wait(rescan_due, (self.now)()) else {
                 rescan_due = (self.now)() + self.rescan_every;
                 let folders = self.folders.clone();
@@ -176,10 +192,10 @@ impl Worker {
                 self.status_idle();
                 continue;
             };
-            let wait = if self.unfinished.is_some() {
-                Duration::ZERO
-            } else {
-                wait
+            let wait = match (&self.unfinished, self.publish_due) {
+                (Some(_), _) => Duration::ZERO,
+                (None, Some(due)) => wait.min(due.saturating_duration_since(Instant::now())),
+                (None, None) => wait,
             };
             let mut batch = match jobs.recv_timeout(wait) {
                 Ok(job) => vec![job],
@@ -191,6 +207,8 @@ impl Worker {
             // their scans in turn.
             self.interrupt.store(false, Ordering::Relaxed);
             batch.extend(jobs.try_iter());
+            let watched_only =
+                self.unfinished.is_none() && batch.iter().all(|job| matches!(job, Job::Rescan(_)));
             let mut changed = false;
             let mut forgot = false;
             let mut rescan: Vec<PathBuf> = Vec::new();
@@ -216,7 +234,10 @@ impl Worker {
             } else {
                 changed |= self.scan(rescan, ScanMode::Thorough);
             }
-            if changed {
+            if changed && watched_only {
+                self.publish_due
+                    .get_or_insert_with(|| Instant::now() + self.publish_delay);
+            } else if changed || (!watched_only && self.publish_due.is_some()) {
                 self.publish_library();
             } else if forgot {
                 self.publish_missing();
@@ -225,9 +246,10 @@ impl Worker {
         }
     }
 
-    /// Says the thread is idle, unless a stopped scan is still to go on.
+    /// Says the thread is idle, unless a stopped scan is still to go on or
+    /// the library it changed is still to be sent.
     fn status_idle(&self) {
-        if self.unfinished.is_none() {
+        if self.unfinished.is_none() && self.publish_due.is_none() {
             (self.notify)(Update::Status(None));
         }
     }
@@ -531,6 +553,7 @@ impl Worker {
     }
 
     fn publish_library(&mut self) {
+        self.publish_due = None;
         let Some(library) = &self.library else {
             return;
         };
