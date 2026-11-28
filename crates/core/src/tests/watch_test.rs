@@ -281,9 +281,10 @@ fn a_folder_that_cant_be_watched_is_reported_as_given() {
     let link = dir.path().join("link");
     std::os::unix::fs::symlink(&locked, &link).unwrap();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
-    if std::fs::read_dir(&locked).is_ok() {
-        return;
-    }
+    assert!(
+        std::fs::read_dir(&locked).is_err(),
+        "the folder is still readable: run the tests as a user other than root"
+    );
     let started = FolderWatcher::start(
         std::slice::from_ref(&link),
         Duration::from_millis(100),

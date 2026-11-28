@@ -192,9 +192,10 @@ fn a_folder_that_cant_be_listed_is_left_out_with_why() {
     dir.touch("locked/01.mp3");
     let locked = std::fs::canonicalize(dir.path()).unwrap().join("locked");
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
-    if std::fs::read_dir(&locked).is_ok() {
-        return;
-    }
+    assert!(
+        std::fs::read_dir(&locked).is_err(),
+        "the folder is still readable: run the tests as a user other than root"
+    );
     let mut conn = db::open_in_memory().unwrap();
     let report = scan_with(&mut conn, dir.path(), ScanMode::Thorough, |_: &Path| {
         Ok(meta("A", "B", 1))

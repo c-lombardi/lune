@@ -701,9 +701,10 @@ fn a_folder_that_cant_be_watched_is_tried_once_at_startup_and_again_by_the_next_
     let locked = dir.path().join("locked");
     std::fs::create_dir(&locked).unwrap();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
-    if std::fs::read_dir(&locked).is_ok() {
-        return;
-    }
+    assert!(
+        std::fs::read_dir(&locked).is_err(),
+        "the folder is still readable: run the tests as a user other than root"
+    );
     Settings {
         library_folders: vec![locked.clone()],
         ..Settings::default()
