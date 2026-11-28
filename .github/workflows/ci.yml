@@ -32,7 +32,8 @@ jobs:
           dnf -y install \
             gcc gcc-c++ lld pkgconf-pkg-config git tar xz which \
             qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg-devel \
-            alsa-lib-devel dbus-devel
+            alsa-lib-devel dbus-devel \
+            shadow-utils util-linux # useradd and runuser, for the tests (check action)
       - name: Check Qt version
         run: |
           $QMAKE -query QT_VERSION

@@ -18,7 +18,15 @@ runs:
       run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
     - name: test
       shell: bash
-      run: cargo test --locked --workspace --all-features
+      run: |
+        if [ "$(id -u)" = 0 ]; then
+          # Root reads folders with mode 000, so the tests of unreadable folders would check nothing.
+          useradd --no-create-home tester
+          chown -R tester: "$GITHUB_WORKSPACE" "$HOME"
+          runuser -u tester -- env HOME="$HOME" cargo test --locked --workspace --all-features
+        else
+          cargo test --locked --workspace --all-features
+        fi
     - name: build
       shell: bash
       run: cargo build --locked --workspace --all-targets
