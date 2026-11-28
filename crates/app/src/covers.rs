@@ -199,20 +199,16 @@ pub fn covers() -> &'static Arc<Covers> {
     static COVERS: OnceLock<Arc<Covers>> = OnceLock::new();
     COVERS.get_or_init(|| {
         let db_path = crate::config().db_path.clone();
-        let dir = lune_core::default_thumbnail_dir();
+        let dir = crate::config().thumbnail_dir.clone();
         Covers::start(WORKERS, move || {
             let library = Library::open(&db_path)
                 .map_err(|err| tracing::error!(%err, "cover worker could not open the library"))
                 .ok();
-            let dir = dir
-                .as_ref()
-                .map_err(|err| tracing::error!(%err, "no thumbnail cache directory"))
-                .ok()
-                .cloned();
+            let dir = dir.clone();
             move |art_id| {
-                let (library, dir) = (library.as_ref()?, dir.as_ref()?);
                 library
-                    .thumbnail(art_id, dir, THUMBNAIL_SIZE)
+                    .as_ref()?
+                    .thumbnail(art_id, &dir, THUMBNAIL_SIZE)
                     .map_err(|err| tracing::warn!(%err, art_id, "no thumbnail"))
                     .ok()
                     .flatten()

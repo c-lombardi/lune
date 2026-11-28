@@ -153,7 +153,7 @@ just run
 
 In the dev container there is no display, so `QT_QPA_PLATFORM=offscreen` is set and no window appears. A clean exit means the QML loaded. Run on a host to see the window. There is no sound card in the container either, so playback is disabled there ("No audio output").
 
-`--db <path>` and `--config <path>` point the app at another library and settings file, so you can try a test library without touching your own. The settings file is plain TOML (`library_folders = ["/path/to/music"]`) in the platform config directory (or the portable `data` folder, see [Windows `.zip`](#windows-zip)).
+`--db <path>` and `--config <path>` point the app at another library and settings file, so you can try a test library without touching your own. Its window layout and cover thumbnails are kept beside its database (`<path>.window.toml`, `<path>.thumbnails/`). The settings file is plain TOML (`library_folders = ["/path/to/music"]`) in the platform config directory (or the portable `data` folder, see [Windows `.zip`](#windows-zip)).
 
 When stderr is not a terminal, Qt on Fedora sends its messages (including QML errors) to journald. Set `QT_FORCE_STDERR_LOGGING=1` to see them.
 

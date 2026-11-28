@@ -110,7 +110,7 @@ impl cxx_qt::Initialize for qobject::LibraryManager {
         let service = LibraryService::start(
             crate::config().db_path.clone(),
             folders,
-            lune_core::default_thumbnail_dir().ok(),
+            Some(crate::config().thumbnail_dir.clone()),
             RESCAN_EVERY,
             SystemTime::now,
             move |update| {

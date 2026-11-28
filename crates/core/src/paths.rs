@@ -77,8 +77,18 @@ pub fn default_db_path() -> Result<PathBuf> {
     Ok(dirs()?.db_path())
 }
 
-pub fn default_thumbnail_dir() -> Result<PathBuf> {
-    Ok(dirs()?.thumbnail_dir())
+/// The default library's thumbnails are in the cache folder; any other
+/// library's are beside its DB. Each library prunes its folder to its own
+/// covers, so a shared one would lose every other library's.
+pub fn thumbnail_dir(db_path: &Path) -> PathBuf {
+    thumbnail_dir_in(dirs().ok().as_ref(), db_path)
+}
+
+fn thumbnail_dir_in(default: Option<&Dirs>, db_path: &Path) -> PathBuf {
+    match default {
+        Some(dirs) if resolved(&dirs.db_path()) == resolved(db_path) => dirs.thumbnail_dir(),
+        _ => beside_db(db_path, ".thumbnails"),
+    }
 }
 
 /// Where the desktop app logs when it has no console (a Windows release

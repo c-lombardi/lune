@@ -18,7 +18,7 @@ fn the_window_state_sits_beside_the_db() {
 }
 
 #[test]
-fn the_window_state_and_lock_are_never_the_db_itself() {
+fn the_window_state_lock_and_thumbnails_are_never_the_db_itself() {
     for db in [
         "library",
         "/",
@@ -27,7 +27,7 @@ fn the_window_state_and_lock_are_never_the_db_itself() {
         "library.window.toml",
         "library.lock",
     ] {
-        for suffix in [".window.toml", ".lock"] {
+        for suffix in [".window.toml", ".lock", ".thumbnails"] {
             assert_ne!(beside_db(Path::new(db), suffix), Path::new(db), "{db:?}");
         }
     }
@@ -93,6 +93,33 @@ fn links_in_a_loop_still_lock() {
     symlink("b.sqlite3", &a).unwrap();
     symlink("a.sqlite3", dir.path().join("b.sqlite3")).unwrap();
     let _held = lock_library(&a).unwrap();
+}
+
+#[test]
+fn only_the_default_library_keeps_its_thumbnails_in_the_cache_folder() {
+    let install = TempDir::new();
+    let data = install.path().join(PORTABLE_DIR);
+    std::fs::create_dir(&data).unwrap();
+    let dirs = dirs_for(Some(&install.path().join("lune.exe"))).unwrap();
+    let default = dirs.db_path();
+    let other = install.path().join("scratch.sqlite3");
+    for db in [
+        default.clone(),
+        data.join("..").join(PORTABLE_DIR).join("library.sqlite3"),
+    ] {
+        assert_eq!(
+            thumbnail_dir_in(Some(&dirs), &db),
+            dirs.thumbnail_dir(),
+            "{db:?}"
+        );
+    }
+    let beside = install.path().join("scratch.sqlite3.thumbnails");
+    assert_eq!(thumbnail_dir_in(Some(&dirs), &other), beside);
+    assert_eq!(thumbnail_dir_in(None, &other), beside);
+    assert_eq!(
+        thumbnail_dir_in(None, &default),
+        data.join("library.sqlite3.thumbnails")
+    );
 }
 
 #[test]

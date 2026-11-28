@@ -8,6 +8,19 @@ fn args(words: &[&str]) -> Result<Args, clap::Error> {
 }
 
 #[test]
+fn each_library_has_its_own_thumbnails_and_the_default_keeps_the_cache_folder() {
+    let config = |words: &[&str]| config_from(args(words).unwrap(), Instant::now()).unwrap();
+    let default = config(&[]);
+    let scratch = config(&["--db", "/tmp/lune-scratch.sqlite3"]);
+    assert_eq!(
+        scratch.thumbnail_dir,
+        PathBuf::from("/tmp/lune-scratch.sqlite3.thumbnails")
+    );
+    assert_ne!(default.thumbnail_dir, scratch.thumbnail_dir);
+    assert_ne!(default.thumbnail_dir.parent(), default.db_path.parent());
+}
+
+#[test]
 fn the_command_definition_is_valid() {
     Args::command().debug_assert();
 }

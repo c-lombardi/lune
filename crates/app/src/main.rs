@@ -49,6 +49,7 @@ pub struct Config {
     pub db_path: PathBuf,
     pub config_path: PathBuf,
     pub window_state_path: PathBuf,
+    pub thumbnail_dir: PathBuf,
     pub bench: bool,
     pub started: Instant,
     /// Why the library couldn't be locked, when it couldn't, for the window
@@ -65,6 +66,7 @@ pub fn config() -> &'static Config {
         db_path: PathBuf::new(),
         config_path: PathBuf::new(),
         window_state_path: PathBuf::new(),
+        thumbnail_dir: PathBuf::new(),
         bench: false,
         started: Instant::now(),
         lock_warning: None,
@@ -102,6 +104,7 @@ fn config_from(args: Args, started: Instant) -> anyhow::Result<Config> {
     };
     Ok(Config {
         window_state_path: lune_core::window_state_path(&db_path),
+        thumbnail_dir: lune_core::thumbnail_dir(&db_path),
         db_path,
         config_path,
         bench,

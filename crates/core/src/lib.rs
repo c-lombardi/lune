@@ -34,7 +34,7 @@ pub use library::Library;
 pub use lists::{ListId, Playlist};
 pub use paths::{
     LibraryLock, default_config_path, default_db_path, default_fallback_log_path, default_log_path,
-    default_thumbnail_dir, lock_library, window_state_path,
+    lock_library, thumbnail_dir, window_state_path,
 };
 pub use query::{AlbumRow, LibraryStats, ListTrack, MissingTrack, TrackProperties};
 pub use queue::{Queue, QueueCursor, QueueItem, Repeat, SlotId, TrackRef};
