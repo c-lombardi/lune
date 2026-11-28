@@ -1,12 +1,12 @@
 use std::collections::{HashMap, HashSet};
 use std::io;
-use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, Transaction, named_params};
 
+use crate::error::guarded;
 use crate::normalize;
 use crate::query::ALBUM_TRACK_ORDER;
 use crate::tags::{PLAYABLE_CODECS, READER_VERSION, TrackMeta, is_audio_path, read_track_meta};
@@ -867,7 +867,8 @@ fn read_and_write(
         // overlap it.
         scope.spawn(move || {
             for file in files {
-                let meta = read_guarded(reader, Path::new(&file.path));
+                let path = Path::new(&file.path);
+                let meta = guarded(path, CoreError::TagPanic, || reader(path));
                 // A send error means the writer stopped (DB error); stop reading too.
                 if sender.send((file, meta)).is_err() {
                     break;
@@ -893,13 +894,6 @@ fn read_and_write(
         }
         write_batch(conn, &mut batch, checkpoints, report)
     })
-}
-
-/// Runs `reader`, turning a panic inside the tag parser (lofty) into an error
-/// for this one file, so a malformed file can't abort the whole scan.
-fn read_guarded(reader: &impl Fn(&Path) -> Result<TrackMeta>, path: &Path) -> Result<TrackMeta> {
-    std::panic::catch_unwind(AssertUnwindSafe(|| reader(path)))
-        .unwrap_or_else(|_| Err(CoreError::TagPanic(path.to_path_buf())))
 }
 
 /// Saves `batch` with the albums it changed and the directories it finished,

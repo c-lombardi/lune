@@ -3,13 +3,13 @@
 //! album sharing a cover shares one file. Call from a background thread.
 
 use std::io::Cursor;
-use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 
 use image::codecs::jpeg::JpegEncoder;
 use image::{DynamicImage, ImageReader, Limits};
 use rusqlite::{Connection, OptionalExtension, named_params};
 
+use crate::error::guarded;
 use crate::{CoreError, Result};
 
 /// Bounds what a malformed or hostile cover can make the decoder allocate.
@@ -70,15 +70,17 @@ fn thumbnail_with(
         )?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     for path in paths.iter().map(PathBuf::from) {
-        let bytes = match guarded(&path, || read_cover(&path)) {
-            Ok(Some(bytes)) if blake3::hash(&bytes).to_hex().as_str() == hash => bytes,
-            Ok(_) => continue,
+        let bytes = match read_matching_cover(&path, &hash, &read_cover) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => continue,
             Err(err) => {
                 tracing::debug!(%err, "skipping a cover candidate");
                 continue;
             }
         };
-        let jpeg = guarded(&path, || encode_thumbnail(&path, &bytes, size))?;
+        let jpeg = guarded(&path, CoreError::ImagePanic, || {
+            encode_thumbnail(&path, &bytes, size)
+        })?;
         crate::paths::write_own_file(&target, &jpeg)?;
         return Ok(Some(target));
     }
@@ -136,10 +138,14 @@ fn thumbnail_hash(name: &str) -> Option<String> {
     (is_cover_hash(hash) && size_ok).then(|| hash.to_owned())
 }
 
-/// Turns a panic in a parser (lofty, image) into an error for this one file.
-fn guarded<T>(path: &Path, f: impl FnOnce() -> Result<T>) -> Result<T> {
-    std::panic::catch_unwind(AssertUnwindSafe(f))
-        .unwrap_or_else(|_| Err(CoreError::ImagePanic(path.to_path_buf())))
+/// The cover in `path`, if it is still the one hashed as `hash`.
+fn read_matching_cover(
+    path: &Path,
+    hash: &str,
+    read_cover: impl Fn(&Path) -> Result<Option<Vec<u8>>>,
+) -> Result<Option<Vec<u8>>> {
+    let bytes = guarded(path, CoreError::TagPanic, || read_cover(path))?;
+    Ok(bytes.filter(|bytes| blake3::hash(bytes).to_hex().as_str() == hash))
 }
 
 fn encode_thumbnail(path: &Path, bytes: &[u8], size: u32) -> Result<Vec<u8>> {

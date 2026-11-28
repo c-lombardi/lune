@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::panic::AssertUnwindSafe;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, thiserror::Error)]
 pub enum CoreError {
@@ -82,6 +83,17 @@ fn causes(err: &dyn std::error::Error) -> String {
 
 pub type Result<T> = std::result::Result<T, CoreError>;
 
+/// Runs `f`, turning a panic inside a parser (lofty, image) into
+/// `on_panic(path)`, so one malformed file fails alone.
+pub(crate) fn guarded<T>(
+    path: &Path,
+    on_panic: fn(PathBuf) -> CoreError,
+    f: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    std::panic::catch_unwind(AssertUnwindSafe(f))
+        .unwrap_or_else(|_| Err(on_panic(path.to_path_buf())))
+}
+
 impl CoreError {
     /// Why reading a file failed, without the path the message also names.
     pub fn file_cause(&self) -> String {
@@ -99,3 +111,7 @@ impl CoreError {
             if err.code == rusqlite::ErrorCode::DatabaseBusy)
     }
 }
+
+#[cfg(test)]
+#[path = "tests/error_test.rs"]
+mod tests;

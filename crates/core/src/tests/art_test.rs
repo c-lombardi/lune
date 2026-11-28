@@ -174,6 +174,18 @@ fn a_panicking_reader_is_contained() {
 }
 
 #[test]
+fn a_panicking_reader_is_a_tag_panic_not_an_image_panic() {
+    let path = Path::new("1.flac");
+    let result = read_matching_cover(path, &hash(&png(10, 10)), |_| {
+        panic!("simulated parser bug")
+    });
+    assert!(
+        matches!(&result, Err(CoreError::TagPanic(p)) if p == path),
+        "{result:?}"
+    );
+}
+
+#[test]
 fn read_cover_returns_none_for_a_file_without_art() {
     let dir = TempDir::new();
     let track = dir.write("1.flac", &flac_with_cover(&[], "image/png"));
