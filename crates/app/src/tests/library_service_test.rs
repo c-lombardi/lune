@@ -658,6 +658,39 @@ fn an_unavailable_folder_stays_unscanned() {
 }
 
 #[test]
+fn a_folder_unavailable_at_startup_is_watched_once_it_is_scanned() {
+    let dir = TempDir::new();
+    let late = dir.path().join("unmounted");
+    Settings {
+        library_folders: vec![late],
+        ..Settings::default()
+    }
+    .save(&Harness::config(&dir))
+    .unwrap();
+    let h = Harness::start(dir);
+    h.idle();
+
+    // Still missing: nothing to watch, so no retry.
+    h.service.send(Job::RescanAll);
+    h.wait_for(|u| match u {
+        Update::Status(Some(status)) => {
+            assert_ne!(status, "Setting up folder watching");
+            None
+        }
+        Update::Status(None) => Some(()),
+        _ => None,
+    });
+
+    h.dir.wav("unmounted/1.wav");
+    h.service.send(Job::RescanAll);
+    assert_eq!(h.library_size(), 1);
+    h.idle();
+
+    h.dir.wav("unmounted/2.wav");
+    assert_eq!(h.library_size(), 2);
+}
+
+#[test]
 fn a_removed_folder_added_again_starts_unscanned() {
     let dir = two_folders();
     let a = dir.path().join("a");

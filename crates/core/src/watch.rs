@@ -22,29 +22,13 @@ pub struct FolderWatcher {
 impl FolderWatcher {
     /// Watches `folders` recursively. After changes settle for `delay`,
     /// `on_change` gets the directories to rescan (none inside another).
-    /// Folders that can't be watched are returned with the error; the rest
-    /// are still watched.
+    /// Folders that can't be watched are returned, as given, with the
+    /// error; the rest are still watched.
     pub fn start(
         folders: &[PathBuf],
         delay: Duration,
         on_change: impl FnMut(Vec<PathBuf>) + Send + 'static,
     ) -> Result<(Self, Vec<(PathBuf, CoreError)>)> {
-        // Event paths are under the path watched; scanned tracks are stored
-        // under the canonical root, so watch that.
-        let mut roots = Vec::new();
-        let mut failed = Vec::new();
-        for folder in folders {
-            match std::fs::canonicalize(folder) {
-                Ok(root) => roots.push(root),
-                Err(source) => failed.push((
-                    folder.clone(),
-                    CoreError::Io {
-                        path: folder.clone(),
-                        source,
-                    },
-                )),
-            }
-        }
         let (tx, rx) = mpsc::channel();
         let mut watcher = RecommendedWatcher::new(
             move |event| {
@@ -54,10 +38,23 @@ impl FolderWatcher {
             Config::default().with_follow_symlinks(false),
         )
         .map_err(|err| CoreError::Watch(err.to_string()))?;
-        for root in &roots {
-            if let Err(err) = watcher.watch(root, RecursiveMode::Recursive) {
+        // Event paths are under the path watched; scanned tracks are stored
+        // under the canonical root, so watch that.
+        let mut roots = Vec::new();
+        let mut failed = Vec::new();
+        for folder in folders {
+            let root = match std::fs::canonicalize(folder) {
+                Ok(root) => root,
+                Err(source) => {
+                    let path = folder.clone();
+                    failed.push((folder.clone(), CoreError::Io { path, source }));
+                    continue;
+                }
+            };
+            match watcher.watch(&root, RecursiveMode::Recursive) {
+                Ok(()) => roots.push(root),
                 // On Linux this is usually the inotify watch limit.
-                failed.push((root.clone(), CoreError::Watch(err.to_string())));
+                Err(err) => failed.push((folder.clone(), CoreError::Watch(err.to_string()))),
             }
         }
         // Ends when the watcher is dropped, which drops the sender.
