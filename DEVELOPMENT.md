@@ -148,7 +148,7 @@ For a release build: `cargo build --release --workspace`. Binaries land in `targ
 
 ```sh
 just run
-# same as: ./run-local.sh, or cargo run -p lune-app --bin lune
+# same as: cargo run -p lune-app --bin lune
 ```
 
 In the dev container there is no display, so `QT_QPA_PLATFORM=offscreen` is set and no window appears. A clean exit means the QML loaded. Run on a host to see the window. There is no sound card in the container either, so playback is disabled there ("No audio output").
