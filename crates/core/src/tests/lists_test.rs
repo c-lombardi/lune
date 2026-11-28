@@ -1,4 +1,5 @@
 use proptest::prelude::*;
+use proptest::sample::Index;
 
 use super::*;
 use crate::db;
@@ -10,6 +11,110 @@ fn save(conn: &mut Connection, id: ListId, track_ids: &[i64]) {
     let tx = conn.transaction().unwrap();
     save_items(&tx, id, track_ids).unwrap();
     tx.commit().unwrap();
+}
+
+/// Each stored item of list `id` as its position and track id, in order.
+fn stored(conn: &Connection, id: ListId) -> Vec<(i64, i64)> {
+    conn.prepare("SELECT position, track_id FROM list_items WHERE list_id = ?1 ORDER BY position")
+        .unwrap()
+        .query_map([id.0], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+fn stored_ids(conn: &Connection, id: ListId) -> Vec<i64> {
+    stored(conn, id)
+        .into_iter()
+        .map(|(_, track_id)| track_id)
+        .collect()
+}
+
+/// How many items `a` and `b` share at their start, and then at their end.
+fn same_ends(a: &[i64], b: &[i64]) -> (usize, usize) {
+    let start = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let end = a[start..]
+        .iter()
+        .rev()
+        .zip(b[start..].iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    (start, end)
+}
+
+proptest! {
+    #[test]
+    fn a_save_stores_the_list_and_writes_only_the_items_between_its_unchanged_ends(
+        // Few distinct ids, so lists repeat tracks.
+        first in prop::collection::vec(0..3i64, 0..20),
+        // Each save follows one or two splices: an insert, a removal, a
+        // replacement, or a move as a removal and an insert.
+        edits in prop::collection::vec(
+            prop::collection::vec(
+                (any::<Index>(), 0..4usize, prop::collection::vec(0..3i64, 0..4)),
+                1..3,
+            ),
+            0..12,
+        ),
+    ) {
+        let mut conn = db::open_in_memory().unwrap();
+        let mut list = first;
+        save(&mut conn, ListId::QUEUE, &list);
+        prop_assert_eq!(stored_ids(&conn, ListId::QUEUE), list.clone());
+        for splices in edits {
+            for (at, remove, insert) in splices {
+                let at = at.index(list.len() + 1);
+                let end = (at + remove).min(list.len());
+                list.splice(at..end, insert);
+            }
+            let before = stored(&conn, ListId::QUEUE);
+            let before_ids: Vec<i64> = before.iter().map(|&(_, id)| id).collect();
+            let changes = conn.total_changes();
+            save(&mut conn, ListId::QUEUE, &list);
+            let written = conn.total_changes() - changes;
+            let after = stored(&conn, ListId::QUEUE);
+
+            prop_assert_eq!(stored_ids(&conn, ListId::QUEUE), list.clone());
+            let (start, end) = same_ends(&before_ids, &list);
+            prop_assert_eq!(&after[..start], &before[..start]);
+            prop_assert_eq!(&after[after.len() - end..], &before[before.len() - end..]);
+            let gone = before.len() - start - end;
+            let added = list.len() - start - end;
+            prop_assert_eq!(written, (gone + added) as u64);
+        }
+    }
+}
+
+#[test]
+fn saving_again_and_again_between_the_same_two_items_keeps_every_item() {
+    let mut conn = db::open_in_memory().unwrap();
+    let mut list = vec![1, 2];
+    save(&mut conn, ListId::QUEUE, &list);
+    // Far more than the gap between two items can be halved.
+    for n in 0..100 {
+        list.insert(1, n);
+        save(&mut conn, ListId::QUEUE, &list);
+        assert_eq!(stored_ids(&conn, ListId::QUEUE), list, "after {n}");
+    }
+}
+
+#[test]
+fn a_list_saved_without_gaps_takes_items_between_and_after_its_own() {
+    let mut conn = db::open_in_memory().unwrap();
+    // As migration v12 and saves before gaps left them: positions 0, 1, 2.
+    for (position, track_id) in [(0, 7), (1, 8), (2, 9)] {
+        conn.execute(
+            "INSERT INTO list_items (list_id, position, track_id) VALUES (1, ?1, ?2)",
+            [position, track_id],
+        )
+        .unwrap();
+    }
+    save(&mut conn, ListId::QUEUE, &[7, 8, 9, 10]);
+    assert_eq!(stored_ids(&conn, ListId::QUEUE), [7, 8, 9, 10]);
+    save(&mut conn, ListId::QUEUE, &[7, 1, 8, 9, 10]);
+    assert_eq!(stored_ids(&conn, ListId::QUEUE), [7, 1, 8, 9, 10]);
+    save(&mut conn, ListId::QUEUE, &[1, 9]);
+    assert_eq!(stored_ids(&conn, ListId::QUEUE), [1, 9]);
 }
 
 #[test]

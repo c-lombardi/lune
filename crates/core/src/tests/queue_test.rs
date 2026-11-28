@@ -54,7 +54,7 @@ fn tracks_deleted_from_the_library_are_dropped_on_load() {
     queue.set_shuffle(true);
     queue.set_shuffle(false);
     queue.set_shuffle(true);
-    save(&mut conn, &queue).unwrap();
+    save(&mut conn, &queue.snapshot()).unwrap();
     conn.execute("DELETE FROM tracks WHERE id IN (1, 3)", [])
         .unwrap();
 
@@ -69,7 +69,7 @@ fn tracks_deleted_from_the_library_are_dropped_on_load() {
 fn a_deleted_current_track_loads_with_nothing_current() {
     let mut conn = db::open_in_memory().unwrap();
     library_with_tracks(&conn, &[1, 2]);
-    save(&mut conn, &queue_of([1, 2], 1)).unwrap();
+    save(&mut conn, &queue_of([1, 2], 1).snapshot()).unwrap();
     conn.execute("DELETE FROM tracks WHERE id = 2", []).unwrap();
     let loaded = load(&conn).unwrap();
     assert_eq!(ids(&loaded), [1]);
@@ -80,7 +80,7 @@ fn a_deleted_current_track_loads_with_nothing_current() {
 fn missing_tracks_stay_in_the_loaded_queue() {
     let mut conn = db::open_in_memory().unwrap();
     library_with_tracks(&conn, &[1, 2, 3]);
-    save(&mut conn, &queue_of([1, 2, 3], 1)).unwrap();
+    save(&mut conn, &queue_of([1, 2, 3], 1).snapshot()).unwrap();
     conn.execute("UPDATE tracks SET missing_ns = 1 WHERE id = 2", [])
         .unwrap();
     let queue = load(&conn).unwrap();
@@ -136,6 +136,20 @@ struct Model {
 }
 
 impl Model {
+    /// The track ids in the order shuffle off puts them, as a save stores them.
+    fn unshuffled_ids(&self) -> Vec<i64> {
+        let id = |slot: &SlotId| {
+            self.items
+                .iter()
+                .find(|(s, _)| s == slot)
+                .map(|&(_, id)| id)
+        };
+        match &self.original {
+            None => self.items.iter().map(|&(_, id)| id).collect(),
+            Some(original) => original.iter().filter_map(id).collect(),
+        }
+    }
+
     fn position(&self, slot: SlotId) -> Option<usize> {
         self.items.iter().position(|&(s, _)| s == slot)
     }
@@ -438,7 +452,7 @@ proptest! {
     }
 
     #[test]
-    fn the_queue_and_its_cursor_survive_a_save_and_load(
+    fn the_queue_and_its_cursor_survive_a_save_after_every_edit_and_a_load(
         ops in prop::collection::vec(arb_op(), 0..30),
         shuffle: Option<bool>,
         repeat in prop::sample::select(&Repeat::ALL[..]),
@@ -451,8 +465,15 @@ proptest! {
         let mut model = Model::default();
         for op in &ops {
             model.apply(op, &mut queue);
+            // Each save writes only what changed since the one before.
+            save(&mut conn, &queue.snapshot()).unwrap();
+            let stored: Vec<i64> = lists::load_items(&conn, ListId::QUEUE)
+                .unwrap()
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect();
+            prop_assert_eq!(stored, model.unshuffled_ids(), "after {:?}", op);
         }
-        save(&mut conn, &queue).unwrap();
         if let Some(on) = shuffle {
             model.apply(&Op::Shuffle(on), &mut queue);
         }

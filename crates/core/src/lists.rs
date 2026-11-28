@@ -146,21 +146,103 @@ pub(crate) fn load_playlists(conn: &Connection) -> Result<Vec<Playlist>> {
     Ok(playlists)
 }
 
-/// Replaces the items of list `id`. Item `i` is saved at position `i`, which
-/// the queue's cursor refers to.
+/// Space left between the positions of neighboring items, so an item can be
+/// saved between two others without moving either. Only the order of
+/// positions means anything.
+const GAP: i64 = 1 << 32;
+
+/// Saves `track_ids` as the items of list `id`, in order. Only the items
+/// that differ from what is stored are written: the stored items before the
+/// first difference and after the last one keep their rows.
 pub(crate) fn save_items(tx: &Transaction, id: ListId, track_ids: &[i64]) -> Result<()> {
-    tx.execute(
-        "DELETE FROM list_items WHERE list_id = :list_id",
-        named_params! { ":list_id": id.0 },
+    let stored = stored_items(tx, id)?;
+    let same_start = stored
+        .iter()
+        .zip(track_ids)
+        .take_while(|((_, stored), new)| stored == *new)
+        .count();
+    let same_end = stored[same_start..]
+        .iter()
+        .rev()
+        .zip(track_ids[same_start..].iter().rev())
+        .take_while(|((_, stored), new)| stored == *new)
+        .count();
+    let gone = &stored[same_start..stored.len() - same_end];
+    let added = &track_ids[same_start..track_ids.len() - same_end];
+    let before = same_start.checked_sub(1).map(|i| stored[i].0);
+    let after = stored
+        .get(stored.len() - same_end)
+        .map(|(position, _)| *position);
+    match positions_between(before, after, added.len()) {
+        Some(positions) => {
+            if let (Some((first, _)), Some((last, _))) = (gone.first(), gone.last()) {
+                tx.prepare_cached(
+                    "DELETE FROM list_items
+                     WHERE list_id = :list_id AND position BETWEEN :first AND :last",
+                )?
+                .execute(named_params! { ":list_id": id.0, ":first": first, ":last": last })?;
+            }
+            insert_items(tx, id, positions.into_iter().zip(added.iter().copied()))
+        }
+        // No room left between the neighbors: every item gets a new position.
+        None => {
+            tx.prepare_cached("DELETE FROM list_items WHERE list_id = :list_id")?
+                .execute(named_params! { ":list_id": id.0 })?;
+            let positions = (0..).map(|i: i64| i.saturating_mul(GAP));
+            insert_items(tx, id, positions.zip(track_ids.iter().copied()))
+        }
+    }
+}
+
+/// Each stored item of list `id` as its position and track id, in order.
+fn stored_items(tx: &Transaction, id: ListId) -> Result<Vec<(i64, i64)>> {
+    let mut stmt = tx.prepare_cached(
+        "SELECT position, track_id FROM list_items WHERE list_id = :list_id ORDER BY position",
     )?;
-    let mut insert = tx.prepare(
+    let rows = stmt.query_map(named_params! { ":list_id": id.0 }, |row| {
+        Ok((row.get("position")?, row.get("track_id")?))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// `count` increasing positions strictly between `before` and `after` (no
+/// bound when `None`), spread out so later saves can fit more between them.
+/// `None` when they don't fit.
+fn positions_between(before: Option<i64>, after: Option<i64>, count: usize) -> Option<Vec<i64>> {
+    let count = i64::try_from(count).ok()?;
+    let (start, step) = match (before, after) {
+        (None, None) => (0, GAP),
+        (Some(before), None) => (before.checked_add(GAP)?, GAP),
+        (None, Some(after)) => (after.checked_sub(count.checked_mul(GAP)?)?, GAP),
+        (Some(before), Some(after)) => {
+            let step = after.checked_sub(before)? / count.checked_add(1)?;
+            (before.checked_add(step)?, step)
+        }
+    };
+    if step < 1 {
+        return None;
+    }
+    (0..count)
+        .map(|i| {
+            i.checked_mul(step)
+                .and_then(|offset| start.checked_add(offset))
+        })
+        .collect()
+}
+
+fn insert_items(
+    tx: &Transaction,
+    id: ListId,
+    items: impl Iterator<Item = (i64, i64)>,
+) -> Result<()> {
+    let mut insert = tx.prepare_cached(
         "INSERT INTO list_items (list_id, position, track_id)
          VALUES (:list_id, :position, :track_id)",
     )?;
-    for (position, track_id) in track_ids.iter().enumerate() {
+    for (position, track_id) in items {
         insert.execute(named_params! {
             ":list_id": id.0,
-            ":position": position as i64,
+            ":position": position,
             ":track_id": track_id,
         })?;
     }

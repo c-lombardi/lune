@@ -2,12 +2,12 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 
 use crate::art;
 use crate::lists::{self, ListId, Playlist};
 use crate::query::{self, AlbumRow, LibraryStats, ListTrack, MissingTrack, TrackProperties};
-use crate::queue::{self, Queue, QueueCursor};
+use crate::queue::{self, Queue, QueueCursor, QueueSnapshot};
 use crate::scan::{self, ScanMode, ScanProgress, ScanReport, prune};
 use crate::{Result, db};
 
@@ -157,14 +157,17 @@ impl Library {
     /// belongs to another kind of list, such as the queue, is skipped and
     /// logged.
     pub fn save_playlists(&mut self, saved: &[Playlist], playlists: &[Playlist]) -> Result<()> {
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         lists::save_playlists(&tx, saved, playlists)?;
         tx.commit()?;
         Ok(())
     }
 
-    pub fn save_queue(&mut self, queue: &Queue) -> Result<()> {
-        queue::save(&mut self.conn, queue)
+    /// Writes only what changed since the last save.
+    pub fn save_queue(&mut self, snapshot: &QueueSnapshot) -> Result<()> {
+        queue::save(&mut self.conn, snapshot)
     }
 
     pub fn save_queue_cursor(&self, cursor: &QueueCursor) -> Result<()> {

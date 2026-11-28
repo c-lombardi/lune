@@ -439,7 +439,7 @@ fn saver() -> &'static Mutex<Option<Saver>> {
                         continue;
                     };
                     let result = if save == Save::Queue {
-                        save_from_queue(queue(), Queue::clone, |snapshot| {
+                        save_from_queue(queue(), Queue::snapshot, |snapshot| {
                             library.save_queue(snapshot)
                         })
                     } else {

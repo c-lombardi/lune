@@ -6,7 +6,7 @@ use std::hash::{BuildHasher, RandomState};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use rusqlite::{Connection, OptionalExtension, named_params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, named_params};
 
 use crate::Result;
 use crate::lists::{self, ListId};
@@ -100,6 +100,16 @@ pub struct QueueCursor {
     resume: Duration,
 }
 
+/// What a queue save stores, copied out of a [`Queue`] like a
+/// [`QueueCursor`]: track ids only, as copying every path would hold the
+/// lock for as long again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueueSnapshot {
+    /// In the unshuffled order, as the queue is saved.
+    track_ids: Vec<i64>,
+    cursor: QueueCursor,
+}
+
 impl Default for Queue {
     fn default() -> Self {
         Self {
@@ -181,6 +191,13 @@ impl Queue {
             shuffle: self.shuffle(),
             repeat: self.repeat,
             resume: self.resume_position(),
+        }
+    }
+
+    pub fn snapshot(&self) -> QueueSnapshot {
+        QueueSnapshot {
+            track_ids: self.unshuffled_track_ids(),
+            cursor: self.cursor_state(),
         }
     }
 
@@ -461,10 +478,12 @@ impl Queue {
 
 /// Replaces the saved queue with `queue`, in one transaction. The queue is
 /// saved unshuffled: a shuffled order lasts only until the app quits.
-pub(crate) fn save(conn: &mut Connection, queue: &Queue) -> Result<()> {
-    let tx = conn.transaction()?;
-    lists::save_items(&tx, ListId::QUEUE, &queue.unshuffled_track_ids())?;
-    save_cursor(&tx, &queue.cursor_state())?;
+pub(crate) fn save(conn: &mut Connection, snapshot: &QueueSnapshot) -> Result<()> {
+    // Immediate, as it reads what is stored before writing: a read that is
+    // then upgraded fails at once if another connection wrote meanwhile.
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    lists::save_items(&tx, ListId::QUEUE, &snapshot.track_ids)?;
+    save_cursor(&tx, &snapshot.cursor)?;
     tx.commit()?;
     Ok(())
 }
