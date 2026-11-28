@@ -1,11 +1,11 @@
 mod play;
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
-use lune_core::{LeftOutCounts, Library, ListTrack, ScanMode};
+use lune_core::{LeftOutCounts, Library, LibraryLock, ListTrack, ScanMode};
 
 /// Headless harness for the engine and library.
 #[derive(Parser, Debug)]
@@ -62,13 +62,15 @@ fn main() -> anyhow::Result<()> {
         )
         .with_writer(std::io::stderr)
         .init();
+    run(Cli::parse())
+}
 
-    let cli = Cli::parse();
+fn run(cli: Cli) -> anyhow::Result<()> {
     let db_path = || cli.db.clone().map_or_else(lune_core::default_db_path, Ok);
     match cli.command {
         Command::Play(args) => play::run(args)?,
         Command::Scan { dir } => {
-            let mut library = open(&db_path()?)?;
+            let (_lock, mut library) = open_to_write(&db_path()?)?;
             let report = library.scan(&dir, ScanMode::Thorough, |_| {})?;
             println!("scanned {}", report.root.display());
             println!(
@@ -135,7 +137,7 @@ fn main() -> anyhow::Result<()> {
 
 #[cfg(feature = "synthetic")]
 fn gen_library(db: PathBuf, tracks: usize) -> anyhow::Result<()> {
-    let mut library = open(&db)?;
+    let (_lock, mut library) = open_to_write(&db)?;
     let started = std::time::Instant::now();
     library.generate_synthetic(tracks)?;
     let stats = library.stats()?;
@@ -161,8 +163,15 @@ fn gen_library(_db: PathBuf, _tracks: usize) -> anyhow::Result<()> {
     anyhow::bail!("gen-library needs a build with `--features synthetic`");
 }
 
-fn open(db_path: &std::path::Path) -> anyhow::Result<Library> {
+fn open(db_path: &Path) -> anyhow::Result<Library> {
     Library::open(db_path).with_context(|| format!("opening {}", db_path.display()))
+}
+
+/// Holds the library lock the app takes, so the CLI never writes under a
+/// running app. Queries skip it: they only read.
+fn open_to_write(db_path: &Path) -> anyhow::Result<(LibraryLock, Library)> {
+    let lock = lune_core::lock_library(db_path)?;
+    Ok((lock, open(db_path)?))
 }
 
 fn year(y: Option<i32>) -> String {
@@ -197,3 +206,7 @@ fn print_tracks(tracks: &[ListTrack]) {
 #[cfg(test)]
 #[path = "tests/main_test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests/test_util.rs"]
+mod test_util;

@@ -1,3 +1,5 @@
+use std::ffi::OsStr;
+
 use clap::CommandFactory;
 
 use super::*;
@@ -82,4 +84,36 @@ fn missing_or_malformed_arguments_are_errors() {
     ] {
         assert!(cli(words).is_err(), "{words:?}");
     }
+}
+
+#[test]
+fn a_scan_fails_while_another_lune_has_the_library_and_a_query_still_works() {
+    let temp = crate::test_util::TempDir::new();
+    let db = temp.path().join("library.sqlite3");
+    let music = temp.path().join("music");
+    std::fs::create_dir(&music).unwrap();
+    let run_with = |words: &[&OsStr]| {
+        let args = [OsStr::new("lune-cli"), OsStr::new("--db"), db.as_os_str()];
+        run(Cli::try_parse_from(args.iter().chain(words)).unwrap())
+    };
+    let scan = || run_with(&[OsStr::new("scan"), music.as_os_str()]);
+    scan().unwrap();
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "writes into the test's own temp dir"
+    )]
+    std::fs::write(music.join("unreadable.wav"), b"").unwrap();
+    let before = std::fs::read(&db).unwrap();
+
+    let _app = lune_core::lock_library(&db).unwrap();
+    let err = scan().unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref(),
+            Some(lune_core::CoreError::LibraryInUse(_))
+        ),
+        "{err:?}"
+    );
+    assert_eq!(std::fs::read(&db).unwrap(), before);
+    run_with(&[OsStr::new("query"), OsStr::new("stats")]).unwrap();
 }

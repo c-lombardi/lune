@@ -203,7 +203,7 @@ cargo run -p lune-cli -- query album <id>
 cargo run -p lune-cli -- query search <words..>
 ```
 
-In the dev container, the host's `~/Test-Music` is mounted read-only at `/music`, so scan `/music` there.
+In the dev container, the host's `~/Test-Music` is mounted read-only at `/music`, so scan `/music` there. A scan (or `gen-library`) refuses a library the app has open; queries work either way.
 
 The database lives in the platform data directory (`~/.local/share/lune/` on Linux, `~/Library/Application Support/io.github.fritojay.Lune/` on macOS, `%APPDATA%\fritojay\Lune\data\` on Windows). On Windows, a folder named `data` beside the executable takes the place of all three platform folders (data, config, cache), as in the Windows zip. Use `--db <path>` before the command to keep a separate one while developing:
 
