@@ -21,7 +21,7 @@ pub struct Shared {
     /// When set, the callback outputs silence and consumes nothing.
     pub paused: AtomicBool,
     /// Output volume, as `f32` bits.
-    pub volume: AtomicU32,
+    volume: AtomicU32,
     /// Set by the decoder while more audio is coming, so an empty ring
     /// counts as an underrun rather than the end of playback.
     pub expecting_data: AtomicBool,
@@ -67,6 +67,15 @@ impl Shared {
 
     pub fn volume(&self) -> f32 {
         f32::from_bits(self.volume.load(Ordering::Relaxed))
+    }
+
+    /// Clamped to 0.0 to 1.0. A non-finite volume is ignored, so the
+    /// callback never multiplies samples by NaN or infinity.
+    pub fn set_volume(&self, volume: f32) {
+        if volume.is_finite() {
+            self.volume
+                .store(volume.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+        }
     }
 }
 

@@ -115,16 +115,19 @@ fn muting_at_zero_stays_silent_either_way() {
 }
 
 #[test]
-fn levels_are_clamped_and_a_non_finite_level_is_full_volume() {
+fn levels_are_clamped_and_a_non_finite_level_changes_nothing() {
     let mut volume = unmuted(0.5);
     volume.set_level(1.5);
     assert_eq!(volume, unmuted(1.0));
     volume.set_level(-0.2);
     assert_eq!(volume, unmuted(0.0));
-    volume.set_level(f64::NAN);
-    assert_eq!(volume, unmuted(1.0));
-    volume.set_level(f64::NEG_INFINITY);
-    assert_eq!(volume, unmuted(1.0));
+    volume.set_level(0.4);
+    volume.toggle_mute();
+    let muted = volume;
+    for level in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        volume.set_level(level);
+        assert_eq!(volume, muted, "{level}");
+    }
 }
 
 fn status(

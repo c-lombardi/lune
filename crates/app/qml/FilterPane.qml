@@ -184,12 +184,16 @@ ColumnLayout {
         decodeAtSize: false
 
         MouseArea {
+            id: coverArea
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: Filters.showAlbum(Player.currentTrackId)
-            ToolTip.visible: containsMouse
-            ToolTip.text: qsTr("Go to the album “%1”").arg(Player.album)
+
+            PlainToolTip {
+                visible: coverArea.containsMouse
+                text: qsTr("Go to the album “%1”").arg(Player.album)
+            }
         }
     }
 }

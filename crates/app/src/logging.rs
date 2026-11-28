@@ -45,14 +45,22 @@ pub fn init() {
     }));
 }
 
-/// The app's own log, then one in the temp folder for when the app's folder
-/// can't be written (a portable install unzipped into Program Files, say) or
-/// another running instance has the first.
+/// The app's own log, then one in its cache folder for when the first can't
+/// be written (another running instance has it, or its folder is read-only). On Windows, last, one in the user's temp folder,
+/// for when the app's folders can't be written (a portable install unzipped
+/// into Program Files, say). Elsewhere the temp folder may be shared by all
+/// users (`/tmp`), where anyone could plant a file or link at a fixed name.
 fn log_paths() -> Vec<PathBuf> {
-    lune_core::default_log_path()
-        .ok()
-        .into_iter()
-        .chain([std::env::temp_dir().join("lune.log")])
+    log_paths_from([
+        lune_core::default_log_path(),
+        lune_core::default_fallback_log_path(),
+    ])
+}
+
+fn log_paths_from(own: [lune_core::Result<PathBuf>; 2]) -> Vec<PathBuf> {
+    own.into_iter()
+        .filter_map(Result::ok)
+        .chain(cfg!(windows).then(|| std::env::temp_dir().join("lune.log")))
         .collect()
 }
 

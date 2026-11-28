@@ -104,6 +104,8 @@ fn a_data_folder_beside_the_exe_holds_everything() {
     assert_eq!(dirs.db_path(), data.join("library.sqlite3"));
     assert_eq!(dirs.config_path(), data.join("config.toml"));
     assert_eq!(dirs.log_path(), data.join("lune.log"));
+    assert!(dirs.fallback_log_path().starts_with(&data), "{dirs:?}");
+    assert_ne!(dirs.fallback_log_path(), dirs.log_path());
     assert!(dirs.thumbnail_dir().starts_with(&data), "{dirs:?}");
 }
 
@@ -126,9 +128,11 @@ fn without_a_data_folder_the_user_profile_is_used() {
         dirs.config_path(),
         dirs.thumbnail_dir(),
         dirs.log_path(),
+        dirs.fallback_log_path(),
     ] {
         assert!(!path.starts_with(install.path()), "{path:?}");
     }
+    assert_ne!(dirs.fallback_log_path(), dirs.log_path());
 }
 
 #[test]

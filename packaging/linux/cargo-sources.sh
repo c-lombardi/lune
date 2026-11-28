@@ -8,7 +8,12 @@
 #     cargo-sources.sh --check   fail if it is out of date with Cargo.lock
 #
 # The generator is pinned by commit and checksum, and its Python packages by
-# exact version; they are installed into a throwaway virtualenv.
+# exact version and checksum (cargo-sources-requirements.txt; refresh the
+# checksums with cargo-sources-hashes.py); they are installed into a
+# throwaway virtualenv. Pure-Python wheels only, so every machine installs
+# the same files (building an sdist would also fetch its build dependencies
+# without checking any hash). PyYAML is left out: the generator needs it only
+# for --yaml.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -17,19 +22,7 @@ OUT="$ROOT/packaging/linux/cargo-sources.json"
 GENERATOR_COMMIT=9d86d336a39b9af38b86f114b6ce5820fe260f91
 GENERATOR_SHA256=0a2db6be87d75910facef28ab46d4d6460802e8419ab850d0caa6a364d26b380
 GENERATOR_URL="https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/$GENERATOR_COMMIT/cargo/flatpak-cargo-generator.py"
-PACKAGES=(
-    aiohappyeyeballs==2.7.1
-    aiohttp==3.14.5
-    aiosignal==1.4.0
-    attrs==26.1.0
-    frozenlist==1.8.0
-    idna==3.20
-    multidict==7.2.1
-    propcache==0.5.4
-    PyYAML==6.0.3
-    tomlkit==0.15.2
-    yarl==1.25.1
-)
+REQUIREMENTS="$ROOT/packaging/linux/cargo-sources-requirements.txt"
 
 case "${1-}" in
     "" | --check) ;;
@@ -54,7 +47,7 @@ if got != want:
 ' "$WORK/flatpak-cargo-generator.py" "$GENERATOR_SHA256"
 
 python3 -m venv "$WORK/venv"
-"$WORK/venv/bin/pip" install --quiet --disable-pip-version-check --no-deps "${PACKAGES[@]}"
+"$WORK/venv/bin/pip" install --quiet --disable-pip-version-check --no-deps --require-hashes --only-binary :all: -r "$REQUIREMENTS"
 # -I: don't import modules from the current directory or the script's.
 "$WORK/venv/bin/python" -I "$WORK/flatpak-cargo-generator.py" "$ROOT/Cargo.lock" -o "$WORK/cargo-sources.json"
 

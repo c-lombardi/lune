@@ -34,6 +34,10 @@ pub struct Args {
     pub files: Vec<PathBuf>,
 }
 
+fn volume_arg(word: Option<&str>) -> Option<f32> {
+    word?.parse::<f32>().ok().filter(|v| v.is_finite())
+}
+
 pub fn run(args: Args) -> anyhow::Result<()> {
     let Args {
         capture,
@@ -109,11 +113,10 @@ pub fn run(args: Args) -> anyhow::Result<()> {
                         }
                         _ => eprintln!("usage: s <seconds>"),
                     },
-                    Some("v") => {
-                        if let Some(v) = words.next().and_then(|w| w.parse::<f32>().ok()) {
-                            player.set_volume(v);
-                        }
-                    }
+                    Some("v") => match volume_arg(words.next()) {
+                        Some(volume) => player.set_volume(volume),
+                        None => eprintln!("usage: v <0-1>"),
+                    },
                     Some("q") => break,
                     _ => eprintln!("{CONTROLS}"),
                 }

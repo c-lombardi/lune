@@ -1050,14 +1050,13 @@ struct Volume {
 }
 
 impl Volume {
-    /// Choosing a level unmutes, so the change is heard.
+    /// Choosing a level unmutes, so the change is heard. A non-finite level
+    /// changes nothing.
     fn set_level(&mut self, level: f64) {
-        self.level = if level.is_finite() {
-            level.clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-        self.muted = false;
+        if level.is_finite() {
+            self.level = level.clamp(0.0, 1.0);
+            self.muted = false;
+        }
     }
 
     fn toggle_mute(&mut self) {

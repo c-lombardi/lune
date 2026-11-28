@@ -64,6 +64,23 @@ fn a_capture_path_without_a_wav_extension_is_refused_before_playing() {
     assert!(err.to_string().contains("must end in .wav"), "{err}");
 }
 
+#[test]
+fn the_volume_command_takes_only_a_finite_number() {
+    for (word, volume) in [
+        (Some("0.5"), Some(0.5)),
+        (Some("2"), Some(2.0)),
+        (Some("-1"), Some(-1.0)),
+        (Some("NaN"), None),
+        (Some("nan"), None),
+        (Some("inf"), None),
+        (Some("-infinity"), None),
+        (Some("loud"), None),
+        (None, None),
+    ] {
+        assert_eq!(volume_arg(word), volume, "{word:?}");
+    }
+}
+
 /// `--name value` or `--name=value`.
 fn option(name: &str, value: String, joined: bool) -> Vec<String> {
     if joined {

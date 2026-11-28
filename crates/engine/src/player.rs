@@ -206,11 +206,9 @@ impl Player {
         self.send(Command::SetGapless(gapless))
     }
 
-    /// Output volume, 0.0 to 1.0.
+    /// Output volume, 0.0 to 1.0. A non-finite volume is ignored.
     pub fn set_volume(&self, volume: f32) {
-        self.shared
-            .volume
-            .store(volume.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+        self.shared.set_volume(volume);
     }
 
     pub fn status(&self) -> Status {

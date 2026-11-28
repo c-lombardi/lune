@@ -67,6 +67,10 @@ impl Dirs {
     fn log_path(&self) -> PathBuf {
         self.data.join("lune.log")
     }
+
+    fn fallback_log_path(&self) -> PathBuf {
+        self.cache.join("lune.log")
+    }
 }
 
 pub fn default_db_path() -> Result<PathBuf> {
@@ -81,6 +85,12 @@ pub fn default_thumbnail_dir() -> Result<PathBuf> {
 /// build).
 pub fn default_log_path() -> Result<PathBuf> {
     Ok(dirs()?.log_path())
+}
+
+/// Where the desktop app logs when another running instance has
+/// [`default_log_path`].
+pub fn default_fallback_log_path() -> Result<PathBuf> {
+    Ok(dirs()?.fallback_log_path())
 }
 
 /// Beside the library's DB, because the saved browse position names its

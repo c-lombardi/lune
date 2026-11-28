@@ -1,3 +1,4 @@
+use proptest::prelude::*;
 use rtrb::{Producer, RingBuffer};
 
 use super::*;
@@ -128,4 +129,33 @@ fn a_paused_output_is_idle_even_with_audio_left() {
     assert!(shared.idle());
     shared.paused.store(false, Ordering::Relaxed);
     assert!(!shared.idle());
+}
+
+fn any_volume() -> impl Strategy<Value = f32> {
+    prop_oneof![
+        Just(f32::NAN),
+        Just(f32::INFINITY),
+        Just(f32::NEG_INFINITY),
+        any::<f32>(),
+    ]
+}
+
+proptest! {
+    #[test]
+    fn any_volume_renders_finite_samples_and_a_non_finite_one_is_ignored(
+        volumes in prop::collection::vec(any_volume(), 1..8),
+    ) {
+        let (mut r, _discards, shared) = setup(64);
+        let mut expected = 1.0;
+        for volume in volumes {
+            shared.set_volume(volume);
+            if volume.is_finite() {
+                expected = volume.clamp(0.0, 1.0);
+            }
+            prop_assert_eq!(shared.volume().to_bits(), expected.to_bits());
+            let mut out = vec![0.0; 16];
+            r.render(&mut out);
+            prop_assert!(out.iter().all(|s| s.is_finite()), "{out:?}");
+        }
+    }
 }

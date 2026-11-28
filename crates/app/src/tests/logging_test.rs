@@ -52,3 +52,27 @@ fn no_usable_log_is_none() {
     assert!(open_first(&[not_a_dir.join("lune.log")]).is_none());
     assert!(open_first(&[]).is_none());
 }
+
+#[test]
+fn only_the_apps_own_folders_are_logged_to_except_windows_temp() {
+    let own = PathBuf::from("data").join("lune.log");
+    let fallback = PathBuf::from("cache").join("lune.log");
+    let temp: Vec<PathBuf> = cfg!(windows)
+        .then(|| std::env::temp_dir().join("lune.log"))
+        .into_iter()
+        .collect();
+    let no_home = || Err(lune_core::CoreError::NoHomeDir);
+    for (paths, expected) in [
+        (
+            [Ok(own.clone()), Ok(fallback.clone())],
+            vec![own.clone(), fallback.clone()],
+        ),
+        ([no_home(), Ok(fallback.clone())], vec![fallback.clone()]),
+        ([no_home(), no_home()], vec![]),
+    ] {
+        let expected: Vec<PathBuf> = expected.into_iter().chain(temp.clone()).collect();
+        assert_eq!(log_paths_from(paths), expected);
+    }
+    #[cfg(unix)]
+    assert!(!log_paths().contains(&std::env::temp_dir().join("lune.log")));
+}
