@@ -27,8 +27,9 @@ use crate::tag_details::{
 };
 use crate::{CoreError, Result};
 
-/// File extensions the scanner picks up (lowercase). These are the formats
-/// Symphonia can decode; Opus is out of scope for v1.
+/// File extensions the scanner picks up (lowercase): the containers Symphonia
+/// reads. A file in one holding another codec, such as Opus or Speex in Ogg,
+/// is left out by [`PLAYABLE_CODECS`].
 const AUDIO_EXTENSIONS: &[&str] = &[
     "mp3", "flac", "m4a", "m4b", "mp4", "aac", "wav", "ogg", "oga", "aif", "aiff",
 ];
@@ -42,6 +43,11 @@ pub fn is_audio_path(path: &Path) -> bool {
                 .any(|known| ext.eq_ignore_ascii_case(known))
         })
 }
+
+/// The [`TrackMeta::codec`] names the engine decodes. A file in any other is
+/// left out of the library, since it could never play. The engine's tests
+/// check that it has a decoder for each.
+pub const PLAYABLE_CODECS: &[&str] = &["mp3", "flac", "aac", "alac", "vorbis", "wav", "aiff"];
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TrackMeta {
@@ -73,7 +79,7 @@ pub struct EmbeddedArt {
 
 /// Bump when [`read_track_meta`] returns new or different data: the next scan
 /// re-reads every track stored by an older version.
-pub(crate) const READER_VERSION: i64 = 3;
+pub(crate) const READER_VERSION: i64 = 4;
 
 pub fn read_track_meta(path: &Path) -> Result<TrackMeta> {
     let options = ParseOptions::new()

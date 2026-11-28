@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::*;
 use crate::query::ListTrack;
 use crate::tag_details::{TagEntry, TrackDetails};
-use crate::test_util::{TempDir, meta, non_utf8_name, wav_bytes};
+use crate::test_util::{TempDir, meta, non_utf8_name, ogg_opus, wav_bytes};
 use crate::{db, query};
 
 fn scan_with(
@@ -221,6 +221,7 @@ fn what_was_left_out_is_counted_by_reason() {
         file(LeftOutReason::NonUtf8Name),
         file(LeftOutReason::Tags("worse".into())),
         file(LeftOutReason::Link),
+        file(LeftOutReason::UnsupportedCodec("opus".into())),
     ];
     assert_eq!(
         LeftOutCounts::of(&files),
@@ -229,8 +230,51 @@ fn what_was_left_out_is_counted_by_reason() {
             links: 3,
             non_utf8_names: 1,
             unreadable: 1,
+            unsupported_codecs: 1,
         }
     );
+}
+
+#[test]
+fn a_file_in_a_codec_that_cant_play_is_left_out_and_its_old_track_removed() {
+    let dir = TempDir::new();
+    dir.write("music/opus.ogg", &ogg_opus());
+    dir.write("music/pcm.wav", &wav_bytes(100));
+    let music = dir.path().join("music");
+    let opus = std::fs::canonicalize(&music).unwrap().join("opus.ogg");
+    let left_out = || {
+        vec![LeftOut {
+            path: opus.clone(),
+            reason: LeftOutReason::UnsupportedCodec("opus".into()),
+        }]
+    };
+    let mut conn = db::open_in_memory().unwrap();
+    let report = scan_with(&mut conn, &music, ScanMode::Thorough, read_track_meta).unwrap();
+    assert_eq!((report.added, report.left_out), (1, left_out()));
+
+    // A track read before codecs were checked, by an older reader.
+    scan_with(&mut conn, &music, ScanMode::Thorough, |_: &Path| {
+        Ok(meta("Artist", "Album", 1))
+    })
+    .unwrap();
+    conn.execute(
+        "UPDATE tracks SET reader_version = :reader_version",
+        named_params! { ":reader_version": READER_VERSION - 1 },
+    )
+    .unwrap();
+    assert_eq!(query::track_list(&conn).unwrap().len(), 2);
+    let report = scan_with(&mut conn, &music, ScanMode::Quick, read_track_meta).unwrap();
+    assert_eq!(
+        (report.removed, &report.left_out),
+        (1, &left_out()),
+        "{report:?}"
+    );
+    let codecs: Vec<String> = query::track_list(&conn)
+        .unwrap()
+        .into_iter()
+        .map(|t| t.codec)
+        .collect();
+    assert_eq!(codecs, ["wav"]);
 }
 
 // Creating the links needs `std::os::unix`; the code under test is portable.

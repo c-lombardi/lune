@@ -13,6 +13,10 @@ fn each_reason_is_said_with_its_cause() {
             LeftOutReason::Unreadable("Permission denied (os error 13)".into()),
             "Couldn't be opened: Permission denied (os error 13)",
         ),
+        (
+            LeftOutReason::UnsupportedCodec("opus".into()),
+            "Can't be played: opus isn't supported",
+        ),
     ] {
         assert_eq!(reason(&why), said);
     }

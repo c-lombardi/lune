@@ -74,13 +74,14 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             let report = library.scan(&dir, ScanMode::Thorough, |_| {})?;
             println!("scanned {}", report.root.display());
             println!(
-                "  found {} files: {} added, {} updated, {} unchanged, {} missing, {} restored",
+                "  found {} files: {} added, {} updated, {} unchanged, {} missing, {} restored, {} removed",
                 report.files_found,
                 report.added,
                 report.updated,
                 report.unchanged,
                 report.missing,
-                report.restored
+                report.restored,
+                report.removed
             );
             if !report.left_out.is_empty() {
                 let LeftOutCounts {
@@ -88,9 +89,10 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                     links,
                     non_utf8_names,
                     unreadable,
+                    unsupported_codecs,
                 } = LeftOutCounts::of(&report.left_out);
                 println!(
-                    "  problems: {tags} unreadable, {non_utf8_names} non-UTF-8 paths, {links} linked files, {unreadable} walk errors (see log)"
+                    "  problems: {tags} unreadable, {unsupported_codecs} unplayable codecs, {non_utf8_names} non-UTF-8 paths, {links} linked files, {unreadable} walk errors (see log)"
                 );
             }
             println!(

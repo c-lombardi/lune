@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, named_params};
 
 use crate::normalize;
 use crate::query::ALBUM_TRACK_ORDER;
-use crate::tags::{READER_VERSION, TrackMeta, is_audio_path, read_track_meta};
+use crate::tags::{PLAYABLE_CODECS, READER_VERSION, TrackMeta, is_audio_path, read_track_meta};
 use crate::{CoreError, Result};
 
 const BATCH_SIZE: usize = 500;
@@ -55,10 +55,14 @@ pub struct ScanReport {
     pub restored: usize,
     /// Unchanged tracks that got a date added (rows from before schema v5).
     pub dated: usize,
+    /// Tracks deleted because their file turned out to hold a codec that
+    /// can't be played (rows from before that was checked).
+    pub removed: usize,
     /// What the scan saw but didn't add, in no particular order.
     pub left_out: Vec<LeftOut>,
     /// Directories a quick scan skipped as unchanged. None held a file whose
-    /// tags failed or that couldn't be read when it was last listed, as such a
+    /// tags failed, whose codec can't be played, or that couldn't be read
+    /// when it was last listed, as such a
     /// directory is listed again, so only links and non-UTF-8 names can be
     /// left out unseen in one.
     pub dirs_skipped: HashSet<PathBuf>,
@@ -94,6 +98,9 @@ pub enum LeftOutReason {
     /// reason. Tracks in or under it are kept as they are rather than marked
     /// missing, and it is retried by every scan.
     Unreadable(String),
+    /// A file in a codec the engine can't decode, named as
+    /// [`TrackMeta::codec`] names it. It is retried by every scan.
+    UnsupportedCodec(String),
 }
 
 /// How many of a list of [`LeftOut`] there are for each reason.
@@ -103,6 +110,7 @@ pub struct LeftOutCounts {
     pub links: usize,
     pub non_utf8_names: usize,
     pub unreadable: usize,
+    pub unsupported_codecs: usize,
 }
 
 impl LeftOutCounts {
@@ -114,6 +122,7 @@ impl LeftOutCounts {
                 LeftOutReason::Link => &mut counts.links,
                 LeftOutReason::NonUtf8Name => &mut counts.non_utf8_names,
                 LeftOutReason::Unreadable(_) => &mut counts.unreadable,
+                LeftOutReason::UnsupportedCodec(_) => &mut counts.unsupported_codecs,
             } += 1;
         }
         counts
@@ -137,6 +146,7 @@ impl ScanReport {
             missing = self.missing,
             restored = self.restored,
             dated = self.dated,
+            removed = self.removed,
             left_out = self.left_out.len(),
             dirs_skipped = self.dirs_skipped.len(),
             stopped = self.stopped,
@@ -907,6 +917,23 @@ fn write_batch(
     let mut touched = Touched::default();
     for (file, meta) in batch.drain(..) {
         match meta {
+            Ok(meta) if !PLAYABLE_CODECS.contains(&meta.codec.as_str()) => {
+                tracing::warn!(
+                    path = file.path,
+                    codec = meta.codec,
+                    "skipping unplayable file"
+                );
+                if file.known && delete_track(&tx, &file.path, &mut touched)? {
+                    report.removed += 1;
+                }
+                checkpoints
+                    .failed
+                    .extend(parent_str(&file.path).map(str::to_owned));
+                report.left_out(
+                    PathBuf::from(&file.path),
+                    LeftOutReason::UnsupportedCodec(meta.codec),
+                );
+            }
             Ok(meta) => {
                 upsert_track(&tx, &file, &meta, &mut touched)?;
                 if file.known {
@@ -935,6 +962,21 @@ fn write_batch(
     refresh_albums(&tx, &touched)?;
     tx.commit()?;
     Ok(())
+}
+
+/// Returns whether there was a track at `path`.
+fn delete_track(tx: &Transaction<'_>, path: &str, touched: &mut Touched) -> Result<bool> {
+    let deleted = tx
+        .prepare_cached("DELETE FROM tracks WHERE path = :path RETURNING album_id, art_id")?
+        .query_row(named_params! { ":path": path }, |row| {
+            Ok((row.get("album_id")?, row.get::<_, Option<i64>>("art_id")?))
+        })
+        .optional()?;
+    if let Some((album_id, art_id)) = deleted {
+        touched.albums.insert(album_id);
+        touched.art.extend(art_id);
+    }
+    Ok(deleted.is_some())
 }
 
 pub(crate) fn upsert_track(

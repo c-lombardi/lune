@@ -641,6 +641,11 @@ pub fn left_out_summary(files: &[LeftOut]) -> Option<String> {
             "file or folder that couldn't be opened",
             "files or folders that couldn't be opened",
         ),
+        (
+            counts.unsupported_codecs,
+            "file in a format that can't be played",
+            "files in formats that can't be played",
+        ),
     ]
     .into_iter()
     .filter(|&(count, ..)| count > 0)
@@ -656,7 +661,8 @@ pub fn left_out_summary(files: &[LeftOut]) -> Option<String> {
 }
 
 fn library_changed(report: &ScanReport) -> bool {
-    report.added + report.updated + report.missing + report.restored + report.dated > 0
+    report.added + report.updated + report.missing + report.restored + report.dated + report.removed
+        > 0
 }
 
 fn progress_status(folder: &str, progress: ScanProgress) -> String {

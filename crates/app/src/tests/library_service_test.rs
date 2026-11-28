@@ -785,6 +785,7 @@ fn what_was_left_out_is_summed_up_by_why() {
     let link = || left("l.mp3", LeftOutReason::Link);
     let name = || left("n.mp3", LeftOutReason::NonUtf8Name);
     let unreadable = || left("u", LeftOutReason::Unreadable("denied".into()));
+    let codec = || left("o.ogg", LeftOutReason::UnsupportedCodec("opus".into()));
     for (files, message) in [
         (vec![], None),
         (
@@ -806,6 +807,10 @@ fn what_was_left_out_is_summed_up_by_why() {
             Some(
                 "Not added: 2 files whose tags couldn't be read, 1 linked file (links aren't followed), and 1 file or folder that couldn't be opened.",
             ),
+        ),
+        (
+            vec![codec(), codec()],
+            Some("Not added: 2 files in formats that can't be played."),
         ),
         (
             vec![tags(), link(), name(), unreadable(), unreadable()],

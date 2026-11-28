@@ -1,6 +1,6 @@
 use super::*;
 use crate::test_util::{
-    TempDir, flac_with_comments, id3_frame, id3_tag, m4a_with_tags, mp3, wav_bytes,
+    TempDir, flac_with_comments, id3_frame, id3_tag, m4a_with_tags, mp3, ogg_opus, wav_bytes,
 };
 
 fn entry(tag: &str, key: &str, value: &str) -> TagEntry {
@@ -116,4 +116,11 @@ fn id3v2_3_frames_are_named_as_lofty_upgrades_them() {
 
     let tags = read_track_meta(&path).unwrap().details.tags;
     assert_eq!(tags, [entry("ID3v2.3", "TDRC", "1999")]);
+}
+
+#[test]
+fn an_ogg_opus_file_reads_as_opus() {
+    let dir = TempDir::new();
+    let path = dir.write("a.ogg", &ogg_opus());
+    assert_eq!(read_track_meta(&path).unwrap().codec, "opus");
 }

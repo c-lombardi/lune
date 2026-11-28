@@ -149,6 +149,53 @@ pub fn wav_bytes(frames: u32) -> Vec<u8> {
     b
 }
 
+/// An Ogg Opus stream: its two header pages and one page of (silent) audio.
+pub fn ogg_opus() -> Vec<u8> {
+    let mut head = b"OpusHead".to_vec();
+    head.push(1); // version
+    head.push(2); // channels
+    head.extend_from_slice(&312u16.to_le_bytes()); // pre-skip
+    head.extend_from_slice(&48_000u32.to_le_bytes());
+    head.extend_from_slice(&0i16.to_le_bytes()); // gain
+    head.push(0); // channel mapping
+    let mut tags = b"OpusTags".to_vec();
+    tags.extend_from_slice(&4u32.to_le_bytes());
+    tags.extend_from_slice(b"lune");
+    tags.extend_from_slice(&0u32.to_le_bytes());
+    [
+        ogg_page(0x02, 0, 0, &head),
+        ogg_page(0, 0, 1, &tags),
+        ogg_page(0x04, 48_312, 2, &[0xF8, 0xFF, 0xFE]),
+    ]
+    .concat()
+}
+
+/// One Ogg page holding one packet of under 255 bytes.
+fn ogg_page(header_type: u8, granule: u64, sequence: u32, packet: &[u8]) -> Vec<u8> {
+    let mut page = b"OggS".to_vec();
+    page.extend_from_slice(&[0, header_type]);
+    page.extend_from_slice(&granule.to_le_bytes());
+    page.extend_from_slice(&1u32.to_le_bytes()); // stream serial number
+    page.extend_from_slice(&sequence.to_le_bytes());
+    page.extend_from_slice(&[0; 4]); // checksum, filled in below
+    page.push(1);
+    page.push(u8::try_from(packet.len()).unwrap());
+    page.extend_from_slice(packet);
+    let crc = page.iter().fold(0u32, |mut crc, &byte| {
+        crc ^= u32::from(byte) << 24;
+        for _ in 0..8 {
+            crc = if crc & 0x8000_0000 == 0 {
+                crc << 1
+            } else {
+                (crc << 1) ^ 0x04C1_1DB7
+            };
+        }
+        crc
+    });
+    page[22..26].copy_from_slice(&crc.to_le_bytes());
+    page
+}
+
 /// MPEG-1 Layer III frames at 128 kbps and 44.1 kHz, enough for lofty to find
 /// the audio and estimate a duration.
 pub fn mp3_audio() -> Vec<u8> {
