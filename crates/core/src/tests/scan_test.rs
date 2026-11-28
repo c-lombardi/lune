@@ -1476,6 +1476,29 @@ fn a_file_whose_tags_failed_is_retried_by_a_quick_scan() {
 }
 
 #[test]
+fn a_file_in_a_codec_that_cant_play_is_not_read_again_by_a_quick_scan() {
+    let dir = TempDir::new();
+    dir.write("music/opus.ogg", &ogg_opus());
+    dir.age("music");
+    let music = dir.path().join("music");
+    let mut conn = db::open_in_memory().unwrap();
+    let reads = AtomicUsize::new(0);
+    let reader = |path: &Path| {
+        reads.fetch_add(1, Ordering::Relaxed);
+        read_track_meta(path)
+    };
+    let report = scan_with(&mut conn, &music, ScanMode::Thorough, reader).unwrap();
+    assert_eq!(report.left_out.len(), 1, "{report:?}");
+
+    let report = scan_with(&mut conn, &music, ScanMode::Quick, reader).unwrap();
+    assert_eq!(
+        (reads.into_inner(), report.dirs_skipped.len()),
+        (1, 1),
+        "{report:?}"
+    );
+}
+
+#[test]
 fn a_folder_pruned_and_added_back_is_read_again_by_a_quick_scan() {
     let (_dir, music, mut conn) = settled_library();
     prune(&mut conn, &[]).unwrap();

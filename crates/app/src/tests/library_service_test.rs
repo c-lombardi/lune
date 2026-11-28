@@ -858,13 +858,16 @@ fn a_scan_replaces_what_was_left_out_under_its_root_only() {
 }
 
 #[test]
-fn a_quick_scan_keeps_the_links_and_names_of_directories_it_skipped() {
+fn a_quick_scan_keeps_the_links_names_and_unplayable_files_of_directories_it_skipped() {
     let tags = || LeftOutReason::Tags("bad".into());
+    let codec = || LeftOutReason::UnsupportedCodec("opus".into());
     let mut left_out = Arc::new(vec![
         left("/m/kept/link.mp3", LeftOutReason::Link),
         left("/m/kept/name.mp3", LeftOutReason::NonUtf8Name),
+        left("/m/kept/opus.ogg", codec()),
         left("/m/kept/sub/link.mp3", LeftOutReason::Link),
         left("/m/listed/link.mp3", LeftOutReason::Link),
+        left("/m/listed/opus.ogg", codec()),
         // Such directories are never skipped, so these were found again or are gone.
         left("/m/kept/bad.mp3", tags()),
         left("/m/kept/locked", LeftOutReason::Unreadable("denied".into())),
@@ -876,6 +879,7 @@ fn a_quick_scan_keeps_the_links_and_names_of_directories_it_skipped() {
         [
             left("/m/kept/link.mp3", LeftOutReason::Link),
             left("/m/kept/name.mp3", LeftOutReason::NonUtf8Name),
+            left("/m/kept/opus.ogg", codec()),
             left("/m/listed/new.mp3", LeftOutReason::Link),
         ]
     );

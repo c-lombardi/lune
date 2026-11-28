@@ -61,10 +61,9 @@ pub struct ScanReport {
     /// What the scan saw but didn't add, in no particular order.
     pub left_out: Vec<LeftOut>,
     /// Directories a quick scan skipped as unchanged. None held a file whose
-    /// tags failed, whose codec can't be played, or that couldn't be read
-    /// when it was last listed, as such a
-    /// directory is listed again, so only links and non-UTF-8 names can be
-    /// left out unseen in one.
+    /// tags failed or that couldn't be read when it was last listed, as such a
+    /// directory is listed again, so only links, non-UTF-8 names, and files in
+    /// a codec that can't be played can be left out unseen in one.
     pub dirs_skipped: HashSet<PathBuf>,
     /// The scan was asked to stop before it finished. A stop while listing
     /// changes nothing; one while reading tags keeps what was read, and the
@@ -99,7 +98,8 @@ pub enum LeftOutReason {
     /// missing, and it is retried by every scan.
     Unreadable(String),
     /// A file in a codec the engine can't decode, named as
-    /// [`TrackMeta::codec`] names it. It is retried by every scan.
+    /// [`TrackMeta::codec`] names it. A quick scan that skips its directory
+    /// doesn't read it again.
     UnsupportedCodec(String),
 }
 
@@ -918,7 +918,7 @@ fn write_batch(
     for (file, meta) in batch.drain(..) {
         match meta {
             Ok(meta) if !PLAYABLE_CODECS.contains(&meta.codec.as_str()) => {
-                tracing::warn!(
+                tracing::info!(
                     path = file.path,
                     codec = meta.codec,
                     "skipping unplayable file"
@@ -926,9 +926,8 @@ fn write_batch(
                 if file.known && delete_track(&tx, &file.path, &mut touched)? {
                     report.removed += 1;
                 }
-                checkpoints
-                    .failed
-                    .extend(parent_str(&file.path).map(str::to_owned));
+                // Its directory isn't marked failed, unlike for a tags
+                // failure: reading it again can't help until it changes.
                 report.left_out(
                     PathBuf::from(&file.path),
                     LeftOutReason::UnsupportedCodec(meta.codec),

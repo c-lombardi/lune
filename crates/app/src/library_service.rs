@@ -585,7 +585,8 @@ fn resolved(folder: &Path) -> PathBuf {
 /// found, keeping it in path order. Returns whether that changed it; if not,
 /// it is left as it was, still shared.
 ///
-/// Links, non-UTF-8 names, and anything under a non-UTF-8 directory stand if
+/// Links, non-UTF-8 names, files in a codec that can't be played, and anything
+/// under a non-UTF-8 directory stand if
 /// a quick scan didn't reach them. It reaches the subdirectories of one it
 /// skips by their rows, and only a directory whose path is valid UTF-8 has
 /// one, so they stand if the nearest such directory above them was skipped.
@@ -597,7 +598,7 @@ fn merge_left_out(left_out: &mut Arc<Vec<LeftOut>>, report: ScanReport) -> bool 
         }
         let skippable = matches!(
             file.reason,
-            LeftOutReason::Link | LeftOutReason::NonUtf8Name
+            LeftOutReason::Link | LeftOutReason::NonUtf8Name | LeftOutReason::UnsupportedCodec(_)
         ) || file.path.to_str().is_none();
         skippable
             && file
