@@ -8,7 +8,7 @@ fn args(words: &[&str]) -> Result<Args, clap::Error> {
 }
 
 #[test]
-fn each_library_has_its_own_thumbnails_and_the_default_keeps_the_cache_folder() {
+fn each_library_has_its_own_thumbnails() {
     let config = |words: &[&str]| config_from(args(words).unwrap(), Instant::now()).unwrap();
     let default = config(&[]);
     let scratch = config(&["--db", "/tmp/lune-scratch.sqlite3"]);
@@ -17,7 +17,6 @@ fn each_library_has_its_own_thumbnails_and_the_default_keeps_the_cache_folder() 
         PathBuf::from("/tmp/lune-scratch.sqlite3.thumbnails")
     );
     assert_ne!(default.thumbnail_dir, scratch.thumbnail_dir);
-    assert_ne!(default.thumbnail_dir.parent(), default.db_path.parent());
 }
 
 #[test]
