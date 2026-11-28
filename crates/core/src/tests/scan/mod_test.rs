@@ -8,7 +8,7 @@ use crate::query::ListTrack;
 use crate::scan::prune::prune;
 use crate::scan::write::BATCH_SIZE;
 use crate::tag_details::{TagEntry, TrackDetails};
-use crate::test_util::{TempDir, meta, non_utf8_name, ogg_opus, wav_bytes};
+use crate::test_util::{TempDir, meta, ogg_opus, wav_bytes};
 use crate::{db, query};
 
 pub(super) fn scan_with(
@@ -161,7 +161,7 @@ fn symlinks_inside_a_folder_are_not_followed() {
 #[test]
 fn a_file_whose_name_isnt_utf8_is_left_out_by_its_path() {
     let dir = TempDir::new();
-    let mut name = non_utf8_name();
+    let mut name = crate::test_util::non_utf8_name();
     name.push(".mp3");
     let path = std::fs::canonicalize(dir.path()).unwrap().join(name);
     #[expect(clippy::disallowed_methods, reason = "test fixture in a temp dir")]
