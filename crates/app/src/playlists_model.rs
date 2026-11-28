@@ -187,9 +187,7 @@ impl qobject::PlaylistsModel {
     }
 
     fn playlist(&self, row: i32) -> Option<&Playlist> {
-        usize::try_from(row)
-            .ok()
-            .and_then(|r| self.playlists.get(r))
+        list_model::item(&self.playlists, row)
     }
 
     fn id_at(&self, row: i32) -> QString {

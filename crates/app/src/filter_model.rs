@@ -353,7 +353,7 @@ impl qobject::FilterModel {
     }
 
     fn filter(&self, row: i32) -> Option<&Filter> {
-        usize::try_from(row).ok().and_then(|r| self.rows.get(r))
+        list_model::item(&self.rows, row)
     }
 
     /// Rebuilds the filter pane, keeping the selection if it still has

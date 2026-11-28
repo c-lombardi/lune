@@ -120,6 +120,11 @@ const fn bytes_eq(a: &[u8], b: &[u8]) -> bool {
     true
 }
 
+/// `None` for a negative row or one past the last.
+pub fn item<T>(items: &[T], row: i32) -> Option<&T> {
+    usize::try_from(row).ok().and_then(|row| items.get(row))
+}
+
 pub fn row_count(len: usize, parent: &QModelIndex) -> i32 {
     if parent.is_valid() {
         return 0;

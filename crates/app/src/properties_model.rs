@@ -283,10 +283,7 @@ impl qobject::PropertiesModel {
     }
 
     fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
-        let row = usize::try_from(index.row())
-            .ok()
-            .and_then(|row| self.rows.get(row));
-        list_model::data(ROLES, row, role)
+        list_model::data(ROLES, list_model::item(&self.rows, index.row()), role)
     }
 
     fn row_count(&self, parent: &QModelIndex) -> i32 {

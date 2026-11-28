@@ -191,7 +191,7 @@ impl qobject::QueueModel {
     }
 
     fn queued(&self, row: i32) -> Option<Queued<'_>> {
-        let &id = self.track_ids.get(usize::try_from(row).ok()?)?;
+        let &id = list_model::item(&self.track_ids, row)?;
         Some(
             if let Some(track) = self.catalog.as_ref().and_then(|c| c.by_id(id)) {
                 Queued::Listed(track)

@@ -96,10 +96,7 @@ impl qobject::MissingModel {
     }
 
     fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
-        let track = usize::try_from(index.row())
-            .ok()
-            .and_then(|row| self.tracks.get(row));
-        list_model::data(ROLES, track, role)
+        list_model::data(ROLES, list_model::item(&self.tracks, index.row()), role)
     }
 
     fn row_count(&self, parent: &QModelIndex) -> i32 {

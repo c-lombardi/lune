@@ -1,3 +1,5 @@
+use proptest::prelude::*;
+
 use super::*;
 
 const ROLES: &[Role<i32>] = &[
@@ -17,6 +19,21 @@ fn roles_are_numbered_from_the_user_role_in_table_order() {
             names.get(&id).map(|n| n.to_string()),
             Some(name.to_string())
         );
+    }
+}
+
+proptest! {
+    #[test]
+    fn a_row_finds_the_item_at_its_position_and_any_other_row_none(
+        items in prop::collection::vec(any::<u8>(), 0..6),
+        row in prop_oneof![-2..8, Just(i32::MIN), Just(i32::MAX)],
+    ) {
+        let at = items
+            .iter()
+            .enumerate()
+            .find(|&(i, _)| i64::try_from(i) == Ok(i64::from(row)))
+            .map(|(_, item)| item);
+        prop_assert_eq!(item(&items, row), at);
     }
 }
 

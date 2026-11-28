@@ -185,7 +185,7 @@ impl qobject::SourcesModel {
     /// choice causes arrives queued, and until then the bar would still
     /// show the old source.
     fn choose(self: Pin<&mut Self>, row: i32) {
-        let Some(source) = usize::try_from(row).ok().and_then(|r| self.sources.get(r)) else {
+        let Some(source) = list_model::item(&self.sources, row) else {
             return;
         };
         let shown = source.tab.source();
@@ -203,10 +203,7 @@ impl qobject::SourcesModel {
     }
 
     fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
-        let source = usize::try_from(index.row())
-            .ok()
-            .and_then(|row| self.sources.get(row));
-        list_model::data(ROLES, source, role)
+        list_model::data(ROLES, list_model::item(&self.sources, index.row()), role)
     }
 
     fn row_count(&self, parent: &QModelIndex) -> i32 {

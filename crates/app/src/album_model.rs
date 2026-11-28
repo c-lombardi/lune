@@ -282,18 +282,15 @@ impl qobject::AlbumListModel {
     }
 
     fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
-        let album = usize::try_from(index.row())
-            .ok()
-            .and_then(|row| self.rows.get(row))
-            .and_then(|row| {
-                row_at(
-                    self.catalog.as_deref(),
-                    &self.view,
-                    row,
-                    self.playing,
-                    &self.shown_columns,
-                )
-            });
+        let album = list_model::item(&self.rows, index.row()).and_then(|row| {
+            row_at(
+                self.catalog.as_deref(),
+                &self.view,
+                row,
+                self.playing,
+                &self.shown_columns,
+            )
+        });
         list_model::data(ROLES, album.as_ref(), role)
     }
 

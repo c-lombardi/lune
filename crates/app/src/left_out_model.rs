@@ -89,10 +89,7 @@ impl qobject::LeftOutModel {
     }
 
     fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
-        let file = usize::try_from(index.row())
-            .ok()
-            .and_then(|row| self.files.get(row));
-        list_model::data(ROLES, file, role)
+        list_model::data(ROLES, list_model::item(&self.files, index.row()), role)
     }
 
     fn row_count(&self, parent: &QModelIndex) -> i32 {
