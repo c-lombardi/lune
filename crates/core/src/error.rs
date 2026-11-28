@@ -55,6 +55,9 @@ pub enum CoreError {
     #[error("database schema version {found} is newer than this build supports ({supported})")]
     SchemaTooNew { found: i64, supported: i64 },
 
+    #[error("database schema version {found} hasn't been upgraded to {latest} yet")]
+    SchemaNotMigrated { found: i64, latest: i64 },
+
     #[error("database schema version {0} is invalid")]
     SchemaInvalid(i64),
 

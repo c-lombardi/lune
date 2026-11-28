@@ -15,10 +15,11 @@ use std::sync::mpsc::{self, Sender};
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
 use lune_core::{
-    BrowseState, Filter, FilterValue, Grouping, Library, ListId, MenuChoice, Playlist, Source,
-    TrackFilter, View, after_heading_click, menu_choice, sort_state,
+    BrowseState, Filter, FilterValue, Grouping, ListId, MenuChoice, Playlist, Source, TrackFilter,
+    View, after_heading_click, menu_choice, sort_state,
 };
 
+use crate::connections::{self, Access};
 use crate::list_model::{self, Role, text};
 use crate::property::set;
 use crate::session::{self, Change};
@@ -487,16 +488,11 @@ impl qobject::FilterModel {
 /// thread couldn't start; search is then unavailable.
 fn start_search(qt_thread: CxxQtThread<qobject::FilterModel>) -> Option<Sender<(u64, String)>> {
     let (tx, rx) = mpsc::channel::<(u64, String)>();
-    let db_path = crate::config().db_path.clone();
     let spawned = std::thread::Builder::new()
         .name("lune-search".into())
         .spawn(move || {
-            let library = match Library::open(&db_path) {
-                Ok(library) => library,
-                Err(err) => {
-                    session::report_error(&format!("Search is unavailable: {err}"));
-                    return;
-                }
+            let Some(library) = connections::open(Access::ReadOnly, "Search is unavailable") else {
+                return;
             };
             while let Ok(first) = rx.recv() {
                 // Only the latest text matters; skip what was typed meanwhile.

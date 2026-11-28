@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 
 use crate::{CoreError, Result};
 
@@ -300,14 +300,64 @@ pub fn open_in_memory() -> Result<Connection> {
     Ok(conn)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Access {
+    ReadWrite,
+    ReadOnly,
+}
+
+/// Opens a database [`open`] has already created and migrated, as it is: it
+/// is neither created, switched to WAL (which lasts in the file), nor
+/// migrated, and a schema other than the latest is an error.
+pub(crate) fn open_existing(path: &Path, access: Access) -> Result<Connection> {
+    let access = match access {
+        Access::ReadWrite => OpenFlags::SQLITE_OPEN_READ_WRITE,
+        Access::ReadOnly => OpenFlags::SQLITE_OPEN_READ_ONLY,
+    };
+    // `Connection::open`'s flags, without SQLITE_OPEN_CREATE.
+    let conn = Connection::open_with_flags(
+        path,
+        access | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    set_busy_timeout(&conn)?;
+    set_pragmas(&conn)?;
+    let found = schema_version(&conn)?;
+    if found > SCHEMA_VERSION {
+        return Err(CoreError::SchemaTooNew {
+            found,
+            supported: SCHEMA_VERSION,
+        });
+    }
+    if found < SCHEMA_VERSION {
+        return Err(CoreError::SchemaNotMigrated {
+            found,
+            latest: SCHEMA_VERSION,
+        });
+    }
+    Ok(conn)
+}
+
 fn configure(conn: &Connection) -> Result<()> {
-    conn.execute_batch("PRAGMA busy_timeout = 5000;")?;
+    set_busy_timeout(conn)?;
     enable_wal(conn)?;
+    set_pragmas(conn)
+}
+
+fn set_busy_timeout(conn: &Connection) -> Result<()> {
+    conn.execute_batch("PRAGMA busy_timeout = 5000;")?;
+    Ok(())
+}
+
+fn set_pragmas(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "PRAGMA synchronous = NORMAL;
          PRAGMA foreign_keys = ON;",
     )?;
     Ok(())
+}
+
+fn schema_version(conn: &Connection) -> Result<i64> {
+    Ok(conn.pragma_query_value(None, "user_version", |row| row.get("user_version"))?)
 }
 
 /// Switching a new file to WAL needs an exclusive lock, and SQLite can report
@@ -332,8 +382,7 @@ fn enable_wal(conn: &Connection) -> Result<()> {
 }
 
 fn migrate(conn: &Connection) -> Result<()> {
-    let found: i64 =
-        conn.pragma_query_value(None, "user_version", |row| row.get("user_version"))?;
+    let found = schema_version(conn)?;
     let Ok(skip) = usize::try_from(found) else {
         return Err(CoreError::SchemaInvalid(found));
     };

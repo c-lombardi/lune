@@ -18,7 +18,7 @@ use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QUrl, QVariant
 use crate::library_service::{Folder, Job, LibraryService, RESCAN_EVERY, Update, left_out_summary};
 use crate::preferences::with_store;
 use crate::property::set;
-use crate::{covers, format, session};
+use crate::{connections, covers, format, session};
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -107,6 +107,7 @@ impl cxx_qt::Initialize for qobject::LibraryManager {
         let qt_thread = self.qt_thread();
         let (folders, load_error) =
             with_store(|store| (store.startup_folders(), store.take_load_error()));
+        let opening = connections::opening();
         let service = LibraryService::start(
             crate::config().db_path.clone(),
             folders,
@@ -114,6 +115,9 @@ impl cxx_qt::Initialize for qobject::LibraryManager {
             RESCAN_EVERY,
             SystemTime::now,
             move |update| {
+                if let Update::Loaded(_, _, playlists) = &update {
+                    opening.opened(playlists.is_some());
+                }
                 // An error means the object is gone (the app is quitting).
                 let _ = qt_thread.queue(move |manager| manager.apply(update));
             },

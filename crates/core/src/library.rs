@@ -23,6 +23,21 @@ impl Library {
         })
     }
 
+    /// Opens the library database at `path` that [`Library::open`] has
+    /// already created and migrated, without creating or migrating it.
+    pub fn open_existing(path: &Path) -> Result<Self> {
+        Ok(Self {
+            conn: db::open_existing(path, db::Access::ReadWrite)?,
+        })
+    }
+
+    /// [`Library::open_existing`], read-only: every write fails.
+    pub fn open_read_only(path: &Path) -> Result<Self> {
+        Ok(Self {
+            conn: db::open_existing(path, db::Access::ReadOnly)?,
+        })
+    }
+
     pub fn open_in_memory() -> Result<Self> {
         Ok(Self {
             conn: db::open_in_memory()?,

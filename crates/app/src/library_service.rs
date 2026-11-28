@@ -52,8 +52,8 @@ pub struct SavedPlaylists {
 
 pub enum Update {
     /// The library, saved queue, and playlists on startup; always the first
-    /// update. The playlists are `None` when they couldn't be read, so they
-    /// aren't saved over.
+    /// update. The playlists are `None` when the library couldn't be opened
+    /// and read, so they aren't saved over.
     Loaded(Catalog, Queue, Option<SavedPlaylists>),
     /// The library changed on disk or in the folder list.
     Library(Catalog),

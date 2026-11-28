@@ -460,3 +460,53 @@ fn a_v13_database_keeps_its_tracks_and_search_and_never_reuses_an_id_a_list_hold
     );
     assert_eq!(query::search_ids(&conn, "new").unwrap(), [10].into());
 }
+
+#[test]
+fn opening_an_existing_database_neither_creates_nor_migrates_it() {
+    let dir = crate::test_util::TempDir::new();
+    let path = dir.path().join("lib.sqlite3");
+    for access in [Access::ReadWrite, Access::ReadOnly] {
+        assert!(open_existing(&path, access).is_err());
+        assert!(!path.exists());
+    }
+    let conn = open(&path).unwrap();
+    for version in [SCHEMA_VERSION - 1, SCHEMA_VERSION + 1] {
+        conn.pragma_update(None, "user_version", version).unwrap();
+        for access in [Access::ReadWrite, Access::ReadOnly] {
+            assert!(
+                matches!(
+                    open_existing(&path, access),
+                    Err(CoreError::SchemaNotMigrated { .. } | CoreError::SchemaTooNew { .. })
+                ),
+                "version {version}"
+            );
+            assert_eq!(schema_version(&conn).unwrap(), version);
+        }
+    }
+    conn.pragma_update(None, "user_version", SCHEMA_VERSION)
+        .unwrap();
+    for access in [Access::ReadWrite, Access::ReadOnly] {
+        open_existing(&path, access).unwrap();
+    }
+}
+
+#[test]
+fn a_read_only_connection_reads_what_others_write_and_cannot_write() {
+    let dir = crate::test_util::TempDir::new();
+    let path = dir.path().join("lib.sqlite3");
+    let writer = open(&path).unwrap();
+    let reader = open_existing(&path, Access::ReadOnly).unwrap();
+    let read_write = open_existing(&path, Access::ReadWrite).unwrap();
+    let count = |conn: &Connection| -> i64 {
+        conn.query_row("SELECT COUNT(*) FROM queue_state", [], |row| row.get(0))
+            .unwrap()
+    };
+    let write = "INSERT OR REPLACE INTO queue_state (id, cursor, shuffle, repeat, resume_ms)
+                 VALUES (1, NULL, 0, 0, 0)";
+    writer.execute_batch(write).unwrap();
+    assert_eq!(count(&reader), 1);
+    let err = reader.execute_batch(write).unwrap_err();
+    assert_eq!(err.sqlite_error_code(), Some(rusqlite::ErrorCode::ReadOnly));
+    read_write.execute_batch("DELETE FROM queue_state").unwrap();
+    assert_eq!(count(&reader), 0);
+}

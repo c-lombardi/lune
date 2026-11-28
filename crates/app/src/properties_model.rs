@@ -6,13 +6,16 @@
     reason = "the CXX-Qt bridge below generates its FFI glue as unsafe code"
 )]
 
+use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::pin::Pin;
+use std::sync::mpsc::{self, Sender};
 
-use cxx_qt::{CxxQtType, Threading};
+use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
-use lune_core::{Library, TagEntry, TrackProperties, file_type};
+use lune_core::{TagEntry, TrackProperties, file_type};
 
+use crate::connections::{self, Access};
 use crate::format;
 use crate::list_model::{self, Role, text};
 use crate::property::set;
@@ -135,6 +138,8 @@ pub struct PropertiesModelRust {
     json: String,
     /// Counts `show` calls, so a slow read for an earlier one is dropped.
     generation: u64,
+    /// Asks for track ids to be read, by generation; started by the first `show`.
+    reads: Option<Sender<(u64, i64)>>,
 }
 
 const GONE: &str = "This track is no longer in the library";
@@ -183,24 +188,21 @@ impl Shown {
 impl qobject::PropertiesModel {
     fn show(mut self: Pin<&mut Self>, track_id: i64) {
         let generation = self.as_mut().open(Shown::default(), true);
-        let qt_thread = self.qt_thread();
-        let db_path = crate::config().db_path.clone();
-        let spawned = std::thread::Builder::new()
-            .name("lune-properties".into())
-            .spawn(move || {
-                let read = std::panic::catch_unwind(|| {
-                    Library::open(&db_path).and_then(|l| l.track_properties(track_id))
-                });
-                let _ = qt_thread.queue(move |model| match read {
-                    Ok(read) => model.apply(generation, read),
-                    Err(_) => {
-                        session::report_error("Reading the track's properties failed unexpectedly");
-                        model.fail(generation);
-                    }
-                });
-            });
-        if let Err(err) = spawned {
-            session::report_error(&format!("Properties are unavailable: {err}"));
+        let reads = match self.as_mut().rust_mut().reads.take() {
+            Some(reads) => reads,
+            None => match start_reads(self.qt_thread()) {
+                Ok(reads) => reads,
+                Err(err) => {
+                    session::report_error(&format!("Properties are unavailable: {err}"));
+                    self.fail(generation);
+                    return;
+                }
+            },
+        };
+        if reads.send((generation, track_id)).is_ok() {
+            self.as_mut().rust_mut().reads = Some(reads);
+        } else {
+            // The thread is gone; the next `show` starts another.
             self.fail(generation);
         }
     }
@@ -294,6 +296,46 @@ impl qobject::PropertiesModel {
     fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
         list_model::role_names(ROLES)
     }
+}
+
+/// Reads properties on a thread with its own read-only connection.
+fn start_reads(
+    qt_thread: CxxQtThread<qobject::PropertiesModel>,
+) -> std::io::Result<Sender<(u64, i64)>> {
+    let (tx, rx) = mpsc::channel::<(u64, i64)>();
+    std::thread::Builder::new()
+        .name("lune-properties".into())
+        .spawn(move || {
+            let library = connections::open(Access::ReadOnly, "Properties are unavailable");
+            while let Ok(first) = rx.recv() {
+                // Only the latest matters: `apply` drops the others.
+                let Some((generation, track_id)) =
+                    std::iter::once(first).chain(rx.try_iter()).last()
+                else {
+                    continue;
+                };
+                // A read leaves nothing half-done in the connection, so it is
+                // still fine to use after a panic.
+                let read = library.as_ref().map(|library| {
+                    std::panic::catch_unwind(AssertUnwindSafe(|| {
+                        library.track_properties(track_id)
+                    }))
+                });
+                let queued = qt_thread.queue(move |model| match read {
+                    Some(Ok(read)) => model.apply(generation, read),
+                    Some(Err(_)) => {
+                        session::report_error("Reading the track's properties failed unexpectedly");
+                        model.fail(generation);
+                    }
+                    // Why is already shown.
+                    None => model.fail(generation),
+                });
+                if queued.is_err() {
+                    break;
+                }
+            }
+        })?;
+    Ok(tx)
 }
 
 /// The track of the pane `Ctrl+I` uses: of each pane's (first selected

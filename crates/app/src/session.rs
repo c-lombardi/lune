@@ -15,10 +15,12 @@ use std::time::SystemTime;
 
 use cxx_qt::{CxxQtThread, Threading};
 use lune_core::{
-    BrowseState, Catalog, LeftOut, Library, ListId, MissingTrack, Playlist, Queue, QueueItem,
-    SlotId, SortColumn, View, WindowState,
+    BrowseState, Catalog, LeftOut, ListId, MissingTrack, Playlist, Queue, QueueItem, SlotId,
+    SortColumn, View, WindowState,
 };
 use lune_engine::{EntryId, PlayQueue, QueueEntry};
+
+use crate::connections::{self, Access};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
@@ -392,17 +394,14 @@ struct Saver {
 fn saver() -> &'static Mutex<Option<Saver>> {
     static SAVER: OnceLock<Mutex<Option<Saver>>> = OnceLock::new();
     SAVER.get_or_init(|| {
-        let db_path = crate::config().db_path.clone();
         let (requests, rx) = mpsc::channel::<Save>();
         let spawned = std::thread::Builder::new()
             .name("lune-queue-saver".into())
             .spawn(move || {
-                let mut library = match Library::open(&db_path) {
-                    Ok(library) => library,
-                    Err(err) => {
-                        report_error(&format!("The queue and playlists can't be saved: {err}"));
-                        return;
-                    }
+                let Some(mut library) =
+                    connections::open(Access::ReadWrite, "The queue and playlists can't be saved")
+                else {
+                    return;
                 };
                 // What is stored, so a save rewrites only what changed.
                 let mut saved_playlists = library.playlists().unwrap_or_else(|err| {

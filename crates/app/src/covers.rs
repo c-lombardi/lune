@@ -11,8 +11,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use cxx_qt::casting::Upcast;
 use cxx_qt::{CxxQtThread, Threading};
 use cxx_qt_lib::{QString, QUrl, QVariant};
-use lune_core::Library;
 
+use crate::connections::{self, Access};
 use crate::list_model::{self, QAbstractListModel};
 
 /// Longest side, in pixels: album covers are 160 logical pixels, and this
@@ -198,12 +198,9 @@ pub fn file_url(path: &Path) -> Option<QUrl> {
 pub fn covers() -> &'static Arc<Covers> {
     static COVERS: OnceLock<Arc<Covers>> = OnceLock::new();
     COVERS.get_or_init(|| {
-        let db_path = crate::config().db_path.clone();
         let dir = crate::config().thumbnail_dir.clone();
         Covers::start(WORKERS, move || {
-            let library = Library::open(&db_path)
-                .map_err(|err| tracing::error!(%err, "cover worker could not open the library"))
-                .ok();
+            let library = connections::open(Access::ReadOnly, "Covers are unavailable");
             let dir = dir.clone();
             move |art_id| {
                 library
