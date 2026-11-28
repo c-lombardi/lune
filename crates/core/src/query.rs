@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension, Row, RowIndex, named_params};
 use serde::Serialize;
 
 use crate::Result;
-use crate::scan::unix_ns;
+use crate::db::unix_ns;
 use crate::tag_details::TrackDetails;
 
 /// Track order within an album: disc (missing = 1), then track number

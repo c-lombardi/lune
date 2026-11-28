@@ -12,10 +12,10 @@ use serde::de::DeserializeOwned;
 use serde::de::IntoDeserializer;
 use serde::{Deserialize, Serialize};
 
+use crate::db::unix_ns;
 use crate::lists::{ListId, Playlist};
 use crate::normalize;
 use crate::query::ListTrack;
-use crate::scan::unix_ns;
 use crate::window_state::BrowseState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]

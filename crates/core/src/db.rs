@@ -2,7 +2,7 @@
 //! upgrades the schema by one version and runs in its own transaction.
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
@@ -269,6 +269,16 @@ const MIGRATIONS: &[&str] = &[
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
+
+/// A time as the DB stores it: nanoseconds since the Unix epoch, negative
+/// before it.
+pub(crate) fn unix_ns(t: SystemTime) -> i64 {
+    let to_i64 = |d: Duration| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX);
+    match t.duration_since(UNIX_EPOCH) {
+        Ok(d) => to_i64(d),
+        Err(before_epoch) => -to_i64(before_epoch.duration()),
+    }
+}
 
 pub fn open(path: &Path) -> Result<Connection> {
     if let Some(dir) = path.parent() {

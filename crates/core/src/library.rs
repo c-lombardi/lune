@@ -8,7 +8,7 @@ use crate::art;
 use crate::lists::{self, ListId, Playlist};
 use crate::query::{self, AlbumRow, LibraryStats, ListTrack, MissingTrack, TrackProperties};
 use crate::queue::{self, Queue, QueueCursor};
-use crate::scan::{self, ScanMode, ScanProgress, ScanReport};
+use crate::scan::{self, ScanMode, ScanProgress, ScanReport, prune};
 use crate::{Result, db};
 
 pub struct Library {
@@ -65,29 +65,29 @@ impl Library {
     /// Returns how many, or `None` when a folder is unavailable and nothing
     /// was removed.
     pub fn prune(&mut self, folders: &[PathBuf]) -> Result<Option<usize>> {
-        scan::prune(&mut self.conn, folders)
+        prune::prune(&mut self.conn, folders)
     }
 
     /// `folder` is the path as configured, not canonicalized; one that isn't
     /// UTF-8 is not recorded. [`Library::prune`] forgets removed folders.
     pub fn record_folder_scan(&self, folder: &Path, at: SystemTime) -> Result<()> {
-        scan::record_folder_scan(&self.conn, folder, at)
+        prune::record_folder_scan(&self.conn, folder, at)
     }
 
     /// Unix nanoseconds; `None` if never scanned.
     pub fn folder_scans(&self, folders: &[PathBuf]) -> Result<Vec<Option<i64>>> {
-        scan::folder_scans(&self.conn, folders)
+        prune::folder_scans(&self.conn, folders)
     }
 
     /// Deletes the missing tracks among `ids`; the others are left alone.
     /// Returns how many were deleted. A file that comes back is added anew.
     pub fn forget_missing(&mut self, ids: &[i64]) -> Result<usize> {
-        scan::forget_missing(&mut self.conn, Some(ids))
+        prune::forget_missing(&mut self.conn, Some(ids))
     }
 
     /// Deletes every missing track. Returns how many.
     pub fn forget_all_missing(&mut self) -> Result<usize> {
-        scan::forget_missing(&mut self.conn, None)
+        prune::forget_missing(&mut self.conn, None)
     }
 
     /// Fills an empty library with `tracks` fake rows (no media files) for

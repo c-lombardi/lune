@@ -1,0 +1,303 @@
+use std::time::{Duration, UNIX_EPOCH};
+
+use rusqlite::named_params;
+
+use super::*;
+use crate::db;
+use crate::query;
+use crate::scan::ScanMode;
+use crate::scan::tests::{
+    art, art_hashes, missing_titles, present_titles, scan_counting, scan_tags,
+};
+use crate::tags::TrackMeta;
+use crate::test_util::{TempDir, meta, non_utf8_name};
+
+fn scan_two_folders(conn: &mut Connection, dir: &TempDir) {
+    for f in ["keep/1.mp3", "keep/2.mp3", "drop/1.mp3", "keeper/1.mp3"] {
+        dir.touch(f);
+    }
+    scan_tags(
+        conn,
+        dir,
+        &[
+            ("keep/1.mp3", meta("A", "Kept", 1)),
+            ("keep/2.mp3", meta("A", "Kept", 2)),
+            ("drop/1.mp3", meta("B", "Dropped", 1)),
+            ("keeper/1.mp3", meta("C", "Sibling", 1)),
+        ],
+    );
+}
+
+#[test]
+fn prune_removes_tracks_outside_the_folders_and_their_empty_albums() {
+    let dir = TempDir::new();
+    let mut conn = db::open_in_memory().unwrap();
+    scan_two_folders(&mut conn, &dir);
+    let removed = prune(&mut conn, &[dir.path().join("keep")]).unwrap();
+    // "keeper" shares a prefix with "keep" but is not inside it.
+    assert_eq!(removed, Some(2));
+    let albums: Vec<String> = query::albums(&conn)
+        .unwrap()
+        .into_iter()
+        .map(|a| a.title)
+        .collect();
+    assert_eq!(albums, ["Kept"]);
+    assert!(
+        query::search_ids(&conn, "dropped").unwrap().is_empty(),
+        "FTS rows go too"
+    );
+    let stored_tags: i64 = conn
+        .query_row("SELECT COUNT(*) FROM track_tags", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(stored_tags, 2, "stored tags go too");
+}
+
+#[test]
+fn prune_with_every_folder_present_removes_nothing() {
+    let dir = TempDir::new();
+    let mut conn = db::open_in_memory().unwrap();
+    scan_two_folders(&mut conn, &dir);
+    assert_eq!(
+        prune(&mut conn, &[dir.path().to_path_buf()]).unwrap(),
+        Some(0)
+    );
+    assert_eq!(query::stats(&conn).unwrap().tracks, 4);
+}
+
+#[test]
+fn prune_with_no_folders_empties_the_library() {
+    let dir = TempDir::new();
+    let mut conn = db::open_in_memory().unwrap();
+    scan_two_folders(&mut conn, &dir);
+    assert_eq!(prune(&mut conn, &[]).unwrap(), Some(4));
+    assert_eq!(query::stats(&conn).unwrap(), crate::LibraryStats::default());
+}
+
+#[test]
+fn prune_removes_nothing_while_a_folder_is_unavailable() {
+    let dir = TempDir::new();
+    let mut conn = db::open_in_memory().unwrap();
+    scan_two_folders(&mut conn, &dir);
+    let unmounted = dir.path().join("unmounted-drive");
+    assert_eq!(
+        prune(&mut conn, &[dir.path().join("keep"), unmounted]).unwrap(),
+        None
+    );
+    assert_eq!(query::stats(&conn).unwrap().tracks, 4);
+}
+
+// Creating the link needs `std::os::unix`; the code under test is portable.
+#[cfg(unix)]
+#[test]
+fn prune_matches_a_folder_given_through_a_symlink() {
+    let dir = TempDir::new();
+    let mut conn = db::open_in_memory().unwrap();
+    scan_two_folders(&mut conn, &dir);
+    let link = dir.path().join("link-to-keep");
+    std::os::unix::fs::symlink(dir.path().join("keep"), &link).unwrap();
+    assert_eq!(prune(&mut conn, &[link]).unwrap(), Some(2));
+}
+
+#[test]
+fn folder_scans_are_none_until_recorded_and_keep_the_latest() {
+    let conn = db::open_in_memory().unwrap();
+    let (a, b) = (PathBuf::from("/music/a"), PathBuf::from("/music/b"));
+    assert_eq!(folder_scans(&conn, &[]).unwrap(), []);
+    assert_eq!(
+        folder_scans(&conn, std::slice::from_ref(&a)).unwrap(),
+        [None]
+    );
+
+    let first = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let second = first + Duration::from_secs(1);
+    record_folder_scan(&conn, &a, first).unwrap();
+    assert_eq!(
+        folder_scans(&conn, &[b.clone(), a.clone()]).unwrap(),
+        [None, Some(1_700_000_000_000_000_000)]
+    );
+    record_folder_scan(&conn, &a, second).unwrap();
+    assert_eq!(
+        folder_scans(&conn, &[a]).unwrap(),
+        [Some(1_700_000_001_000_000_000)]
+    );
+}
+
+#[test]
+fn a_folder_scan_before_the_epoch_round_trips() {
+    let conn = db::open_in_memory().unwrap();
+    let folder = PathBuf::from("/music");
+    let at = UNIX_EPOCH - Duration::from_secs(5);
+    record_folder_scan(&conn, &folder, at).unwrap();
+    assert_eq!(
+        folder_scans(&conn, &[folder]).unwrap(),
+        [Some(-5_000_000_000)]
+    );
+}
+
+#[test]
+fn a_non_utf8_folder_scan_is_not_recorded() {
+    let conn = db::open_in_memory().unwrap();
+    let folder = PathBuf::from("/music").join(non_utf8_name());
+    record_folder_scan(&conn, &folder, UNIX_EPOCH).unwrap();
+    assert_eq!(folder_scans(&conn, &[folder]).unwrap(), [None]);
+}
+
+#[test]
+fn prune_forgets_the_scans_of_removed_folders_only() {
+    let dir = TempDir::new();
+    let mut conn = db::open_in_memory().unwrap();
+    scan_two_folders(&mut conn, &dir);
+    let (keep, drop) = (dir.path().join("keep"), dir.path().join("drop"));
+    let keeper = dir.path().join("keeper");
+    for folder in [&keep, &drop, &keeper] {
+        record_folder_scan(&conn, folder, UNIX_EPOCH).unwrap();
+    }
+    prune(&mut conn, std::slice::from_ref(&keep)).unwrap();
+    assert_eq!(
+        folder_scans(&conn, &[keep, drop, keeper]).unwrap(),
+        [Some(0), None, None]
+    );
+}
+
+#[test]
+fn prune_forgets_the_scan_of_a_removed_folder_while_another_is_unavailable() {
+    let dir = TempDir::new();
+    let mut conn = db::open_in_memory().unwrap();
+    scan_two_folders(&mut conn, &dir);
+    let (keep, drop) = (dir.path().join("keep"), dir.path().join("drop"));
+    let unmounted = dir.path().join("unmounted-drive");
+    for folder in [&keep, &drop] {
+        record_folder_scan(&conn, folder, UNIX_EPOCH).unwrap();
+    }
+    assert_eq!(prune(&mut conn, &[keep.clone(), unmounted]).unwrap(), None);
+    assert_eq!(folder_scans(&conn, &[keep, drop]).unwrap(), [Some(0), None]);
+}
+
+#[test]
+fn prune_forgets_the_scan_of_a_folder_covered_by_a_new_parent() {
+    let dir = TempDir::new();
+    let mut conn = db::open_in_memory().unwrap();
+    scan_two_folders(&mut conn, &dir);
+    let keep = dir.path().join("keep");
+    record_folder_scan(&conn, &keep, UNIX_EPOCH).unwrap();
+    prune(&mut conn, &[dir.path().to_path_buf()]).unwrap();
+    assert_eq!(folder_scans(&conn, &[keep]).unwrap(), [None]);
+}
+
+#[test]
+fn prune_drops_the_covers_of_the_tracks_it_removes() {
+    let dir = TempDir::new();
+    dir.touch("keep/1.mp3");
+    dir.touch("drop/1.mp3");
+    let mut conn = db::open_in_memory().unwrap();
+    let with = |hash| TrackMeta {
+        art: art(hash),
+        ..meta("A", hash, 1)
+    };
+    scan_tags(
+        &mut conn,
+        &dir,
+        &[
+            ("keep/1.mp3", with("kept")),
+            ("drop/1.mp3", with("dropped")),
+        ],
+    );
+    prune(&mut conn, &[dir.path().join("keep")]).unwrap();
+    assert_eq!(art_hashes(&conn), ["kept"]);
+}
+
+fn track_id(conn: &Connection, title: &str) -> i64 {
+    conn.query_row(
+        "SELECT id FROM tracks WHERE title = :title",
+        named_params! { ":title": title },
+        |r| r.get("id"),
+    )
+    .unwrap()
+}
+
+fn ids(conn: &Connection, sql: &str) -> Vec<i64> {
+    conn.prepare(sql)
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+fn track_ids(conn: &Connection) -> Vec<i64> {
+    ids(conn, "SELECT id FROM tracks ORDER BY id")
+}
+
+/// The tracks whose tags are stored.
+fn tag_rows(conn: &Connection) -> Vec<i64> {
+    ids(conn, "SELECT track_id FROM track_tags ORDER BY track_id")
+}
+
+#[test]
+fn forgetting_missing_tracks_deletes_only_those_asked_for_and_never_present_ones() {
+    let dir = TempDir::new();
+    for f in ["keep.mp3", "gone1.mp3", "gone2.mp3"] {
+        dir.touch(f);
+    }
+    let mut conn = db::open_in_memory().unwrap();
+    scan_counting(&mut conn, dir.path(), ScanMode::Thorough);
+    dir.remove("gone1.mp3");
+    dir.remove("gone2.mp3");
+    scan_counting(&mut conn, dir.path(), ScanMode::Thorough);
+
+    let ids = [track_id(&conn, "gone1"), track_id(&conn, "keep"), i64::MAX];
+    assert_eq!(forget_missing(&mut conn, Some(&ids)).unwrap(), 1);
+    assert_eq!(missing_titles(&conn), ["gone2"]);
+    assert_eq!(present_titles(&conn), ["keep"]);
+    assert_eq!(forget_missing(&mut conn, Some(&[])).unwrap(), 0);
+    assert_eq!(missing_titles(&conn), ["gone2"]);
+    assert_eq!(tag_rows(&conn), track_ids(&conn));
+}
+
+#[test]
+fn forgetting_every_missing_track_drops_their_albums_and_covers() {
+    let dir = TempDir::new();
+    dir.touch("keep.mp3");
+    dir.touch("gone.mp3");
+    let mut conn = db::open_in_memory().unwrap();
+    let with = |album, hash| TrackMeta {
+        art: art(hash),
+        ..meta("A", album, 1)
+    };
+    let tags = [
+        ("keep.mp3", with("Kept", "kept")),
+        ("gone.mp3", with("Gone", "gone")),
+    ];
+    scan_tags(&mut conn, &dir, &tags);
+    dir.remove("gone.mp3");
+    scan_tags(&mut conn, &dir, &tags[..1]);
+    let album_count = |conn: &Connection| -> i64 {
+        conn.query_row("SELECT COUNT(*) AS n FROM albums", [], |r| r.get("n"))
+            .unwrap()
+    };
+    assert_eq!(album_count(&conn), 2, "a missing track keeps its album");
+
+    assert_eq!(forget_missing(&mut conn, None).unwrap(), 1);
+    assert!(query::missing_tracks(&conn).unwrap().is_empty());
+    assert_eq!(album_count(&conn), 1);
+    assert_eq!(art_hashes(&conn), ["kept"]);
+    assert_eq!(tag_rows(&conn), track_ids(&conn));
+    assert_eq!(forget_missing(&mut conn, None).unwrap(), 0);
+}
+
+#[test]
+fn a_forgotten_track_whose_file_returns_is_added_anew() {
+    let dir = TempDir::new();
+    dir.touch("music/song.mp3");
+    let music = dir.path().join("music");
+    let mut conn = db::open_in_memory().unwrap();
+    scan_counting(&mut conn, &music, ScanMode::Thorough);
+    dir.rename("music/song.mp3", "away/song.mp3");
+    scan_counting(&mut conn, &music, ScanMode::Thorough);
+    forget_missing(&mut conn, None).unwrap();
+
+    dir.rename("away/song.mp3", "music/song.mp3");
+    let (report, _) = scan_counting(&mut conn, &music, ScanMode::Thorough);
+    assert_eq!((report.added, report.restored), (1, 0), "{report:?}");
+    assert_eq!(present_titles(&conn), ["song"]);
+}

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use rusqlite::Connection;
 
-use crate::scan::{FoundFile, Touched, refresh_albums, upsert_track};
+use crate::scan::write::{FoundFile, Touched, refresh_albums, upsert_track};
 use crate::tags::TrackMeta;
 use crate::{CoreError, Result};
 
