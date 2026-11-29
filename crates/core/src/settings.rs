@@ -42,6 +42,9 @@ pub struct Settings {
     /// [`PREAMP_DB`](crate::PREAMP_DB); a value out of range in the file is
     /// clamped on load.
     pub replaygain_preamp_db: f32,
+    /// The gain, in dB, of a track without ReplayGain tags while ReplayGain
+    /// is on. Clamped like [`Settings::replaygain_preamp_db`].
+    pub replaygain_untagged_db: f32,
     /// How the library folders are scanned at launch.
     pub startup_scan: ScanMode,
     /// Makes the launch scan of a folder thorough when it hasn't had a
@@ -68,6 +71,7 @@ impl Default for Settings {
             gapless: true,
             replaygain: ReplayGainMode::Off,
             replaygain_preamp_db: 0.0,
+            replaygain_untagged_db: 0.0,
             startup_scan: ScanMode::Quick,
             daily_thorough_scan: true,
             folders_listed: true,
@@ -105,6 +109,7 @@ impl Settings {
         }
         settings.set_scroll_speed(settings.scroll_speed);
         settings.replaygain_preamp_db = clamp_preamp(settings.replaygain_preamp_db);
+        settings.replaygain_untagged_db = clamp_preamp(settings.replaygain_untagged_db);
         Ok(Some(settings))
     }
 

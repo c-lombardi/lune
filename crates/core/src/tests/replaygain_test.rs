@@ -142,6 +142,7 @@ fn play(mode: ReplayGainMode, gains: &Gains) -> f32 {
     ReplayGain {
         mode,
         preamp_db: 0.0,
+        untagged_db: 0.0,
     }
     .gain(gains, false)
 }
@@ -152,6 +153,7 @@ fn the_preamp_raises_a_tagged_gain_before_its_peak_limits_it() {
         ReplayGain {
             mode: ReplayGainMode::Track,
             preamp_db,
+            untagged_db: 0.0,
         }
         .gain(gains, false)
     };
@@ -174,6 +176,45 @@ fn the_preamp_raises_a_tagged_gain_before_its_peak_limits_it() {
         ..Settings::default()
     };
     assert!((gain_source(&settings).gain(&quiet, false) - 1.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_track_without_either_gain_plays_at_the_untagged_preamp_unless_replaygain_is_off() {
+    let untagged = |mode, gains: &Gains| {
+        ReplayGain {
+            mode,
+            preamp_db: 10.0,
+            untagged_db: -6.0,
+        }
+        .gain(gains, false)
+    };
+    let half = 10f32.powf(-0.3);
+    let peak_only = track_only(None, Some(4.0));
+    for mode in [
+        ReplayGainMode::Track,
+        ReplayGainMode::Album,
+        ReplayGainMode::ByOrder,
+    ] {
+        assert!(
+            (untagged(mode, &Gains::default()) - half).abs() < 1e-6,
+            "{mode:?}"
+        );
+        assert!((untagged(mode, &peak_only) - half).abs() < 1e-6, "{mode:?}");
+    }
+    assert_eq!(untagged(ReplayGainMode::Off, &Gains::default()), 1.0);
+    let tagged = track_only(Some(0.0), None);
+    assert!((untagged(ReplayGainMode::Track, &tagged) - 10f32.powf(0.5)).abs() < 1e-5);
+    let settings = |replaygain| Settings {
+        replaygain,
+        replaygain_untagged_db: -6.0,
+        ..Settings::default()
+    };
+    let source = |replaygain| gain_source(&settings(replaygain));
+    assert!((source(ReplayGainMode::Album).gain(&Gains::default(), false) - half).abs() < 1e-6);
+    assert_eq!(
+        source(ReplayGainMode::Off).gain(&Gains::default(), false),
+        1.0
+    );
 }
 
 #[test]
@@ -203,6 +244,7 @@ fn by_playback_order_plays_album_gain_in_order_and_track_gain_shuffled() {
     let by_order = ReplayGain {
         mode: ReplayGainMode::ByOrder,
         preamp_db: 0.0,
+        untagged_db: 0.0,
     };
     assert!((by_order.gain(&gains, false) - 0.01).abs() < 1e-6);
     assert!((by_order.gain(&gains, true) - 0.1).abs() < 1e-6);
@@ -218,6 +260,7 @@ fn by_playback_order_plays_album_gain_in_order_and_track_gain_shuffled() {
         let source = ReplayGain {
             mode,
             preamp_db: 0.0,
+            untagged_db: 0.0,
         };
         assert_eq!(
             source.gain(&gains, true),
@@ -342,10 +385,11 @@ proptest! {
         gains in arb_gains(),
         mode in arb_mode(),
         preamp_db in PREAMP_DB,
+        untagged_db in PREAMP_DB,
         shuffled in any::<bool>(),
     ) {
         prop_assert_eq!(Unity.gain(&gains, shuffled), 1.0);
-        let gain = ReplayGain { mode, preamp_db }.gain(&gains, shuffled);
+        let gain = ReplayGain { mode, preamp_db, untagged_db }.gain(&gains, shuffled);
         prop_assert!(gain.is_finite() && gain > 0.0, "{}", gain);
         let track = (gains.track_gain, gains.track_peak);
         let album = (gains.album_gain, gains.album_peak);
@@ -361,7 +405,8 @@ proptest! {
         match chosen {
             Some((_, Some(peak))) => prop_assert!(gain * peak <= 1.0 + 1e-6, "{} at peak {}", gain, peak),
             Some(_) => {}
-            None => prop_assert_eq!(gain, 1.0),
+            None if mode == ReplayGainMode::Off => prop_assert_eq!(gain, 1.0),
+            None => prop_assert!((gain - 10f32.powf(untagged_db / 20.0)).abs() < 1e-6),
         }
     }
 

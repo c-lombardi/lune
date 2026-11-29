@@ -260,6 +260,34 @@ Dialog {
             }
         }
 
+        RowLayout {
+            Layout.fillWidth: true
+            enabled: Preferences.replayGainMode !== 0
+            Label {
+                text: qsTr("Without tags")
+            }
+            Slider {
+                id: untaggedSlider
+                Layout.fillWidth: true
+                from: Preferences.minPreamp
+                to: Preferences.maxPreamp
+                stepSize: 0.5
+                snapMode: Slider.SnapAlways
+                value: Preferences.replayGainUntagged
+                // Once per drag, not per step; keyboard steps aren't pressed.
+                onMoved: if (!pressed) Preferences.replayGainUntagged = value
+                onPressedChanged: if (!pressed) Preferences.replayGainUntagged = value
+                PlainToolTip {
+                    visible: untaggedSlider.hovered
+                    width: Math.min(implicitWidth, 360)
+                    text: qsTr("Raises or lowers tracks without ReplayGain tags, so they don't stand out next to the adjusted ones.")
+                }
+            }
+            Label {
+                text: qsTr("%1 dB").arg((untaggedSlider.value > 0 ? "+" : "") + untaggedSlider.value.toFixed(1))
+            }
+        }
+
         Label {
             Layout.topMargin: 12
             text: qsTr("Scrolling")

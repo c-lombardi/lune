@@ -49,8 +49,9 @@ pub mod qobject {
         #[qproperty(bool, gapless, READ, WRITE = set_gapless, NOTIFY)]
         /// An index into `ReplayGainMode::ALL`: off, track, album, by order.
         #[qproperty(i32, replaygain_mode, cxx_name = "replayGainMode", READ, WRITE = set_replaygain_mode, NOTIFY)]
-        /// In dB, clamped to `minPreamp`..=`maxPreamp`.
+        /// In dB, clamped to `minPreamp`..=`maxPreamp`, as is `replayGainUntagged`.
         #[qproperty(f64, replaygain_preamp, cxx_name = "replayGainPreamp", READ, WRITE = set_replaygain_preamp, NOTIFY)]
+        #[qproperty(f64, replaygain_untagged, cxx_name = "replayGainUntagged", READ, WRITE = set_replaygain_untagged, NOTIFY)]
         #[qproperty(f64, min_preamp, cxx_name = "minPreamp", READ, CONSTANT)]
         #[qproperty(f64, max_preamp, cxx_name = "maxPreamp", READ, CONSTANT)]
         /// The startup scan is thorough; otherwise quick.
@@ -77,6 +78,9 @@ pub mod qobject {
 
         #[cxx_name = "setReplayGainPreamp"]
         fn set_replaygain_preamp(self: Pin<&mut Preferences>, db: f64);
+
+        #[cxx_name = "setReplayGainUntagged"]
+        fn set_replaygain_untagged(self: Pin<&mut Preferences>, db: f64);
 
         #[cxx_name = "setThoroughStartupScan"]
         fn set_thorough_startup_scan(self: Pin<&mut Preferences>, thorough: bool);
@@ -109,6 +113,7 @@ pub struct PreferencesRust {
     gapless: bool,
     replaygain_mode: i32,
     replaygain_preamp: f64,
+    replaygain_untagged: f64,
     min_preamp: f64,
     max_preamp: f64,
     thorough_startup_scan: bool,
@@ -134,6 +139,9 @@ impl Default for PreferencesRust {
             gapless: with_store(|store| store.settings().gapless),
             replaygain_mode: with_store(|store| mode_index(store.settings().replaygain)),
             replaygain_preamp: with_store(|store| f64::from(store.settings().replaygain_preamp_db)),
+            replaygain_untagged: with_store(|store| {
+                f64::from(store.settings().replaygain_untagged_db)
+            }),
             min_preamp: f64::from(*PREAMP_DB.start()),
             max_preamp: f64::from(*PREAMP_DB.end()),
             thorough_startup_scan: with_store(|store| {
@@ -199,16 +207,25 @@ impl qobject::Preferences {
     }
 
     fn set_replaygain_preamp(mut self: Pin<&mut Self>, db: f64) {
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "QML's number; the pre-amp is small"
-        )]
-        let db = clamp_preamp(db as f32);
+        let db = preamp_from_qml(db);
         let saved = save_setting(db, |s| &mut s.replaygain_preamp_db);
         set!(
             self,
             replaygain_preamp,
             replaygain_preamp_changed,
+            f64::from(db)
+        );
+        apply_replaygain();
+        self.show_save_error(saved);
+    }
+
+    fn set_replaygain_untagged(mut self: Pin<&mut Self>, db: f64) {
+        let db = preamp_from_qml(db);
+        let saved = save_setting(db, |s| &mut s.replaygain_untagged_db);
+        set!(
+            self,
+            replaygain_untagged,
+            replaygain_untagged_changed,
             f64::from(db)
         );
         apply_replaygain();
@@ -415,6 +432,14 @@ impl Store {
 thread_local! {
     // Loaded on first use. Callers don't call into Qt while it is borrowed.
     static STORE: RefCell<Option<Store>> = const { RefCell::new(None) };
+}
+
+fn preamp_from_qml(db: f64) -> f32 {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "QML's number; a pre-amp is small"
+    )]
+    clamp_preamp(db as f32)
 }
 
 fn mode_index(mode: ReplayGainMode) -> i32 {
