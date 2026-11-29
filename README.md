@@ -1,5 +1,8 @@
-I wanted a music player that mixed a few music players I liked to use on Windows, Linux, and Mac. 
-I wanted to create something simple, with no tag editing, that focuses solely on playing music. 
+I built Lune because I wanted the same music player on Linux, Mac, and Windows.
+The players on each platform never had quite all the features I wanted, in quite the way I wanted them.
+They either felt too minimal or too bloated.
+
+Lune focuses only on playing music. It never edits tags or touches your files.
 
 My inspirations for this project:
 * MusicBee
@@ -11,3 +14,19 @@ My inspirations for this project:
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark.png" />
   <img width="1440" alt="Lune showing albums, the queue, and the player" src="docs/screenshots/light.png" />
 </picture>
+
+## Features
+
+* Runs on Linux, macOS, and Windows
+* Plays MP3, FLAC, AAC/M4A, ALAC, Ogg Vorbis, WAV, and AIFF
+* Gapless playback
+* ReplayGain, with track gain, album gain, or album gain unless shuffled
+* Browse by album artist, artist, album, year, genre, file type, recently added, or recently played
+* Albums as a grid or a list
+* Search across your library
+* A queue with play next, shuffle, and repeat
+* Playlists, with M3U import and export
+* Media keys and the system's Now Playing controls
+* Watches your library folders and picks up changes automatically
+* Read-only: your music files are never modified
+* Follows your system's light or dark mode
