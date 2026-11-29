@@ -774,3 +774,97 @@ fn without_gapless_a_pause_while_a_track_plays_out_holds_the_next_one_back() {
     assert_eq!(heard(&mut sim), [(EntryId(0), 1), (EntryId(1), 2)]);
     assert_eq!(sim.captured, 60_000);
 }
+
+/// The (entry, playthrough) heard, each time it changes, to the end.
+fn heard_entries(sim: &mut Sim) -> Vec<(QueueEntry, u64)> {
+    let mut heard: Vec<(QueueEntry, u64)> = Vec::new();
+    for _ in 0..1_000_000 {
+        if sim.finished() {
+            return heard;
+        }
+        sim.pump();
+        sim.render(256);
+        let consumed = sim.renderer.shared().consumed.load(Ordering::Acquire);
+        let timeline = lock(&sim.decoder.timeline);
+        let now = timeline
+            .playing(consumed)
+            .and_then(|i| timeline.boundaries.get(i))
+            .map(|b| (b.entry.clone(), b.playthrough));
+        if let Some(now) = now
+            && heard.last() != Some(&now)
+        {
+            heard.push(now);
+        }
+    }
+    panic!("simulation did not finish");
+}
+
+/// Plays `a` until `b` is buffered after it, then changes the queue's gains
+/// to `gains` and sends the playing entry as the queue now makes it.
+fn regain_with_the_next_buffered(gains: [f32; 2]) -> (Sim, [QueueEntry; 2], TempDir) {
+    let dir = TempDir::new();
+    let (a, b) = (dir.join("a.wav"), dir.join("b.wav"));
+    write_wav(&a, OUT_RATE, 2, 0, 20_000);
+    write_wav(&b, OUT_RATE, 2, 0, 20_000);
+    let entries = [
+        QueueEntry::new(EntryId(0), a),
+        QueueEntry::new(EntryId(1), b),
+    ];
+    let queue = Arc::new(VecQueue::new(entries.to_vec()));
+    let mut sim = Sim::new(queue.clone(), 4096);
+    assert!(
+        sim.decoder
+            .handle(Command::Play(entries[0].clone(), Duration::ZERO))
+    );
+    for _ in 0..100_000 {
+        if lock(&sim.decoder.timeline).boundaries.len() == 2 {
+            break;
+        }
+        sim.pump();
+        sim.render(64);
+    }
+    assert_eq!(lock(&sim.decoder.timeline).boundaries.len(), 2, "setup");
+    let regained = [0, 1].map(|i| QueueEntry {
+        gain: gains[i],
+        ..entries[i].clone()
+    });
+    queue.set(regained.to_vec());
+    assert!(sim.decoder.handle(Command::Regain(regained[0].clone())));
+    (sim, regained, dir)
+}
+
+#[test]
+fn a_regained_playing_entry_goes_on_from_where_it_is_heard_at_its_new_gain() {
+    let (mut sim, [a, b], _dir) = regain_with_the_next_buffered([0.5, 0.25]);
+    let heard = heard_entries(&mut sim);
+    let entries: Vec<_> = heard.iter().map(|(entry, _)| entry.clone()).collect();
+    assert_eq!(entries, [a, b], "each at its new gain");
+    assert_eq!(heard[0].1, 1, "a seek stays in its playthrough");
+    assert_eq!(sim.captured, 40_000, "nothing played twice or skipped");
+}
+
+#[test]
+fn only_a_buffered_entry_whose_gain_changed_is_decoded_again() {
+    let (mut sim, [a, b], _dir) = regain_with_the_next_buffered([1.0, 0.25]);
+    let first = lock(&sim.decoder.timeline).boundaries[0].clone();
+    assert_eq!(
+        (first.entry, first.start),
+        (a.clone(), 0),
+        "a kept as decoded"
+    );
+    let entries: Vec<_> = heard_entries(&mut sim)
+        .into_iter()
+        .map(|(e, _)| e)
+        .collect();
+    assert_eq!(entries, [a, b]);
+    assert_eq!(sim.captured, 40_000);
+}
+
+#[test]
+fn regaining_with_nothing_changed_keeps_everything_buffered() {
+    let (mut sim, [a, b], _dir) = regain_with_the_next_buffered([1.0, 1.0]);
+    let boundaries = lock(&sim.decoder.timeline).boundaries.clone();
+    assert_eq!(boundaries.len(), 2, "b still buffered");
+    assert_eq!(heard_entries(&mut sim), [(a, 1), (b, 2)]);
+    assert_eq!(sim.captured, 40_000);
+}

@@ -202,6 +202,7 @@ impl qobject::Preferences {
         if index != self.replaygain_mode {
             set!(self, replaygain_mode, replaygain_mode_changed, index);
             apply_replaygain();
+            session::replaygain_changed();
         }
         self.show_save_error(saved);
     }
@@ -209,26 +210,32 @@ impl qobject::Preferences {
     fn set_replaygain_preamp(mut self: Pin<&mut Self>, db: f64) {
         let db = preamp_from_qml(db);
         let saved = save_setting(db, |s| &mut s.replaygain_preamp_db);
-        set!(
-            self,
-            replaygain_preamp,
-            replaygain_preamp_changed,
-            f64::from(db)
-        );
-        apply_replaygain();
+        if f64::from(db) != self.replaygain_preamp {
+            set!(
+                self,
+                replaygain_preamp,
+                replaygain_preamp_changed,
+                f64::from(db)
+            );
+            apply_replaygain();
+            session::replaygain_changed();
+        }
         self.show_save_error(saved);
     }
 
     fn set_replaygain_untagged(mut self: Pin<&mut Self>, db: f64) {
         let db = preamp_from_qml(db);
         let saved = save_setting(db, |s| &mut s.replaygain_untagged_db);
-        set!(
-            self,
-            replaygain_untagged,
-            replaygain_untagged_changed,
-            f64::from(db)
-        );
-        apply_replaygain();
+        if f64::from(db) != self.replaygain_untagged {
+            set!(
+                self,
+                replaygain_untagged,
+                replaygain_untagged_changed,
+                f64::from(db)
+            );
+            apply_replaygain();
+            session::replaygain_changed();
+        }
         self.show_save_error(saved);
     }
 

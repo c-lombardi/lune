@@ -5,7 +5,7 @@ use lune_core::{Gains, Grouping, Repeat, SortColumn, TrackFilter, TrackRef};
 
 use crate::test_util::list_track;
 
-const ALL: [Change; 14] = [
+const ALL: [Change; 15] = [
     Change::Catalog,
     Change::View,
     Change::ViewRefreshed,
@@ -18,6 +18,7 @@ const ALL: [Change; 14] = [
     Change::Browse,
     Change::Columns,
     Change::OutputDevice,
+    Change::ReplayGain,
     Change::Folders,
     Change::NowPlaying,
 ];
@@ -52,6 +53,7 @@ fn each_setter_sends_its_change() {
     set_now_playing(Some(4));
     set_now_playing(Some(4));
     set_now_playing(None);
+    replaygain_changed();
     assert_eq!(
         *changes.borrow(),
         [
@@ -68,6 +70,7 @@ fn each_setter_sends_its_change() {
             Change::Folders,
             Change::NowPlaying,
             Change::NowPlaying,
+            Change::ReplayGain,
         ]
     );
 }

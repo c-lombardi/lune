@@ -50,6 +50,9 @@ pub enum Change {
     OutputDevice,
     /// The user turned gapless playback on or off.
     Gapless,
+    /// The user changed a ReplayGain setting: [`entry`] makes entries with
+    /// other gains.
+    ReplayGain,
     /// [`has_folders`] changed.
     Folders,
     /// [`now_playing`] changed.
@@ -387,6 +390,10 @@ pub fn output_device_changed() {
 
 pub fn gapless_changed() {
     notify(Change::Gapless);
+}
+
+pub fn replaygain_changed() {
+    notify(Change::ReplayGain);
 }
 
 /// Call after editing the queue through [`lock_queue`].

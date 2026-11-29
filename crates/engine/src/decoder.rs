@@ -35,6 +35,8 @@ pub(crate) enum Command {
     Next,
     Previous,
     QueueChanged,
+    /// The playing entry as the queue now makes it.
+    Regain(QueueEntry),
     SetGapless(bool),
     /// Playback was unpaused: a track playing out, waited on without a
     /// timeout while paused, can end now.
@@ -317,6 +319,15 @@ impl Decoder {
                 self.failed_since = None;
                 self.revalidate_next();
             }
+            Command::Regain(entry) => match self.playing() {
+                Some(playing) if playing.entry.id == entry.id && playing.entry != entry => {
+                    self.seek(entry, playing.position, playing.playthrough);
+                }
+                _ => {
+                    self.failed_since = None;
+                    self.revalidate_next();
+                }
+            },
             Command::SetGapless(gapless) => self.gapless = gapless,
             Command::Resumed => {}
         }
@@ -553,28 +564,29 @@ impl Decoder {
             let Some(p) = timeline.playing(consumed) else {
                 return;
             };
-            let chain: Vec<(u64, EntryId)> = timeline
+            let chain: Vec<(u64, QueueEntry)> = timeline
                 .boundaries
                 .iter()
-                .map(|b| (b.start, b.entry.id))
+                .map(|b| (b.start, b.entry.clone()))
                 .collect();
             (chain, p)
         };
 
-        let mut prev = chain[playing_ix].1;
-        for &(start, id) in &chain[playing_ix + 1..] {
+        // Whole entries are compared, so one whose gain changed is decoded again.
+        let mut prev = chain[playing_ix].1.id;
+        for (start, entry) in &chain[playing_ix + 1..] {
             let expected = self.queue.next_after(prev);
-            if expected.as_ref().map(|e| e.id) != Some(id) {
-                self.truncate_from(start, expected);
+            if expected.as_ref() != Some(entry) {
+                self.truncate_from(*start, expected);
                 return;
             }
-            prev = id;
+            prev = entry.id;
         }
         let expected = self.queue.next_after(prev);
         match &self.current {
             Some(c) if c.started => {} // it's the last boundary, already checked
             Some(c) => {
-                if expected.as_ref().map(|e| e.id) != Some(c.entry.id) {
+                if expected.as_ref() != Some(&c.entry) {
                     self.current = None;
                     self.start_entry(expected, Duration::ZERO);
                 }

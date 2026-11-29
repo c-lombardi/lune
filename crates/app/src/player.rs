@@ -293,11 +293,37 @@ impl cxx_qt::Initialize for qobject::PlayerController {
                 apply_gapless(player);
             }
         });
+        session::on_change(self.qt_thread(), Change::ReplayGain, |controller| {
+            if let Some(player) = &controller.player {
+                regain(player);
+            }
+        });
     }
 }
 
 fn apply_gapless(player: &Player) {
     log_err(player.set_gapless(with_store(|store| store.settings().gapless)));
+}
+
+/// Makes a gain change heard at once, in the playing track too.
+fn regain(player: &Player) {
+    let Some(id) = player.status().entry else {
+        return;
+    };
+    let entry = {
+        let queue = session::lock_queue();
+        let shuffled = queue.shuffle();
+        queue
+            .items()
+            .iter()
+            .find(|item| item.slot == SlotId(id.0))
+            .map(|item| session::entry(item, shuffled))
+    };
+    match entry {
+        Some(entry) => log_err(player.regain(entry)),
+        // Taken out of the queue while it plays: only what follows it changes.
+        None => log_err(player.queue_changed()),
+    }
 }
 
 impl qobject::PlayerController {

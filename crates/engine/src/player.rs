@@ -200,6 +200,14 @@ impl Player {
         self.send(Command::QueueChanged)
     }
 
+    /// Call when the queue makes its entries with other gains: `entry` is the
+    /// playing one as it is made now. If its gain changed, it is decoded again
+    /// from where it is heard, as a seek does, with what follows it; otherwise
+    /// only pre-buffered entries whose gain changed are.
+    pub fn regain(&self, entry: QueueEntry) -> Result<()> {
+        self.send(Command::Regain(entry))
+    }
+
     /// Changes [`PlayerConfig::gapless`]. Takes effect from the next track
     /// whose decoding ends: one already buffered stays.
     pub fn set_gapless(&self, gapless: bool) -> Result<()> {
