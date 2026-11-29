@@ -224,15 +224,76 @@ fn only_an_attached_tool_tip_picking_between_literals_is_allowed() {
     }
 }
 
+fn qml_sources() -> Vec<(PathBuf, String)> {
+    let qml = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("qml");
+    std::fs::read_dir(qml)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "qml"))
+        .map(|path| {
+            let source = std::fs::read_to_string(&path).unwrap();
+            (path, source)
+        })
+        .collect()
+}
+
 #[test]
 fn no_tool_tip_but_the_plain_one_shows_data() {
-    let qml = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("qml");
-    for entry in std::fs::read_dir(qml).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_none_or(|ext| ext != "qml") || path.ends_with("PlainToolTip.qml") {
+    for (path, source) in qml_sources() {
+        if path.ends_with("PlainToolTip.qml") {
             continue;
         }
-        let source = std::fs::read_to_string(&path).unwrap();
         assert_eq!(unsafe_tool_tip_line(&source), None, "{}", path.display());
+    }
+}
+
+/// The first line, outside comments, that makes an element of type `name`:
+/// plain or qualified (`T.RadioButton`), but not one whose name merely ends
+/// in it (`PlainRadioButton`).
+fn element_line<'a>(source: &'a str, name: &str) -> Option<&'a str> {
+    source.lines().find(|line| {
+        let code = line.split("//").next().unwrap_or_default();
+        code.match_indices(name).any(|(at, _)| {
+            let part_of_a_name = code[..at]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+            !part_of_a_name && code[at + name.len()..].trim_start().starts_with('{')
+        })
+    })
+}
+
+#[test]
+fn an_element_is_found_by_its_type_alone() {
+    for (source, found) in [
+        ("RadioButton {", true),
+        ("    RadioButton{", true),
+        ("T.RadioButton {", true),
+        ("Row { RadioButton { text: \"Quick\" } }", true),
+        ("PlainRadioButton {", false),
+        ("RadioButton.qml", false),
+        ("// RadioButton {", false),
+        ("Row {} // RadioButton {", false),
+        ("checked: radioButton {", false),
+    ] {
+        assert_eq!(
+            element_line(source, "RadioButton").is_some(),
+            found,
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn no_button_tints_an_svg_icon() {
+    for (path, source) in qml_sources() {
+        let tinted = source
+            .lines()
+            .find(|line| {
+                let code = line.split("//").next().unwrap_or_default();
+                code.contains("icon.source")
+            })
+            .or_else(|| element_line(&source, "icon"));
+        assert_eq!(tinted, None, "{}", path.display());
     }
 }

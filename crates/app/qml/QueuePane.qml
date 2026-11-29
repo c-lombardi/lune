@@ -77,7 +77,11 @@ ColumnLayout {
             }
         }
         ToggleToolButton {
-            icon.source: "icons/shuffle.svg"
+            id: shuffleButton
+            contentItem: ToolIcon {
+                button: shuffleButton
+                name: "shuffle"
+            }
             icon.color: checked ? palette.highlight : palette.buttonText
             toggledOn: Player.shuffle
             onToggleRequested: on => Player.setShuffle(on)
@@ -86,7 +90,11 @@ ColumnLayout {
         }
         // Steps through off, all, and one; checked while either repeat is on.
         ToggleToolButton {
-            icon.source: Player.repeat === 2 ? "icons/repeat-one.svg" : "icons/repeat.svg"
+            id: repeatButton
+            contentItem: ToolIcon {
+                button: repeatButton
+                name: Player.repeat === 2 ? "repeat-one" : "repeat"
+            }
             icon.color: checked ? palette.highlight : palette.buttonText
             toggledOn: Player.repeat !== 0
             onToggleRequested: Player.cycleRepeat()

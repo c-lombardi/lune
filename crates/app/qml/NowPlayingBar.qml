@@ -13,6 +13,12 @@ Pane {
     signal queueToggled(bool shown)
 
     component TransportButton: KeyToolButton {
+        id: transportButton
+        required property string iconName
+        contentItem: ToolIcon {
+            button: transportButton
+            name: transportButton.iconName
+        }
         icon.width: 20
         icon.height: 20
         icon.color: palette.buttonText
@@ -107,7 +113,7 @@ Pane {
                 anchors.centerIn: parent
                 spacing: 6
                 TransportButton {
-                    icon.source: "icons/previous.svg"
+                    iconName: "previous"
                     onClicked: Player.previous()
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("Previous")
@@ -140,7 +146,7 @@ Pane {
                     ToolTip.text: Player.playing ? qsTr("Pause") : qsTr("Play")
                 }
                 TransportButton {
-                    icon.source: "icons/next.svg"
+                    iconName: "next"
                     onClicked: Player.next()
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("Next")
@@ -154,7 +160,11 @@ Pane {
                 spacing: 4
                 VolumeControl {}
                 ToggleToolButton {
-                    icon.source: "icons/queue.svg"
+                    id: queueButton
+                    contentItem: ToolIcon {
+                        button: queueButton
+                        name: "queue"
+                    }
                     icon.color: palette.buttonText
                     toggledOn: nowPlayingBar.queueShown
                     onToggleRequested: on => nowPlayingBar.queueToggled(on)

@@ -8,9 +8,10 @@ RowLayout {
 
     KeyToolButton {
         id: speaker
-        icon.source: Player.muted ? "icons/volume-muted.svg"
-                   : Player.volume < 0.5 ? "icons/volume-low.svg"
-                   : "icons/volume-high.svg"
+        contentItem: ToolIcon {
+            button: speaker
+            name: Player.muted ? "volume-muted" : Player.volume < 0.5 ? "volume-low" : "volume-high"
+        }
         icon.color: palette.buttonText
         // The first click shows the slider; clicking again while it shows mutes.
         onClicked: volumePopup.opened ? Player.toggleMute() : volumePopup.open()

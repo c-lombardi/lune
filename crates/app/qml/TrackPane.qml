@@ -169,6 +169,12 @@ ColumnLayout {
     }
 
     component ViewButton: ToggleToolButton {
+        id: viewButton
+        required property string iconName
+        contentItem: ToolIcon {
+            button: viewButton
+            name: viewButton.iconName
+        }
         icon.color: checked ? palette.highlight : palette.buttonText
         ToolTip.visible: hovered
     }
@@ -187,13 +193,13 @@ ColumnLayout {
             text: Filters.loading ? qsTr("Loading…") : Filters.title
         }
         ViewButton {
-            icon.source: "icons/list.svg"
+            iconName: "list"
             toggledOn: !WindowLayout.albumGrid
             onToggleRequested: WindowLayout.albumGrid = false
             ToolTip.text: qsTr("Show albums as a list")
         }
         ViewButton {
-            icon.source: "icons/grid.svg"
+            iconName: "grid"
             toggledOn: WindowLayout.albumGrid
             onToggleRequested: WindowLayout.albumGrid = true
             ToolTip.text: qsTr("Show albums as a grid")
@@ -426,10 +432,14 @@ ColumnLayout {
                     }
 
                     KeyToolButton {
+                        id: closeAlbum
                         anchors.top: parent.top
                         anchors.right: parent.right
                         anchors.margins: 4
-                        icon.source: "icons/clear.svg"
+                        contentItem: ToolIcon {
+                            button: closeAlbum
+                            name: "clear"
+                        }
                         onClicked: gridModel.closeAlbum()
                         ToolTip.visible: hovered
                         ToolTip.text: qsTr("Close the album")

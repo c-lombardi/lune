@@ -94,8 +94,11 @@ ColumnLayout {
                 visible: search.text !== ""
                 // Esc already clears from the keyboard, and taking focus would end the typing.
                 focusPolicy: Qt.NoFocus
-                icon.source: "icons/clear.svg"
                 icon.color: palette.buttonText
+                contentItem: ToolIcon {
+                    button: clearSearch
+                    name: "clear"
+                }
                 icon.width: 12
                 icon.height: 12
                 onClicked: search.clear()
