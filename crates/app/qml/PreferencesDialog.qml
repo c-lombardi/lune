@@ -156,7 +156,7 @@ Dialog {
         // The tips below are a sentence or two: capped widths make them wrap
         // instead of running across the screen.
         RowLayout {
-            RadioButton {
+            PlainRadioButton {
                 id: quickScan
                 text: qsTr("Quick scan")
                 checked: !Preferences.thoroughStartupScan
@@ -167,7 +167,7 @@ Dialog {
                     text: qsTr("Looks only in folders whose files were added, removed, or renamed. Fast, but misses tags edited in files that were already there.")
                 }
             }
-            RadioButton {
+            PlainRadioButton {
                 id: thoroughScan
                 text: qsTr("Thorough scan")
                 checked: Preferences.thoroughStartupScan

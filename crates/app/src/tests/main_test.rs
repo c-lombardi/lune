@@ -247,6 +247,21 @@ fn no_tool_tip_but_the_plain_one_shows_data() {
     }
 }
 
+#[test]
+fn no_radio_button_but_the_plain_one_draws_its_own_dot() {
+    for (path, source) in qml_sources() {
+        if path.ends_with("PlainRadioButton.qml") {
+            continue;
+        }
+        assert_eq!(
+            element_line(&source, "RadioButton"),
+            None,
+            "{}",
+            path.display()
+        );
+    }
+}
+
 /// The first line, outside comments, that makes an element of type `name`:
 /// plain or qualified (`T.RadioButton`), but not one whose name merely ends
 /// in it (`PlainRadioButton`).
