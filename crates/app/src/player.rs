@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QList, QString, QUrl};
-use lune_core::{ListId, Queue, SlotId, TrackRef};
+use lune_core::{ListId, Queue, SlotId, TrackRef, gain_source};
 use lune_engine::{EntryId, OutputKind, PlaybackState, Player, PlayerConfig};
 
 use self::opening::{Finished, Opening, Resume, resume_from};
@@ -258,6 +258,7 @@ fn close(player: Player) -> Option<JoinHandle<()>> {
 
 impl cxx_qt::Initialize for qobject::PlayerController {
     fn initialize(mut self: Pin<&mut Self>) {
+        apply_gain_source();
         self.as_mut().open_output(None);
         let fast = Arc::clone(&self.poll_fast);
         let interval = move || {
@@ -293,6 +294,7 @@ impl cxx_qt::Initialize for qobject::PlayerController {
             }
         });
         session::on_change(self.qt_thread(), Change::ReplayGain, |controller| {
+            apply_gain_source();
             if let Some(player) = &controller.player {
                 regain(player);
             }
@@ -302,6 +304,10 @@ impl cxx_qt::Initialize for qobject::PlayerController {
 
 fn apply_gapless(player: &Player) {
     log_err(player.set_gapless(with_store(|store| store.settings().gapless)));
+}
+
+fn apply_gain_source() {
+    session::set_gain_source(with_store(|store| gain_source(store.settings())));
 }
 
 /// Makes a gain change heard at once, in the playing track too.
@@ -469,6 +475,10 @@ impl qobject::PlayerController {
         session::lock_queue().set_shuffle(on);
         // The queue is saved unshuffled, so only the shuffle flag changed.
         self.as_mut().edited(Save::Cursor);
+        // By playback order switches gain with shuffle, in the playing track too.
+        if let Some(player) = &self.player {
+            regain(player);
+        }
     }
 
     fn cycle_repeat(mut self: Pin<&mut Self>) {

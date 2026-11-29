@@ -15,7 +15,7 @@ pub struct EntryId(pub u64);
 pub struct QueueEntry {
     pub id: EntryId,
     pub path: PathBuf,
-    /// Linear per-track gain. 1.0 (unity) until ReplayGain is added.
+    /// Linear, applied to every sample. [`QueueEntry::new`] makes it 1.0.
     pub gain: f32,
 }
 

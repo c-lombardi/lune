@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 49e1a85bdf0a260cbdce0990371b69b451c3d22738d9b0df0ac754a92e74569f # shrinks to gains = Gains { track_gain: None, track_peak: None, album_gain: Some(1752334.4), album_peak: Some(5.845074e-39) }, preferred = Track, preamp_db = 0.0, untagged_db = 0.0, shuffled = false

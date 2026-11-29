@@ -16,7 +16,7 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
 use lune_core::{
     PREAMP_DB, ReplayGainMode, SCROLL_SPEEDS, ScanMode, Settings, UNTAGGED_DB, clamp_db,
-    clamp_scroll_speed, gain_source,
+    clamp_scroll_speed,
 };
 use lune_engine::OutputDevice;
 
@@ -227,7 +227,7 @@ impl qobject::Preferences {
             set!(self, replaygain_mode, replaygain_mode_changed, index);
             let on = mode != ReplayGainMode::Off;
             set!(self, replaygain_on, replaygain_on_changed, on);
-            replaygain_changed();
+            session::replaygain_changed();
         }
         self.show_save_error(saved);
     }
@@ -242,7 +242,7 @@ impl qobject::Preferences {
                 replaygain_preamp_changed,
                 f64::from(db)
             );
-            replaygain_changed();
+            session::replaygain_changed();
         }
         self.show_save_error(saved);
     }
@@ -257,7 +257,7 @@ impl qobject::Preferences {
                 replaygain_untagged_changed,
                 f64::from(db)
             );
-            replaygain_changed();
+            session::replaygain_changed();
         }
         self.show_save_error(saved);
     }
@@ -485,22 +485,9 @@ fn mode_index(mode: ReplayGainMode) -> i32 {
     i32::try_from(mode.index()).unwrap_or(0)
 }
 
-/// After a ReplayGain setting changed: entries are made with the new gains,
-/// and the player is told.
-fn replaygain_changed() {
-    session::set_gain_source(with_store(|store| gain_source(store.settings())));
-    session::replaygain_changed();
-}
-
-/// Loading the settings installs the gain source they ask for, so every
-/// entry, made once the settings are known, plays at it.
 pub fn with_store<R>(f: impl FnOnce(&mut Store) -> R) -> R {
     STORE.with_borrow_mut(|store| {
-        f(store.get_or_insert_with(|| {
-            let store = Store::load(crate::config().config_path.clone());
-            session::set_gain_source(gain_source(store.settings()));
-            store
-        }))
+        f(store.get_or_insert_with(|| Store::load(crate::config().config_path.clone())))
     })
 }
 

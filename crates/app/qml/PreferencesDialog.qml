@@ -226,7 +226,7 @@ Dialog {
                 PlainToolTip {
                     visible: replayGainMode.hovered
                     width: Math.min(implicitWidth, 360)
-                    text: qsTr("Plays each track at the loudness its ReplayGain tags ask for, never louder than its peak tag allows, so it doesn't clip. By playback order plays album gain while the queue plays in order and track gain while it is shuffled. A track without the chosen gain uses the other one; one without either plays as it is.")
+                    text: qsTr("Plays each track at the loudness its ReplayGain tags ask for, never louder than its peak tag allows. By playback order plays album gain while the queue plays in order and track gain while it is shuffled. A track without the chosen gain uses the other one; one without either plays as it is.")
                 }
             }
         }
@@ -245,13 +245,22 @@ Dialog {
                 stepSize: 0.5
                 snapMode: Slider.SnapAlways
                 value: Preferences.replayGainPreamp
-                // Once per drag, not per step; keyboard steps aren't pressed.
-                onMoved: if (!pressed) Preferences.replayGainPreamp = value
-                onPressedChanged: if (!pressed) Preferences.replayGainPreamp = value
+                // Each change decodes the playing track again, so it is saved
+                // once per drag, and once keyboard steps pause.
+                onMoved: if (!pressed) preampSave.restart()
+                onPressedChanged: if (!pressed) {
+                    preampSave.stop()
+                    Preferences.replayGainPreamp = value
+                }
+                Timer {
+                    id: preampSave
+                    interval: 400
+                    onTriggered: Preferences.replayGainPreamp = preampSlider.value
+                }
                 PlainToolTip {
                     visible: preampSlider.hovered
                     width: Math.min(implicitWidth, 360)
-                    text: qsTr("Raises or lowers tracks that have ReplayGain tags. A track is raised only as far as its peak tag allows, so it doesn't clip; one without a peak tag is never raised above how it was recorded.")
+                    text: qsTr("Raises or lowers tracks that have ReplayGain tags. A track is raised only as far as its peak tag allows, and by 24 dB at most; one without a peak tag is never raised above how it was recorded.")
                 }
             }
             Label {
@@ -273,9 +282,18 @@ Dialog {
                 stepSize: 0.5
                 snapMode: Slider.SnapAlways
                 value: Preferences.replayGainUntagged
-                // Once per drag, not per step; keyboard steps aren't pressed.
-                onMoved: if (!pressed) Preferences.replayGainUntagged = value
-                onPressedChanged: if (!pressed) Preferences.replayGainUntagged = value
+                // Each change decodes the playing track again, so it is saved
+                // once per drag, and once keyboard steps pause.
+                onMoved: if (!pressed) untaggedSave.restart()
+                onPressedChanged: if (!pressed) {
+                    untaggedSave.stop()
+                    Preferences.replayGainUntagged = value
+                }
+                Timer {
+                    id: untaggedSave
+                    interval: 400
+                    onTriggered: Preferences.replayGainUntagged = untaggedSlider.value
+                }
                 PlainToolTip {
                     visible: untaggedSlider.hovered
                     width: Math.min(implicitWidth, 360)

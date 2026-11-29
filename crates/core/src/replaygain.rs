@@ -58,18 +58,7 @@ impl ReplayGainMode {
     pub fn from_index(index: usize) -> Self {
         Self::ALL.get(index).copied().unwrap_or_default()
     }
-}
 
-/// The gain [`ReplayGain`] plays at, as [`ReplayGainMode`] has it while on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PreferredGain {
-    Track,
-    Album,
-    /// Album gain in order, track gain shuffled.
-    ByOrder,
-}
-
-impl ReplayGainMode {
     /// `None` while off.
     pub fn preferred(self) -> Option<PreferredGain> {
         match self {
@@ -79,6 +68,15 @@ impl ReplayGainMode {
             Self::ByOrder => Some(PreferredGain::ByOrder),
         }
     }
+}
+
+/// The gain [`ReplayGain`] plays at, as [`ReplayGainMode`] has it while on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreferredGain {
+    Track,
+    Album,
+    /// Album gain in order, track gain shuffled.
+    ByOrder,
 }
 
 /// Reads the setting as a mode, or as the on/off it was before modes: on
@@ -115,10 +113,18 @@ pub fn clamp_db(db: f32, range: &RangeInclusive<f32>) -> f32 {
     }
 }
 
+/// The most a track is raised, in dB, whatever its tags say: a peak tag
+/// far below the track's real peak would otherwise allow almost any gain.
+const MAX_GAIN_DB: f32 = 24.0;
+
+/// A tagged gain outside this, in dB, is a broken tag and isn't read.
+const TAG_DB: RangeInclusive<f32> = -64.0..=64.0;
+
 /// Plays at the gain `preferred` picks, or the other one when the track has
-/// no such tag, raised by `preamp_db`. Lune has no limiter, so it never plays
-/// past full scale: at most to that gain's peak, or as it is without a peak
-/// to go by. A track without either gain plays at `untagged_db`.
+/// no such tag, raised by `preamp_db`. Lune has no limiter, so it raises a
+/// track at most to that gain's peak, or not at all without a peak to go by,
+/// and never by more than [`MAX_GAIN_DB`]. Resampling can still overshoot
+/// full scale a little. A track without either gain plays at `untagged_db`.
 pub struct ReplayGain {
     pub preferred: PreferredGain,
     pub preamp_db: f32,
@@ -141,7 +147,7 @@ impl GainSource for ReplayGain {
         };
         // A peak of 0 would allow any gain.
         let limit = peak.filter(|&p| p > 0.0).map_or(1.0, f32::recip);
-        10f32.powf(db / 20.0).min(limit)
+        10f32.powf(db.min(MAX_GAIN_DB) / 20.0).min(limit)
     }
 }
 
@@ -201,7 +207,7 @@ fn parse_gain(value: &str) -> Option<f32> {
         .checked_sub(2)
         .filter(|&at| value.is_char_boundary(at) && value[at..].eq_ignore_ascii_case("db"))
         .map_or(value, |at| &value[..at]);
-    finite(number.trim())
+    finite(number.trim()).filter(|db| TAG_DB.contains(db))
 }
 
 fn parse_peak(value: &str) -> Option<f32> {
@@ -211,7 +217,7 @@ fn parse_peak(value: &str) -> Option<f32> {
 /// A signed integer in 1/256 dB (RFC 7845).
 fn parse_r128(value: &str) -> Option<f32> {
     let steps: i16 = value.trim().parse().ok()?;
-    Some(f32::from(steps) / 256.0 + R128_OFFSET_DB)
+    Some(f32::from(steps) / 256.0 + R128_OFFSET_DB).filter(|db| TAG_DB.contains(db))
 }
 
 fn finite(number: &str) -> Option<f32> {

@@ -53,6 +53,11 @@ fn gains_parse_with_or_without_a_sign_or_unit() {
         ("inf dB", None),
         ("NaN", None),
         ("-6,20 dB", None),
+        ("-64 dB", Some(-64.0)),
+        ("+64 dB", Some(64.0)),
+        ("+64.5 dB", None),
+        ("+80 dB", None),
+        ("-3e38 dB", None),
     ];
     for (value, expected) in cases {
         assert_eq!(
@@ -80,6 +85,8 @@ fn r128_gains_are_in_256ths_of_a_db_against_minus_23_lufs() {
     assert_eq!(track_gain(&[("r128_track_gain", " 256 ")]), Some(6.0));
     assert_eq!(track_gain(&[("R128_TRACK_GAIN", "1.5")]), None);
     assert_eq!(track_gain(&[("R128_TRACK_GAIN", "40000")]), None);
+    assert_eq!(track_gain(&[("R128_TRACK_GAIN", "15104")]), Some(64.0));
+    assert_eq!(track_gain(&[("R128_TRACK_GAIN", "-20000")]), None);
     let album = Gains::from_tags(&[entry("any", "R128_ALBUM_GAIN", "-1280")]);
     assert_eq!((album.album_gain, album.album_peak), (Some(0.0), None));
 }
@@ -163,6 +170,8 @@ fn a_gain_is_the_tagged_db_never_past_full_scale_at_its_peak_or_unity_without_on
         (track_only(Some(20.0), Some(0.5)), 2.0),
         (track_only(Some(20.0), Some(0.0)), 1.0),
         (track_only(Some(-6.0), Some(2.0)), 0.5),
+        (track_only(Some(60.0), Some(0.0001)), 10f32.powf(1.2)),
+        (track_only(Some(60.0), Some(1e-40)), 10f32.powf(1.2)),
         (track_only(None, Some(0.5)), 1.0),
         (Gains::default(), 1.0),
     ];
@@ -345,9 +354,15 @@ fn a_modes_index_round_trips_and_an_unknown_one_is_off() {
     );
 }
 
+/// Mostly plausible values, and any finite one: a gain stored by an older
+/// reader, or a peak tag that is wrong.
 fn arb_gains() -> impl Strategy<Value = Gains> {
-    let gain = prop::option::of(-60.0f32..60.0);
-    let peak = prop::option::of(0.0f32..4.0);
+    use prop::num::f32::{NORMAL, POSITIVE, SUBNORMAL, ZERO};
+    let gain = prop::option::of(prop_oneof![-60.0f32..60.0, NORMAL | SUBNORMAL | ZERO]);
+    let peak = prop::option::of(prop_oneof![
+        0.0f32..4.0,
+        POSITIVE | NORMAL | SUBNORMAL | ZERO
+    ]);
     (gain.clone(), peak.clone(), gain, peak).prop_map(
         |(track_gain, track_peak, album_gain, album_peak)| Gains {
             track_gain,
@@ -368,9 +383,10 @@ fn arb_preferred() -> impl Strategy<Value = PreferredGain> {
 
 proptest! {
     /// Full scale is never passed except as a peak tag allows: the chosen
-    /// gain's peak, or 1.0 without one.
+    /// gain's peak, or 1.0 without one. No tag raises a track by more than
+    /// `MAX_GAIN_DB`.
     #[test]
-    fn a_gain_is_finite_positive_and_never_clips(
+    fn a_gain_is_finite_and_never_clips_or_boosts_past_the_cap(
         gains in arb_gains(),
         preferred in arb_preferred(),
         preamp_db in PREAMP_DB,
@@ -379,7 +395,8 @@ proptest! {
     ) {
         prop_assert_eq!(Unity.gain(&gains, shuffled), 1.0);
         let gain = source(preferred, preamp_db, untagged_db).gain(&gains, shuffled);
-        prop_assert!(gain.is_finite() && gain > 0.0, "{}", gain);
+        prop_assert!(gain.is_finite() && gain >= 0.0, "{}", gain);
+        prop_assert!(gain <= 10f32.powf(MAX_GAIN_DB / 20.0) * (1.0 + 1e-6), "{}", gain);
         let track = (gains.track_gain, gains.track_peak);
         let album = (gains.album_gain, gains.album_peak);
         let album_first = match preferred {

@@ -50,8 +50,7 @@ pub enum Change {
     OutputDevice,
     /// The user turned gapless playback on or off.
     Gapless,
-    /// The user changed a ReplayGain setting: [`entry`] makes entries with
-    /// other gains.
+    /// The user changed a ReplayGain setting.
     ReplayGain,
     /// [`has_folders`] changed.
     Folders,
