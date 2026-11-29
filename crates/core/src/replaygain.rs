@@ -120,6 +120,10 @@ const MAX_GAIN_DB: f32 = 24.0;
 /// A tagged gain outside this, in dB, is a broken tag and isn't read.
 const TAG_DB: RangeInclusive<f32> = -64.0..=64.0;
 
+/// A peak tag outside this, linear, is a broken tag and isn't read: one such
+/// as 32767, written as a sample value, would all but silence the track.
+const TAG_PEAK: RangeInclusive<f32> = 0.0..=10.0;
+
 /// Plays at the gain `preferred` picks, or the other one when the track has
 /// no such tag, raised by `preamp_db`. Lune has no limiter, so it raises a
 /// track at most to that gain's peak, or not at all without a peak to go by,
@@ -211,7 +215,7 @@ fn parse_gain(value: &str) -> Option<f32> {
 }
 
 fn parse_peak(value: &str) -> Option<f32> {
-    finite(value.trim()).filter(|peak| *peak >= 0.0)
+    finite(value.trim()).filter(|peak| TAG_PEAK.contains(peak))
 }
 
 /// A signed integer in 1/256 dB (RFC 7845).

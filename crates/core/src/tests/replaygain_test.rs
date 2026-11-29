@@ -69,13 +69,16 @@ fn gains_parse_with_or_without_a_sign_or_unit() {
 }
 
 #[test]
-fn peaks_are_linear_and_never_negative() {
+fn peaks_are_linear_and_within_reason() {
     let peak = |value| Gains::from_tags(&[entry("any", "REPLAYGAIN_TRACK_PEAK", value)]).track_peak;
     assert_eq!(peak("0.988525"), Some(0.988_525));
     assert_eq!(peak(" 1.2 "), Some(1.2));
     assert_eq!(peak("0"), Some(0.0));
     assert_eq!(peak("-0.5"), None);
     assert_eq!(peak("inf"), None);
+    assert_eq!(peak("10"), Some(10.0));
+    assert_eq!(peak("10.5"), None);
+    assert_eq!(peak("32767"), None);
 }
 
 #[test]
@@ -284,11 +287,11 @@ fn by_playback_order_plays_album_gain_in_order_and_track_gain_shuffled() {
 #[test]
 fn each_choice_plays_its_own_gain_with_its_peak_or_falls_back_to_the_other() {
     use PreferredGain::{Album, Track};
-    // Track: -20 dB (0.1), its peak 20 limits it to 0.05. Album: +20 dB (10),
+    // Track: 0 dB (1), its peak 4 limits it to 0.25. Album: +20 dB (10),
     // its peak 0.5 limits it to 2.
     let both = Gains {
-        track_gain: Some(-20.0),
-        track_peak: Some(20.0),
+        track_gain: Some(0.0),
+        track_peak: Some(4.0),
         album_gain: Some(20.0),
         album_peak: Some(0.5),
     };
@@ -306,11 +309,11 @@ fn each_choice_plays_its_own_gain_with_its_peak_or_falls_back_to_the_other() {
         ..both
     };
     let cases = [
-        (Track, both, 0.05),
+        (Track, both, 0.25),
         (Album, both, 2.0),
         (Track, album, 2.0),
-        (Album, track, 0.05),
-        (Track, track, 0.05),
+        (Album, track, 0.25),
+        (Track, track, 0.25),
         (Album, album, 2.0),
         (Track, neither, 1.0),
     ];
