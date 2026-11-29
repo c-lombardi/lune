@@ -9,6 +9,7 @@ mod id3_repair;
 mod lenient;
 mod library;
 mod lists;
+pub mod m3u;
 pub mod normalize;
 mod paths;
 mod query;

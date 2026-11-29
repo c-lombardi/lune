@@ -6,11 +6,13 @@
     reason = "the CXX-Qt bridge below generates its FFI glue as unsafe code"
 )]
 
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
 use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant};
-use lune_core::{ListId, Playlist, Source};
+use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QUrl, QVariant};
+use lune_core::{Catalog, ListId, MissingTrack, Playlist, Source, m3u};
 
 use crate::list_model::{self, Role, text};
 use crate::property::set;
@@ -33,6 +35,8 @@ pub mod qobject {
         include!("cxx-qt-lib/qlist.h");
         type QList_i32 = cxx_qt_lib::QList<i32>;
         type QList_i64 = cxx_qt_lib::QList<i64>;
+        include!("cxx-qt-lib/qurl.h");
+        type QUrl = cxx_qt_lib::QUrl;
     }
 
     extern "RustQt" {
@@ -90,6 +94,19 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "moveTracks"]
         fn move_tracks(self: Pin<&mut PlaylistsModel>, rows: &QList_i32, to: i32);
+
+        /// Writes playlist `id` to `file`, a local `file:` URL as a save
+        /// dialog returns. Returns what to tell the user, or "" for a
+        /// playlist or file that doesn't exist.
+        #[qinvokable]
+        #[cxx_name = "exportPlaylist"]
+        fn export_playlist(self: &PlaylistsModel, id: &QString, file: &QUrl) -> QString;
+
+        /// Makes a playlist of the library tracks the playlist file `file`
+        /// lists, shows it, and returns what to tell the user.
+        #[qinvokable]
+        #[cxx_name = "importPlaylist"]
+        fn import_playlist(self: Pin<&mut PlaylistsModel>, file: &QUrl) -> QString;
 
         /// `base`, or `base` and a number when a playlist has that name.
         #[qinvokable]
@@ -236,6 +253,50 @@ impl qobject::PlaylistsModel {
         });
     }
 
+    fn export_playlist(&self, id: &QString, file: &QUrl) -> QString {
+        let (Some(id), Some(target)) = (list_id(id), local_file(file)) else {
+            return QString::default();
+        };
+        let playlists = session::playlists();
+        let Some(playlist) = playlists.iter().find(|p| p.id == id) else {
+            return QString::default();
+        };
+        let catalog = session::catalog();
+        let missing = session::missing();
+        let (entries, gone) = export_entries(playlist, catalog.as_deref(), &missing);
+        let message = match lune_core::m3u::export(&target, entries) {
+            Ok(unwritable) => export_message(&target, playlist.track_ids.len(), gone + unwritable),
+            Err(err) => format!("Could not export “{}”: {err}", playlist.name),
+        };
+        QString::from(&message)
+    }
+
+    fn import_playlist(mut self: Pin<&mut Self>, file: &QUrl) -> QString {
+        let Some(path) = local_file(file) else {
+            return QString::default();
+        };
+        let shown = path.display();
+        let listed = match lune_core::m3u::read(&path) {
+            Ok(listed) => listed,
+            Err(err) => return QString::from(&format!("Could not read “{shown}”: {err}")),
+        };
+        let catalog = session::catalog();
+        let found = import_ids(&listed, catalog.as_deref(), &session::missing());
+        let name = suggested_name(&imported_name(&path), &session::playlists());
+        let message = match import_outcome(&shown.to_string(), &name, listed.len(), found.len()) {
+            Imported::Nothing(message) => message,
+            Imported::Playlist(message) => match session::create_playlist(name, found) {
+                Some(id) => {
+                    self.as_mut()
+                        .playlist_chosen(QString::from(&id.to_string()));
+                    message
+                }
+                None => "The playlists haven't loaded yet.".to_owned(),
+            },
+        };
+        QString::from(&message)
+    }
+
     fn suggested_name_from_qml(&self, base: &QString) -> QString {
         QString::from(&suggested_name(&base.to_string(), &self.playlists))
     }
@@ -319,6 +380,130 @@ fn playlist_name(name: &QString) -> Option<String> {
     let name = name.to_string();
     let name = name.trim();
     (!name.is_empty()).then(|| name.to_owned())
+}
+
+fn local_file(file: &QUrl) -> Option<PathBuf> {
+    let path = file.to_local_file()?.to_string();
+    if path.is_empty() {
+        tracing::warn!(url = %file.to_qstring(), "not a local file");
+        return None;
+    }
+    Some(PathBuf::from(path))
+}
+
+/// What exporting `playlist` writes, in order: each track's file, length
+/// and label, missing ones included. Also how many were left out because
+/// the library no longer has them.
+fn export_entries<'a>(
+    playlist: &Playlist,
+    catalog: Option<&'a Catalog>,
+    missing: &'a [MissingTrack],
+) -> (Vec<m3u::Entry<'a>>, usize) {
+    let missing: HashMap<i64, &MissingTrack> = missing.iter().map(|t| (t.id, t)).collect();
+    let mut entries = Vec::with_capacity(playlist.track_ids.len());
+    let mut gone = 0;
+    for id in &playlist.track_ids {
+        if let Some(track) = catalog.and_then(|c| c.by_id(*id)) {
+            entries.push(m3u::Entry {
+                path: &track.path,
+                duration_ms: Some(track.duration_ms),
+                artist: track.artist.as_deref(),
+                title: &track.title,
+            });
+        } else if let Some(track) = missing.get(id) {
+            entries.push(m3u::Entry {
+                path: &track.path,
+                duration_ms: None,
+                artist: track.artist.as_deref(),
+                title: &track.title,
+            });
+        } else {
+            gone += 1;
+        }
+    }
+    (entries, gone)
+}
+
+fn export_message(target: &Path, tracks: usize, left_out: usize) -> String {
+    let target = target.display();
+    if left_out == 0 {
+        return format!("Exported {tracks} track(s) to “{target}”.");
+    }
+    format!(
+        "Exported {} of {tracks} track(s) to “{target}”. {left_out} weren't: they have left \
+         the library, or their file name can't be saved in a playlist file.",
+        tracks - left_out.min(tracks)
+    )
+}
+
+/// What an import does: make a playlist, or nothing, and what it tells the user.
+#[derive(Debug, PartialEq, Eq)]
+enum Imported {
+    Nothing(String),
+    Playlist(String),
+}
+
+/// What importing playlist file `file`, which lists `listed` tracks of
+/// which `found` are in the library, does as playlist `name`. Nothing is made
+/// when no track was found.
+fn import_outcome(file: &str, name: &str, listed: usize, found: usize) -> Imported {
+    if listed == 0 {
+        Imported::Nothing(format!("“{file}” lists no tracks."))
+    } else if found == 0 {
+        Imported::Nothing(format!(
+            "None of the {listed} track(s) “{file}” lists are in your library."
+        ))
+    } else {
+        Imported::Playlist(format!(
+            "Imported “{name}”: {found} of {listed} track(s) found."
+        ))
+    }
+}
+
+/// The library tracks, present or missing, at `paths`, in order: by the
+/// path as stored, or else with links resolved, as scans store paths.
+/// Paths no track has are left out.
+fn import_ids(paths: &[PathBuf], catalog: Option<&Catalog>, missing: &[MissingTrack]) -> Vec<i64> {
+    let present = catalog
+        .into_iter()
+        .flat_map(|c| (0..c.len()).filter_map(|i| c.track(i)))
+        .map(|t| (t.path.as_path(), t.id));
+    let by_path: HashMap<&Path, i64> = present
+        .chain(missing.iter().map(|t| (t.path.as_path(), t.id)))
+        .collect();
+    paths
+        .iter()
+        .filter_map(|path| {
+            by_path.get(path.as_path()).copied().or_else(|| {
+                if names_another_machine(path) {
+                    return None;
+                }
+                let resolved = std::fs::canonicalize(path).ok()?;
+                by_path.get(resolved.as_path()).copied()
+            })
+        })
+        .collect()
+}
+
+/// Whether `path` starts with two separators, as Windows network and device
+/// paths do (`\\host\share`, `//host/share`, `\\?\…`, `\\.\…`). Resolving one
+/// connects to that host and signs in as the user, so a playlist file from
+/// anywhere could make the app send the user's credentials to a server it
+/// names. Checked as text: Windows reads `//host` as a network path where
+/// `Path`'s prefix parsing may not.
+fn names_another_machine(path: &Path) -> bool {
+    let text = path.as_os_str().to_string_lossy();
+    let separator = |c: char| c == '\\' || c == '/';
+    // The first character is ASCII when it is a separator, so slicing after it is safe.
+    cfg!(windows) && text.starts_with(separator) && text[1..].starts_with(separator)
+}
+
+/// A playlist file's name without its extension.
+fn imported_name(file: &Path) -> String {
+    file.file_stem()
+        .map(|stem| stem.to_string_lossy().trim().to_owned())
+        .filter(|stem| !stem.is_empty())
+        .unwrap_or_else(|| "Imported Playlist".to_owned())
 }
 
 fn suggested_name(base: &str, playlists: &[Playlist]) -> String {

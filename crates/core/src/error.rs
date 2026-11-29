@@ -49,6 +49,9 @@ pub enum CoreError {
     #[error("library root is not a directory: {0}")]
     NotADirectory(PathBuf),
 
+    #[error("a playlist is saved only as an .m3u8 or .m3u file, not {0}")]
+    NotAPlaylistFile(PathBuf),
+
     #[error("path is not valid UTF-8: {0}")]
     NonUtf8Path(PathBuf),
 

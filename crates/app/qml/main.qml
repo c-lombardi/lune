@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import com.lune.player
 
@@ -34,6 +35,12 @@ ApplicationWindow {
     menuBar: MenuBar {
         Menu {
             title: qsTr("&File")
+            Action {
+                text: qsTr("&Import Playlist…")
+                enabled: Playlists.loaded
+                onTriggered: importPlaylist.open()
+            }
+            MenuSeparator {}
             Action {
                 text: qsTr("&Preferences…")
                 shortcut: StandardKey.Preferences
@@ -176,6 +183,21 @@ ApplicationWindow {
             [gridKey.nativeText, qsTr("Show albums as a grid")],
             [preferencesKey.nativeText, qsTr("Preferences")],
         ]
+    }
+
+    FileDialog {
+        id: importPlaylist
+        title: qsTr("Import Playlist")
+        nameFilters: [qsTr("Playlists (*.m3u8 *.m3u)"), qsTr("All files (*)")]
+        onAccepted: notice.createObject(window, {
+            title: qsTr("Import Playlist"),
+            text: Playlists.importPlaylist(selectedFile)
+        }).open()
+    }
+
+    Component {
+        id: notice
+        NoticeDialog {}
     }
 
     AboutDialog {

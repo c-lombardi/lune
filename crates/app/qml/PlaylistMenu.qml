@@ -1,6 +1,8 @@
 pragma ComponentBehavior: Bound
+import QtCore
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import com.lune.player
 
 // What can be done with one playlist in the Playlists pane.
@@ -27,6 +29,17 @@ Menu {
         }
     }
     MenuItem {
+        text: qsTr("Export…")
+        onTriggered: {
+            // A suggested file name: the playlist's, without folder separators.
+            const file = playlistMenu.name.replace(/[\/\\]/g, "-") + ".m3u8"
+            exportDialog.createObject(playlistMenu.parent, {
+                playlistId: playlistMenu.playlistId,
+                selectedFile: StandardPaths.writableLocation(StandardPaths.MusicLocation) + "/" + encodeURIComponent(file)
+            }).open()
+        }
+    }
+    MenuItem {
         text: qsTr("Delete…")
         onTriggered: confirmDelete.createObject(playlistMenu.parent,
                                                 { playlistId: playlistMenu.playlistId, name: playlistMenu.name }).open()
@@ -35,6 +48,30 @@ Menu {
     Component {
         id: nameDialog
         PlaylistNameDialog {}
+    }
+
+    Component {
+        id: exportDialog
+        FileDialog {
+            id: dialog
+            required property string playlistId
+            title: qsTr("Export Playlist")
+            fileMode: FileDialog.SaveFile
+            nameFilters: [qsTr("M3U8 playlists (*.m3u8)"), qsTr("M3U playlists (*.m3u)")]
+            defaultSuffix: "m3u8"
+            onAccepted: {
+                const message = Playlists.exportPlaylist(playlistId, selectedFile)
+                if (message !== "")
+                    notice.createObject(playlistMenu.parent, { title: qsTr("Export Playlist"), text: message }).open()
+                dialog.destroy()
+            }
+            onRejected: dialog.destroy()
+        }
+    }
+
+    Component {
+        id: notice
+        NoticeDialog {}
     }
 
     Component {

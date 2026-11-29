@@ -1,4 +1,7 @@
+use lune_core::ListTrack;
+
 use super::*;
+use crate::test_util::{TempDir, list_track};
 
 #[test]
 fn a_suggested_name_is_the_first_one_not_taken() {
@@ -150,5 +153,158 @@ mod rows {
             original.sort_unstable();
             prop_assert_eq!(sorted_ids, original);
         }
+    }
+}
+
+fn track(id: i64, path: &Path) -> ListTrack {
+    ListTrack {
+        path: path.to_path_buf(),
+        artist: Some("A".to_owned()),
+        ..list_track(id, 1, None)
+    }
+}
+
+fn missing(id: i64, path: &Path) -> MissingTrack {
+    MissingTrack {
+        id,
+        path: path.to_path_buf(),
+        title: format!("Gone {id}"),
+        artist: None,
+        album: String::new(),
+        missing_ns: 0,
+    }
+}
+
+#[test]
+fn a_playlist_exported_then_imported_has_its_tracks_in_order_without_the_deleted_ones() {
+    let dir = TempDir::new();
+    let path = |name: &str| dir.path().join(name);
+    let catalog = Catalog::new(vec![track(1, &path("1.flac")), track(2, &path("2 b.flac"))]);
+    let missing = [missing(3, &path("3.flac"))];
+    let playlist = Playlist {
+        id: "2".parse().unwrap(),
+        name: "Mix".to_owned(),
+        // 9 was deleted from the library.
+        track_ids: vec![2, 9, 1, 3, 2],
+    };
+
+    let (entries, gone) = export_entries(&playlist, Some(&catalog), &missing);
+    assert_eq!(gone, 1);
+    assert_eq!(entries[0].artist, Some("A"));
+    assert_eq!((entries[2].duration_ms, entries[2].title), (None, "Gone 3"));
+    let (text, unwritable) = m3u::format(entries);
+    assert_eq!(unwritable, 0);
+    let listed = m3u::parse(text.as_bytes(), Path::new("/elsewhere"));
+    assert_eq!(import_ids(&listed, Some(&catalog), &missing), [2, 1, 3, 2]);
+    assert_eq!(import_ids(&listed, None, &[]), Vec::<i64>::new());
+    assert_eq!(export_entries(&playlist, None, &[]).1, 5);
+}
+
+// Creating the link needs `std::os::unix`; the code under test is portable.
+#[cfg(unix)]
+#[test]
+fn an_imported_path_through_a_link_finds_the_track_stored_under_the_real_folder() {
+    let dir = TempDir::new();
+    let real = std::fs::canonicalize(dir.path()).unwrap().join("music");
+    let song = dir.wav("music/song.wav");
+    let song = std::fs::canonicalize(song).unwrap();
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let catalog = Catalog::new(vec![track(1, &song)]);
+    let listed = [link.join("song.wav"), link.join("other.wav")];
+    assert_eq!(import_ids(&listed, Some(&catalog), &[]), [1]);
+}
+
+#[test]
+fn an_imported_playlist_is_named_after_its_file() {
+    for (file, expected) in [
+        ("/lists/Road Trip.m3u8", "Road Trip"),
+        ("/lists/mix.tar.m3u", "mix.tar"),
+        ("/lists/ .m3u8", "Imported Playlist"),
+        ("/", "Imported Playlist"),
+    ] {
+        assert_eq!(imported_name(Path::new(file)), expected, "{file}");
+    }
+}
+
+#[test]
+fn an_export_says_where_it_wrote_and_how_many_tracks_were_left_out() {
+    let target = Path::new("/lists/Mix.m3u8");
+    assert_eq!(
+        export_message(target, 4, 0),
+        "Exported 4 track(s) to “/lists/Mix.m3u8”."
+    );
+    assert_eq!(
+        export_message(target, 4, 1),
+        "Exported 3 of 4 track(s) to “/lists/Mix.m3u8”. 1 weren't: they have left the library, \
+         or their file name can't be saved in a playlist file."
+    );
+    assert_eq!(
+        export_message(Path::new("/l/e.m3u8"), 0, 0),
+        "Exported 0 track(s) to “/l/e.m3u8”."
+    );
+}
+
+#[test]
+fn an_import_makes_a_playlist_only_when_it_found_a_track() {
+    let cases = [
+        (
+            0,
+            0,
+            Imported::Nothing("“a.m3u” lists no tracks.".to_owned()),
+        ),
+        (
+            3,
+            0,
+            Imported::Nothing(
+                "None of the 3 track(s) “a.m3u” lists are in your library.".to_owned(),
+            ),
+        ),
+        (
+            3,
+            1,
+            Imported::Playlist("Imported “Mix 2”: 1 of 3 track(s) found.".to_owned()),
+        ),
+        (
+            2,
+            2,
+            Imported::Playlist("Imported “Mix 2”: 2 of 2 track(s) found.".to_owned()),
+        ),
+    ];
+    for (listed, found, expected) in cases {
+        assert_eq!(
+            import_outcome("a.m3u", "Mix 2", listed, found),
+            expected,
+            "{listed} {found}"
+        );
+    }
+}
+
+#[test]
+fn only_a_path_starting_with_two_separators_names_another_machine_and_only_on_windows() {
+    let remote = [
+        r"\\host\share\a.mp3",
+        "//host/share/a.mp3",
+        r"/\host\share",
+        r"\\?\UNC\host\share\a.mp3",
+        r"\\.\pipe\x",
+        r"\\?\C:\a.mp3",
+    ];
+    for path in remote {
+        assert_eq!(
+            names_another_machine(Path::new(path)),
+            cfg!(windows),
+            "{path}"
+        );
+    }
+    for path in [
+        r"C:\Music\a.mp3",
+        r"\Music\a.mp3",
+        "/music/a.flac",
+        "a.mp3",
+        "/",
+        "",
+    ] {
+        assert!(!names_another_machine(Path::new(path)), "{path}");
     }
 }
