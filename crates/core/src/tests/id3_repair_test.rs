@@ -1,5 +1,6 @@
 use super::*;
-use crate::tags::{read_cover, read_track_meta};
+use crate::error::causes;
+use crate::tags::{parse_options, read_cover, read_track_meta};
 use crate::test_util::{TempDir, id3_frame as frame, id3_tag as tag, mp3, mp3_audio as audio};
 use proptest::prelude::*;
 
@@ -102,6 +103,25 @@ fn a_tag_that_cannot_be_repaired_fails_with_its_cause_shown_once() {
             "flags {flags:#x}: {cause}"
         );
     }
+}
+
+#[test]
+fn a_tag_the_repair_cannot_fully_fix_fails_with_what_is_left() {
+    let frames = [
+        frame(3, b"TIT2", 0, &utf16(UTF16_WITH_BOM, "Fixed", true)),
+        frame(3, b"COMM", 0, b"\x09eng\x00left unreadable"),
+    ];
+    let file = mp3(tag(3, 0, &frames, 8));
+    assert!(repair(&file).is_some());
+
+    let dir = TempDir::new();
+    let cause = read_track_meta(&dir.write("partly.mp3", &file))
+        .unwrap_err()
+        .file_cause();
+    assert!(
+        cause.contains("'COMM'") && !cause.contains("UTF-16 string has an odd length"),
+        "{cause}"
+    );
 }
 
 /// Shaped like the files in lune-mk1: each has one frame lofty can't read,
@@ -271,7 +291,12 @@ proptest! {
         major in 3u8..=4,
         frames in prop::collection::vec(
             (
-                prop::sample::select(&[b"TIT2", b"TFLT", b"TYER", b"TDRC", b"WFED", b"WOAR"][..]),
+                // A frame of each kind `LoftyFrame::of` dispatches, so a
+                // lofty update that reads one differently fails here.
+                prop::sample::select(&[
+                    b"TIT2", b"TFLT", b"TYER", b"TORY", b"TDRC", b"TDEN", b"TDOR", b"TDRL",
+                    b"TDTG", b"GRP1", b"MVNM", b"MVIN", b"WFED", b"WOAR",
+                ][..]),
                 prop::collection::vec(any::<u8>(), 0..24),
             ),
             0..6,
@@ -288,7 +313,7 @@ proptest! {
         let parsed = crate::tags::parse(
             &mut io::Cursor::new(read),
             Some(lofty::file::FileType::Mpeg),
-            ParseOptions::new(),
+            parse_options(),
             crate::tags::Listing::Entries,
         );
         let parsed = parsed.map_err(|err| causes(&err));

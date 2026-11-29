@@ -7,14 +7,14 @@ use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use lofty::config::ParseOptions;
+use lofty::error::FileParseError;
 use lofty::id3::v2::{
     FrameFlags, FrameId, Id3v2Version, TextInformationFrame, TimestampFrame, UrlLinkFrame,
     upgrade_v3,
 };
 use lofty::probe::Probe;
 
-use crate::error::causes;
-use crate::tags::{Listing, Parsed, parse};
+use crate::tags::{Listing, PARSING_MODE, Parsed, parse};
 
 const HEADER_LEN: usize = 10;
 const FRAME_HEADER_LEN: usize = 10;
@@ -26,13 +26,14 @@ const UTF16_WITH_BOM: u8 = 1;
 const UTF16_BE: u8 = 2;
 
 /// Reads `path` with its tag repaired, for when lofty can't read the file
-/// itself. `None` when there is nothing to repair or lofty can't read the
-/// repaired file either. Only the tag is read into memory.
+/// itself. `None` when there is nothing to repair. An error is what the
+/// repair left unreadable, which is the cause worth reporting rather than the
+/// one it fixed. Only the tag is read into memory.
 pub(crate) fn read_repaired(
     path: &Path,
     options: ParseOptions,
     listing: Listing,
-) -> Option<Parsed> {
+) -> Option<Result<Parsed, FileParseError>> {
     let mut file = File::open(path).ok()?;
     let mut header = [0; HEADER_LEN];
     file.read_exact(&mut header).ok()?;
@@ -50,16 +51,11 @@ pub(crate) fn read_repaired(
         .guess_file_type()
         .ok()?;
     let file_type = probe.file_type();
-    match parse(&mut probe.into_inner(), file_type, options, listing) {
-        Ok(parsed) => {
-            tracing::debug!(path = %path.display(), "read tags after repairing the ID3v2 tag");
-            Some(parsed)
-        }
-        Err(err) => {
-            tracing::warn!(path = %path.display(), cause = %causes(&err), "tags still unreadable after repairing the ID3v2 tag");
-            None
-        }
+    let parsed = parse(&mut probe.into_inner(), file_type, options, listing);
+    if parsed.is_ok() {
+        tracing::debug!(path = %path.display(), "read tags after repairing the ID3v2 tag");
     }
+    Some(parsed)
 }
 
 /// The length of the ID3v2.3 or 2.4 tag `header` starts, header included,
@@ -173,13 +169,15 @@ impl LoftyFrame {
             return None;
         }
         let id = std::str::from_utf8(&header[..4]).ok()?;
-        // Lofty upgrades ID3v2.3 IDs before choosing a parser: TYER becomes
+        // Lofty upgrades ID3v2.3 IDs before choosing a parser, with the
+        // implicit conversions `tags::parse_options` turns on: TYER becomes
         // TDRC, a timestamp.
         let (id, version) = match major {
             3 => (upgrade_v3(id).unwrap_or(id), Id3v2Version::V3),
             _ => (id, Id3v2Version::V4),
         };
-        // The same dispatch as lofty's `parse_content`.
+        // The same dispatch as lofty 0.25's `parse_content`
+        // (`id3/v2/frame/content.rs`): check it again when lofty is updated.
         let parser = match id {
             "TXXX" | "WXXX" | "TIPL" | "TMCL" => return None,
             "TDEN" | "TDOR" | "TDRC" | "TDRL" | "TDTG" => Parser::Timestamp,
@@ -207,8 +205,7 @@ impl LoftyFrame {
                 TextInformationFrame::parse(&mut rest, id, flags, self.version).map(|f| f.is_some())
             }
             Parser::Timestamp => {
-                TimestampFrame::parse(&mut rest, id, flags, ParseOptions::DEFAULT_PARSING_MODE)
-                    .map(|f| f.is_some())
+                TimestampFrame::parse(&mut rest, id, flags, PARSING_MODE).map(|f| f.is_some())
             }
             Parser::Url => UrlLinkFrame::parse(&mut rest, id, flags).map(|f| f.is_some()),
         };

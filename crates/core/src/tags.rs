@@ -6,7 +6,7 @@ use std::path::Path;
 
 use lofty::aac::AacFile;
 use lofty::ape::ApeFile;
-use lofty::config::ParseOptions;
+use lofty::config::{ParseOptions, ParsingMode};
 use lofty::error::FileParseError;
 use lofty::file::{AudioFile, FileType, TaggedFile};
 use lofty::flac::FlacFile;
@@ -81,10 +81,21 @@ pub struct EmbeddedArt {
 /// re-reads every track stored by an older version.
 pub(crate) const READER_VERSION: i64 = 4;
 
+/// The parsing mode of every read, which [`crate::id3_repair`] checks frames
+/// with.
+pub(crate) const PARSING_MODE: ParsingMode = ParsingMode::BestAttempt;
+
+/// What every read starts from. [`crate::id3_repair`] checks frames as lofty
+/// reads them with these options, so they are set here rather than left to
+/// lofty's defaults.
+pub(crate) fn parse_options() -> ParseOptions {
+    ParseOptions::new()
+        .parsing_mode(PARSING_MODE)
+        .implicit_conversions(true)
+}
+
 pub fn read_track_meta(path: &Path) -> Result<TrackMeta> {
-    let options = ParseOptions::new()
-        .read_properties(true)
-        .read_cover_art(true);
+    let options = parse_options().read_properties(true).read_cover_art(true);
     let Parsed {
         tagged,
         native,
@@ -165,9 +176,10 @@ fn read_parsed(path: &Path, options: ParseOptions, listing: Listing) -> Result<P
         Ok(parsed) => Ok(parsed),
         // An MP4 file has no ID3v2 tag to repair.
         Err(cause) if file_type == Some(FileType::Mp4) => Err(tag_err(cause)),
-        Err(cause) => {
-            crate::id3_repair::read_repaired(path, options, listing).ok_or_else(|| tag_err(cause))
-        }
+        Err(cause) => match crate::id3_repair::read_repaired(path, options, listing) {
+            Some(repaired) => repaired.map_err(tag_err),
+            None => Err(tag_err(cause)),
+        },
     }
 }
 
@@ -296,9 +308,7 @@ fn cover(tag: &Tag) -> Option<&Picture> {
 
 /// The bytes of the file's cover image (the one [`TrackMeta::art`] refers to).
 pub fn read_cover(path: &Path) -> Result<Option<Vec<u8>>> {
-    let options = ParseOptions::new()
-        .read_properties(false)
-        .read_cover_art(true);
+    let options = parse_options().read_properties(false).read_cover_art(true);
     let tagged = read_parsed(path, options, Listing::Skip)?.tagged;
     let tag = tagged.primary_tag().or_else(|| tagged.first_tag());
     Ok(tag.and_then(cover).map(|p| p.data().to_vec()))
