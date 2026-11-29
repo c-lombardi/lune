@@ -1,5 +1,6 @@
 use super::*;
-use crate::test_util::{TempDir, entry_value};
+use crate::test_util::{TempDir, entry_value, list_track};
+use lune_core::ListTrack;
 
 #[test]
 fn a_flatpak_is_detected_by_its_info_file() {
@@ -59,4 +60,44 @@ fn folders_that_show_the_same_are_not_removed_by_name() {
     assert_eq!(shown, shown_path(&folders[1]));
     assert_eq!(shown_folder(&folders, &shown), None);
     assert_eq!(shown_folder(&folders[..1], &shown), Some(&folders[0]));
+}
+
+#[test]
+fn a_removed_folder_deletes_its_tracks_present_and_missing_unless_another_folder_holds_them() {
+    let dir = TempDir::new();
+    for folder in ["a/inner", "b"] {
+        std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+    }
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let track = |id: i64, path: &str| ListTrack {
+        path: root.join(path),
+        ..list_track(id, 1, None)
+    };
+    let catalog = Catalog::new(vec![
+        track(1, "a/1.flac"),
+        track(2, "a/inner/2.flac"),
+        track(3, "b/3.flac"),
+    ]);
+    let missing = [MissingTrack {
+        id: 4,
+        path: root.join("a/gone.flac"),
+        title: "gone".to_owned(),
+        artist: None,
+        album: String::new(),
+        missing_ns: 0,
+    }];
+    let (a, b, inner) = (root.join("a"), root.join("b"), root.join("a/inner"));
+
+    let mut removed = removed_with_folder(&a, &[a.clone(), b.clone()], Some(&catalog), &missing);
+    removed.sort_unstable();
+    assert_eq!(removed, [1, 2, 4]);
+    // As in prune: what a folder still listed holds stays, and all else goes.
+    let mut removed =
+        removed_with_folder(&a, &[a.clone(), inner.clone()], Some(&catalog), &missing);
+    removed.sort_unstable();
+    assert_eq!(removed, [1, 3, 4]);
+    assert!(removed_with_folder(&b, &[a.clone(), b.clone()], None, &[]).is_empty());
+    // A folder left that can't be resolved means prune removes nothing.
+    let unmounted = root.join("unmounted");
+    assert!(removed_with_folder(&a, &[a.clone(), unmounted], Some(&catalog), &missing).is_empty());
 }

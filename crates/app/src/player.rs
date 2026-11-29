@@ -283,6 +283,9 @@ impl cxx_qt::Initialize for qobject::PlayerController {
             media.set_volume(output);
         }
         session::on_change(self.qt_thread(), Change::Catalog, Self::refresh);
+        session::on_change(self.qt_thread(), Change::QueueForgot, |controller| {
+            controller.edited(Save::Queue);
+        });
         session::on_change(self.qt_thread(), Change::OutputDevice, Self::reopen);
         session::on_change(self.qt_thread(), Change::Gapless, |controller| {
             if let Some(player) = &controller.player {

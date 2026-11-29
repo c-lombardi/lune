@@ -14,6 +14,7 @@ use std::time::SystemTime;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QUrl, QVariant};
+use lune_core::{Catalog, MissingTrack};
 
 use crate::library_service::{
     Folder, Job, LibraryService, PUBLISH_DELAY, RESCAN_EVERY, Update, left_out_summary,
@@ -69,6 +70,12 @@ pub mod qobject {
         #[cxx_name = "removeFolder"]
         fn remove_folder(self: Pin<&mut LibraryManager>, path: &QString);
 
+        /// What removing the folder `path` takes out of the queue and the
+        /// playlists, as a sentence, or empty if nothing.
+        #[qinvokable]
+        #[cxx_name = "listedInFolder"]
+        fn listed_in_folder(self: &LibraryManager, path: &QString) -> QString;
+
         #[qinvokable]
         fn rescan(self: Pin<&mut LibraryManager>);
 
@@ -80,6 +87,23 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "forgetAllMissing"]
         fn forget_all_missing(self: Pin<&mut LibraryManager>);
+
+        /// What removing the unavailable track `id` takes out of the queue
+        /// and the playlists, as a sentence, or empty if nothing.
+        #[qinvokable]
+        #[cxx_name = "listedMissing"]
+        fn listed_missing(self: &LibraryManager, id: i64) -> QString;
+
+        /// Whether removing the unavailable track `id` takes it out of the
+        /// queue or a playlist, so the user is asked first.
+        #[qinvokable]
+        #[cxx_name = "missingIsListed"]
+        fn missing_is_listed(self: &LibraryManager, id: i64) -> bool;
+
+        /// [`listedMissing`] for every unavailable track.
+        #[qinvokable]
+        #[cxx_name = "listedAllMissing"]
+        fn listed_all_missing(self: &LibraryManager) -> QString;
 
         #[qinvokable]
         #[cxx_name = "clearError"]
@@ -165,6 +189,7 @@ impl qobject::LibraryManager {
                 session::set_missing(tracks);
                 set!(self, missing_count, missing_count_changed, count);
             }
+            Update::Deleted(ids) => session::forget_tracks(&ids),
             Update::LeftOut(files) => {
                 let count = i32::try_from(files.len()).unwrap_or(i32::MAX);
                 let summary = QString::from(&left_out_summary(&files).unwrap_or_default());
@@ -217,6 +242,18 @@ impl qobject::LibraryManager {
         }
     }
 
+    fn listed_in_folder(&self, path: &QString) -> QString {
+        let Some(folder) = shown_folder(&self.folder_paths, &path.to_string()) else {
+            return QString::default();
+        };
+        listed_text(&removed_with_folder(
+            folder,
+            &self.folder_paths,
+            session::catalog().as_deref(),
+            &session::missing(),
+        ))
+    }
+
     fn rescan(self: Pin<&mut Self>) {
         self.send(Job::RescanAll);
     }
@@ -229,9 +266,45 @@ impl qobject::LibraryManager {
         self.send(Job::ForgetAllMissing);
     }
 
+    fn listed_missing(&self, id: i64) -> QString {
+        listed_text(&[id])
+    }
+
+    fn missing_is_listed(&self, id: i64) -> bool {
+        session::listed(&[id]).any()
+    }
+
+    fn listed_all_missing(&self) -> QString {
+        let ids: Vec<i64> = session::missing().iter().map(|t| t.id).collect();
+        listed_text(&ids)
+    }
+
     fn clear_error(mut self: Pin<&mut Self>) {
         set!(self, error, error_changed, QString::default());
     }
+}
+
+/// The tracks, present or missing, that removing `folder` from `folders`
+/// deletes: those under none of the others, as the library thread's prune
+/// decides.
+fn removed_with_folder(
+    folder: &Path,
+    folders: &[PathBuf],
+    catalog: Option<&Catalog>,
+    missing: &[MissingTrack],
+) -> Vec<i64> {
+    let mut kept = folders.to_vec();
+    lune_core::remove_folder(&mut kept, folder);
+    let present = catalog
+        .into_iter()
+        .flat_map(|c| (0..c.len()).filter_map(|i| c.track(i)))
+        .map(|t| (t.id, t.path.as_path()));
+    let gone = missing.iter().map(|t| (t.id, t.path.as_path()));
+    lune_core::tracks_outside(present.chain(gone), &kept).unwrap_or_default()
+}
+
+fn listed_text(track_ids: &[i64]) -> QString {
+    QString::from(&session::listed(track_ids).summary().unwrap_or_default())
 }
 
 fn shown_path(path: &Path) -> String {

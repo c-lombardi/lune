@@ -18,7 +18,7 @@ Dialog {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             opacity: 0.7
-            text: qsTr("These files were in your library but can no longer be found, for example because a drive is disconnected or the files were moved or deleted. They are hidden from the library and come back if the files reappear. Removing one forgets it and its play history; your files are not touched.")
+            text: qsTr("These files were in your library but can no longer be found, for example because a drive is disconnected or the files were moved or deleted. They are hidden from the library and come back if the files reappear. Removing one forgets it and its play history, and takes it out of the queue and your playlists; your files are not touched.")
         }
 
         Frame {
@@ -73,7 +73,16 @@ Dialog {
                         Button {
                             text: qsTr("Remove")
                             flat: true
-                            onClicked: Library.forgetMissing(row.trackId)
+                            onClicked: {
+                                if (Library.missingIsListed(row.trackId))
+                                    confirmRemoveOne.createObject(unavailable, {
+                                        trackId: row.trackId,
+                                        label: row.label,
+                                        listed: Library.listedMissing(row.trackId)
+                                    }).open()
+                                else
+                                    Library.forgetMissing(row.trackId)
+                            }
                         }
                     }
                 }
@@ -83,16 +92,35 @@ Dialog {
         Button {
             text: qsTr("Remove All…")
             enabled: Library.missingCount > 0
-            onClicked: confirmRemoveAll.createObject(unavailable).open()
+            onClicked: confirmRemoveAll.createObject(unavailable, {
+                listed: Library.listedAllMissing()
+            }).open()
+        }
+    }
+
+    // Only asked for a track the queue or a playlist holds.
+    Component {
+        id: confirmRemoveOne
+        ConfirmDialog {
+            required property real trackId
+            required property string label
+            required property string listed
+            title: qsTr("Remove Unavailable Track?")
+            acceptText: qsTr("Remove")
+            text: [qsTr("“%1” and its play history will be forgotten.").arg(label), listed].join(" ")
+            onAccepted: Library.forgetMissing(trackId)
         }
     }
 
     Component {
         id: confirmRemoveAll
         ConfirmDialog {
+            required property string listed
             title: qsTr("Remove All Unavailable Tracks?")
             acceptText: qsTr("Remove All")
-            text: qsTr("%n track(s) and their play history will be forgotten. Files that come back later are added as new tracks.", "", Library.missingCount)
+            text: [qsTr("%n track(s) and their play history will be forgotten.", "", Library.missingCount),
+                   listed,
+                   qsTr("Files that come back later are added as new tracks.")].filter(part => part !== "").join(" ")
             onAccepted: Library.forgetAllMissing()
         }
     }

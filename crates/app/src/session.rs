@@ -5,7 +5,7 @@
 //! [`Change`]s with [`on_change`].
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Sender};
@@ -37,6 +37,9 @@ pub enum Change {
     Playlists,
     /// Its contents, order, or shuffle. The current item is `PlayerController.queueIndex`.
     Queue,
+    /// [`forget_tracks`] took tracks out of the queue: the player tells the
+    /// engine and saves it, as after its own edits.
+    QueueForgot,
     /// Playback of a track started.
     Played,
     /// [`browse`] changed.
@@ -156,6 +159,104 @@ pub fn create_playlist(name: String, track_ids: Vec<i64>) -> Option<ListId> {
         });
     });
     Some(id)
+}
+
+/// Takes tracks deleted from the library out of the playlists and the queue.
+/// A playing track that is taken out plays on, and the one that took its
+/// place follows, as when the user removes it.
+pub fn forget_tracks(track_ids: &[i64]) {
+    let deleted: HashSet<i64> = track_ids.iter().copied().collect();
+    if playlists()
+        .iter()
+        .any(|p| p.track_ids.iter().any(|id| deleted.contains(id)))
+    {
+        edit_playlists(|playlists| {
+            for playlist in playlists {
+                playlist.track_ids.retain(|id| !deleted.contains(id));
+            }
+        });
+    }
+    let forgot = {
+        let mut queue = lock_queue();
+        let slots: Vec<SlotId> = queue
+            .items()
+            .iter()
+            .filter(|item| deleted.contains(&item.track_id))
+            .map(|item| item.slot)
+            .collect();
+        queue.remove(&slots);
+        !slots.is_empty()
+    };
+    if forgot {
+        notify(Change::QueueForgot);
+    }
+}
+
+/// Where some tracks are listed, to say what deleting them takes out.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Listed {
+    /// How many of the tracks are in a playlist, and in how many playlists.
+    pub in_playlists: usize,
+    pub playlists: usize,
+    /// How many of the tracks are in the queue.
+    pub queued: usize,
+}
+
+impl Listed {
+    pub fn of(track_ids: &[i64], playlists: &[Playlist], queue: &Queue) -> Self {
+        let tracks: HashSet<i64> = track_ids.iter().copied().collect();
+        let mut in_playlists = HashSet::new();
+        let mut holding = 0;
+        for playlist in playlists {
+            let mut held = false;
+            for &id in playlist.track_ids.iter().filter(|id| tracks.contains(id)) {
+                in_playlists.insert(id);
+                held = true;
+            }
+            holding += usize::from(held);
+        }
+        let queued: HashSet<i64> = queue
+            .items()
+            .iter()
+            .map(|item| item.track_id)
+            .filter(|id| tracks.contains(id))
+            .collect();
+        Self {
+            in_playlists: in_playlists.len(),
+            playlists: holding,
+            queued: queued.len(),
+        }
+    }
+
+    /// Whether deleting the tracks takes anything out of the queue or a playlist.
+    pub fn any(&self) -> bool {
+        self.in_playlists > 0 || self.queued > 0
+    }
+
+    /// What deleting the tracks takes them out of, if anything.
+    pub fn summary(&self) -> Option<String> {
+        let from_playlists = format!(
+            "{} track(s) will be taken out of {} playlist(s)",
+            self.in_playlists, self.playlists
+        );
+        match (self.in_playlists > 0, self.queued > 0) {
+            (true, true) => Some(format!(
+                "{from_playlists}, and {} out of the queue.",
+                self.queued
+            )),
+            (true, false) => Some(format!("{from_playlists}.")),
+            (false, true) => Some(format!(
+                "{} track(s) will be taken out of the queue.",
+                self.queued
+            )),
+            (false, false) => None,
+        }
+    }
+}
+
+/// [`Listed::of`] the playlists and queue as they are now.
+pub fn listed(track_ids: &[i64]) -> Listed {
+    Listed::of(track_ids, &playlists(), &lock_queue())
 }
 
 /// The main pane's track list: what a double-click puts in the queue.

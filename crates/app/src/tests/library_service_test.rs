@@ -80,9 +80,20 @@ impl Harness {
         self.wait_for(|u| matches!(u, Update::Status(None)).then_some(()));
     }
 
-    fn library_size(&self) -> usize {
+    fn library(&self) -> Catalog {
         self.wait_for(|u| match u {
-            Update::Library(catalog) => Some(catalog.len()),
+            Update::Library(catalog) => Some(catalog),
+            _ => None,
+        })
+    }
+
+    fn library_size(&self) -> usize {
+        self.library().len()
+    }
+
+    fn deleted(&self) -> Vec<i64> {
+        self.wait_for(|u| match u {
+            Update::Deleted(ids) => Some(ids),
             _ => None,
         })
     }
@@ -224,12 +235,49 @@ fn removing_a_folder_drops_its_tracks() {
     assert_eq!(h.library_size(), 2);
     h.idle();
     h.service.send(Job::AddFolder(b.clone()));
-    assert_eq!(h.library_size(), 3);
+    let before = h.library();
+    assert_eq!(before.len(), 3);
     h.idle();
     h.service.send(Job::RemoveFolder(a));
     let folders: Vec<PathBuf> = h.folders().into_iter().map(|(path, _)| path).collect();
     assert_eq!(folders, [b]);
-    assert_eq!(h.library_size(), 1);
+    let deleted = h.deleted();
+    let after = h.library();
+    assert_eq!((deleted.len(), after.len()), (2, 1));
+    for id in deleted {
+        assert!(before.by_id(id).is_some() && after.by_id(id).is_none());
+    }
+}
+
+#[test]
+fn removing_unavailable_tracks_names_the_ones_deleted() {
+    let dir = two_folders();
+    let a = dir.path().join("a");
+    let h = Harness::start(dir);
+    h.idle();
+    h.service.send(Job::AddFolder(a));
+    assert_eq!(h.library_size(), 2);
+    h.idle();
+    h.dir.remove_dir("a/Artist");
+    let missing = h.wait_for(|u| match u {
+        Update::Missing(tracks) if tracks.len() == 2 => Some(tracks),
+        _ => None,
+    });
+    h.idle();
+
+    h.service
+        .send(Job::ForgetMissing(vec![missing[0].id, i64::MAX]));
+    assert_eq!(h.deleted(), [missing[0].id]);
+    h.idle();
+    h.service.send(Job::ForgetAllMissing);
+    assert_eq!(h.deleted(), [missing[1].id]);
+    h.idle();
+    h.service.send(Job::ForgetAllMissing);
+    h.wait_for(|u| match u {
+        Update::Deleted(ids) => panic!("nothing was left to delete: {ids:?}"),
+        Update::Status(None) => Some(()),
+        _ => None,
+    });
 }
 
 #[test]

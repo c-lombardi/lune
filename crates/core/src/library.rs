@@ -76,10 +76,10 @@ impl Library {
         )
     }
 
-    /// Removes tracks under none of `folders` (see [`crate::Settings`]).
-    /// Returns how many, or `None` when a folder is unavailable and nothing
-    /// was removed.
-    pub fn prune(&mut self, folders: &[PathBuf]) -> Result<Option<usize>> {
+    /// Removes tracks under none of `folders` (see [`crate::Settings`]), and
+    /// takes them out of the playlists. Returns their ids, or `None` when a
+    /// folder is unavailable and nothing was removed.
+    pub fn prune(&mut self, folders: &[PathBuf]) -> Result<Option<Vec<i64>>> {
         prune::prune(&mut self.conn, folders)
     }
 
@@ -94,14 +94,16 @@ impl Library {
         prune::folder_scans(&self.conn, folders)
     }
 
-    /// Deletes the missing tracks among `ids`; the others are left alone.
-    /// Returns how many were deleted. A file that comes back is added anew.
-    pub fn forget_missing(&mut self, ids: &[i64]) -> Result<usize> {
+    /// Deletes the missing tracks among `ids`, and takes them out of the
+    /// playlists; the others are left alone. Returns the ids deleted. A file
+    /// that comes back is added anew.
+    pub fn forget_missing(&mut self, ids: &[i64]) -> Result<Vec<i64>> {
         prune::forget_missing(&mut self.conn, Some(ids))
     }
 
-    /// Deletes every missing track. Returns how many.
-    pub fn forget_all_missing(&mut self) -> Result<usize> {
+    /// Deletes every missing track, and takes them out of the playlists.
+    /// Returns their ids.
+    pub fn forget_all_missing(&mut self) -> Result<Vec<i64>> {
         prune::forget_missing(&mut self.conn, None)
     }
 

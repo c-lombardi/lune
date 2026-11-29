@@ -24,9 +24,13 @@ Dialog {
         id: confirmRemove
         ConfirmDialog {
             required property string path
+            // Library.listedInFolder: what in the queue and playlists goes too.
+            required property string listed
             title: qsTr("Remove Folder")
             acceptText: qsTr("Remove")
-            text: qsTr("Remove “%1” from the library? Its tracks are also taken out of your playlists and Recently Played, even if you add the folder again. The files themselves are not touched.").arg(path)
+            text: [qsTr("Remove “%1” from the library? Its tracks are also taken out of the queue, your playlists, and Recently Played, even if you add the folder again.").arg(path),
+                   listed,
+                   qsTr("The files themselves are not touched.")].filter(part => part !== "").join(" ")
             onAccepted: Library.removeFolder(path)
         }
     }
@@ -89,7 +93,8 @@ Dialog {
                             text: qsTr("Remove")
                             flat: true
                             onClicked: confirmRemove.createObject(preferences.parent, {
-                                path: folderRow.modelData.path
+                                path: folderRow.modelData.path,
+                                listed: Library.listedInFolder(folderRow.modelData.path)
                             }).open()
                         }
                     }

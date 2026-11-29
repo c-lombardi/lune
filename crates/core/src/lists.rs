@@ -1,5 +1,6 @@
 //! Ordered lists of track ids, stored by list id. The same track can appear
-//! more than once. Items aren't tied to `tracks`, so rescans never change them.
+//! more than once. Items aren't tied to `tracks`, so rescans never change
+//! them; deleting a track takes it out of the playlists ([`forget_tracks`]).
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -34,7 +35,7 @@ impl FromStr for ListId {
 pub struct Playlist {
     pub id: ListId,
     pub name: String,
-    /// In order, and kept when a track leaves the library.
+    /// In order. A track that goes missing stays; one that is deleted leaves.
     pub track_ids: Vec<i64>,
 }
 
@@ -245,6 +246,45 @@ fn insert_items(
             ":position": position,
             ":track_id": track_id,
         })?;
+    }
+    Ok(())
+}
+
+/// Takes `track_ids` out of every playlist. The queue is left alone: the app
+/// saves its own copy of it, and [`crate::queue`] drops deleted tracks on load.
+pub(crate) fn forget_tracks(tx: &Transaction, track_ids: &[i64]) -> Result<()> {
+    if track_ids.is_empty() {
+        return Ok(());
+    }
+    let forgotten: HashSet<i64> = track_ids.iter().copied().collect();
+    // One pass, then deletes by key: list_items has no index on track_id.
+    let items: Vec<(i64, i64)> = {
+        let mut stmt = tx.prepare(
+            "SELECT i.list_id, i.position, i.track_id
+             FROM list_items i JOIN lists l ON l.id = i.list_id
+             WHERE l.kind = 'playlist'",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>("list_id")?,
+                row.get::<_, i64>("position")?,
+                row.get::<_, i64>("track_id")?,
+            ))
+        })?;
+        let mut items = Vec::new();
+        for row in rows {
+            let (list_id, position, track_id) = row?;
+            if forgotten.contains(&track_id) {
+                items.push((list_id, position));
+            }
+        }
+        items
+    };
+    let mut delete = tx.prepare_cached(
+        "DELETE FROM list_items WHERE list_id = :list_id AND position = :position",
+    )?;
+    for (list_id, position) in items {
+        delete.execute(named_params! { ":list_id": list_id, ":position": position })?;
     }
     Ok(())
 }

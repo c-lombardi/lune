@@ -4,6 +4,7 @@ use rusqlite::named_params;
 
 use super::*;
 use crate::db;
+use crate::lists::Playlist;
 use crate::query;
 use crate::scan::ScanMode;
 use crate::scan::tests::{
@@ -35,7 +36,7 @@ fn prune_removes_tracks_outside_the_folders_and_their_empty_albums() {
     scan_two_folders(&mut conn, &dir);
     let removed = prune(&mut conn, &[dir.path().join("keep")]).unwrap();
     // "keeper" shares a prefix with "keep" but is not inside it.
-    assert_eq!(removed, Some(2));
+    assert_eq!(removed.map(|ids| ids.len()), Some(2));
     let albums: Vec<String> = query::albums(&conn)
         .unwrap()
         .into_iter()
@@ -53,13 +54,64 @@ fn prune_removes_tracks_outside_the_folders_and_their_empty_albums() {
 }
 
 #[test]
+fn prune_removes_what_tracks_outside_names_and_takes_it_out_of_the_playlists() {
+    let dir = TempDir::new();
+    let mut conn = db::open_in_memory().unwrap();
+    scan_two_folders(&mut conn, &dir);
+    let all = track_ids(&conn);
+    let playlist = Playlist {
+        id: "2".parse().unwrap(),
+        name: "Mix".to_owned(),
+        track_ids: all.iter().chain(&all).copied().collect(),
+    };
+    let tx = conn.transaction().unwrap();
+    lists::save_playlists(&tx, &[], std::slice::from_ref(&playlist)).unwrap();
+    tx.commit().unwrap();
+
+    let stored: Vec<(i64, PathBuf)> = conn
+        .prepare("SELECT id, path FROM tracks")
+        .unwrap()
+        .query_map([], |row| {
+            Ok((row.get(0)?, PathBuf::from(row.get::<_, String>(1)?)))
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let paths = || stored.iter().map(|(id, path)| (*id, path.as_path()));
+    let mut previewed = tracks_outside(paths(), &[dir.path().join("keep")]).unwrap();
+    previewed.sort_unstable();
+    let unmounted = dir.path().join("unmounted-drive");
+    assert_eq!(tracks_outside(paths(), &[unmounted]), None);
+
+    let mut removed = prune(&mut conn, &[dir.path().join("keep")])
+        .unwrap()
+        .unwrap();
+    removed.sort_unstable();
+    let kept = track_ids(&conn);
+    let gone: Vec<i64> = all
+        .iter()
+        .copied()
+        .filter(|id| !kept.contains(id))
+        .collect();
+    assert_eq!((removed.len(), &removed), (2, &gone));
+    assert_eq!(previewed, removed, "the preview names what prune removes");
+    assert_eq!(
+        lists::load_playlists(&conn).unwrap(),
+        [Playlist {
+            track_ids: kept.iter().chain(&kept).copied().collect(),
+            ..playlist
+        }]
+    );
+}
+
+#[test]
 fn prune_with_every_folder_present_removes_nothing() {
     let dir = TempDir::new();
     let mut conn = db::open_in_memory().unwrap();
     scan_two_folders(&mut conn, &dir);
     assert_eq!(
         prune(&mut conn, &[dir.path().to_path_buf()]).unwrap(),
-        Some(0)
+        Some(Vec::new())
     );
     assert_eq!(query::stats(&conn).unwrap().tracks, 4);
 }
@@ -69,7 +121,7 @@ fn prune_with_no_folders_empties_the_library() {
     let dir = TempDir::new();
     let mut conn = db::open_in_memory().unwrap();
     scan_two_folders(&mut conn, &dir);
-    assert_eq!(prune(&mut conn, &[]).unwrap(), Some(4));
+    assert_eq!(prune(&mut conn, &[]).unwrap().map(|ids| ids.len()), Some(4));
     assert_eq!(query::stats(&conn).unwrap(), crate::LibraryStats::default());
 }
 
@@ -95,7 +147,10 @@ fn prune_matches_a_folder_given_through_a_symlink() {
     scan_two_folders(&mut conn, &dir);
     let link = dir.path().join("link-to-keep");
     std::os::unix::fs::symlink(dir.path().join("keep"), &link).unwrap();
-    assert_eq!(prune(&mut conn, &[link]).unwrap(), Some(2));
+    assert_eq!(
+        prune(&mut conn, &[link]).unwrap().map(|ids| ids.len()),
+        Some(2)
+    );
 }
 
 #[test]
@@ -246,10 +301,10 @@ fn forgetting_missing_tracks_deletes_only_those_asked_for_and_never_present_ones
     scan_counting(&mut conn, dir.path(), ScanMode::Thorough);
 
     let ids = [track_id(&conn, "gone1"), track_id(&conn, "keep"), i64::MAX];
-    assert_eq!(forget_missing(&mut conn, Some(&ids)).unwrap(), 1);
+    assert_eq!(forget_missing(&mut conn, Some(&ids)).unwrap(), [ids[0]]);
     assert_eq!(missing_titles(&conn), ["gone2"]);
     assert_eq!(present_titles(&conn), ["keep"]);
-    assert_eq!(forget_missing(&mut conn, Some(&[])).unwrap(), 0);
+    assert!(forget_missing(&mut conn, Some(&[])).unwrap().is_empty());
     assert_eq!(missing_titles(&conn), ["gone2"]);
     assert_eq!(tag_rows(&conn), track_ids(&conn));
 }
@@ -277,12 +332,12 @@ fn forgetting_every_missing_track_drops_their_albums_and_covers() {
     };
     assert_eq!(album_count(&conn), 2, "a missing track keeps its album");
 
-    assert_eq!(forget_missing(&mut conn, None).unwrap(), 1);
+    assert_eq!(forget_missing(&mut conn, None).unwrap().len(), 1);
     assert!(query::missing_tracks(&conn).unwrap().is_empty());
     assert_eq!(album_count(&conn), 1);
     assert_eq!(art_hashes(&conn), ["kept"]);
     assert_eq!(tag_rows(&conn), track_ids(&conn));
-    assert_eq!(forget_missing(&mut conn, None).unwrap(), 0);
+    assert!(forget_missing(&mut conn, None).unwrap().is_empty());
 }
 
 #[test]

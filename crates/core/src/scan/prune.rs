@@ -11,27 +11,20 @@ use rusqlite::{Connection, OptionalExtension, named_params};
 use super::write::{Touched, refresh_albums};
 use crate::Result;
 use crate::db::unix_ns;
+use crate::lists;
 
-/// Removes the tracks that are under none of `folders`. Returns how many,
-/// or `None` if any folder can't be resolved (e.g. an unmounted drive): its
-/// tracks can't be told apart then, so nothing is removed.
-pub(crate) fn prune(conn: &mut Connection, folders: &[PathBuf]) -> Result<Option<usize>> {
+/// Removes the tracks that are under none of `folders`, and takes them out
+/// of the playlists. Returns their ids, or `None` if any folder can't be
+/// resolved (e.g. an unmounted drive): its tracks can't be told apart then,
+/// so nothing is removed.
+pub(crate) fn prune(conn: &mut Connection, folders: &[PathBuf]) -> Result<Option<Vec<i64>>> {
     // Keyed by the path as configured, so unlike tracks these can be told
     // apart even while a folder is unavailable.
     forget_folder_scans(conn, folders)?;
-    // Tracks are stored under the canonical root the scan walked.
-    let mut roots = Vec::with_capacity(folders.len() * 2);
-    for folder in folders {
-        match std::fs::canonicalize(folder) {
-            Ok(canonical) => roots.push(canonical),
-            Err(err) => {
-                tracing::warn!(%err, folder = %folder.display(), "folder unavailable; nothing pruned");
-                return Ok(None);
-            }
-        }
-        roots.push(folder.clone());
-    }
-    let inside = |path: &str| roots.iter().any(|root| Path::new(path).starts_with(root));
+    let Some(roots) = roots(folders) else {
+        return Ok(None);
+    };
+    let inside = |path: &str| inside(Path::new(path), &roots);
     let tx = conn.transaction()?;
     let outside: Vec<(i64, i64, Option<i64>)> = {
         let mut stmt = tx.prepare("SELECT id, album_id, art_id, path FROM tracks")?;
@@ -71,15 +64,55 @@ pub(crate) fn prune(conn: &mut Connection, folders: &[PathBuf]) -> Result<Option
             delete.execute(named_params! { ":path": dir })?;
         }
     }
+    let removed: Vec<i64> = outside.iter().map(|&(id, _, _)| id).collect();
+    lists::forget_tracks(&tx, &removed)?;
     refresh_albums(&tx, &touched)?;
     tx.commit()?;
-    if !outside.is_empty() {
+    if !removed.is_empty() {
         tracing::info!(
-            removed = outside.len(),
+            removed = removed.len(),
             "pruned tracks outside the library folders"
         );
     }
-    Ok(Some(outside.len()))
+    Ok(Some(removed))
+}
+
+/// The ids among `tracks` (each id and path) that [`prune`] to `folders`
+/// would remove, or `None` when it would remove nothing because a folder
+/// can't be resolved.
+pub fn tracks_outside<'a>(
+    tracks: impl IntoIterator<Item = (i64, &'a Path)>,
+    folders: &[PathBuf],
+) -> Option<Vec<i64>> {
+    let roots = roots(folders)?;
+    Some(
+        tracks
+            .into_iter()
+            .filter(|(_, path)| !inside(path, &roots))
+            .map(|(id, _)| id)
+            .collect(),
+    )
+}
+
+/// Each folder as configured and with links resolved: tracks are stored
+/// under the resolved root the scan walked. `None` if any can't be resolved.
+fn roots(folders: &[PathBuf]) -> Option<Vec<PathBuf>> {
+    let mut roots = Vec::with_capacity(folders.len() * 2);
+    for folder in folders {
+        match std::fs::canonicalize(folder) {
+            Ok(canonical) => roots.push(canonical),
+            Err(err) => {
+                tracing::warn!(%err, folder = %folder.display(), "folder unavailable; nothing pruned");
+                return None;
+            }
+        }
+        roots.push(folder.clone());
+    }
+    Some(roots)
+}
+
+fn inside(path: &Path, roots: &[PathBuf]) -> bool {
+    roots.iter().any(|root| path.starts_with(root))
 }
 
 pub(crate) fn record_folder_scan(conn: &Connection, folder: &Path, at: SystemTime) -> Result<()> {
@@ -121,17 +154,21 @@ pub(crate) fn folder_scans(conn: &Connection, folders: &[PathBuf]) -> Result<Vec
     Ok(scans)
 }
 
-/// Deletes the missing tracks in `ids`, or every missing track for `None`.
-/// Tracks that are present are never deleted. Returns how many were.
-pub(crate) fn forget_missing(conn: &mut Connection, ids: Option<&[i64]>) -> Result<usize> {
+/// Deletes the missing tracks in `ids`, or every missing track for `None`,
+/// and takes them out of the playlists. Tracks that are present are never
+/// deleted. Returns the ids of those that were.
+pub(crate) fn forget_missing(conn: &mut Connection, ids: Option<&[i64]>) -> Result<Vec<i64>> {
     let tx = conn.transaction()?;
-    let mut deleted: Vec<(i64, Option<i64>)> = Vec::new();
+    let mut deleted: Vec<(i64, i64, Option<i64>)> = Vec::new();
     {
-        let columns = |row: &rusqlite::Row<'_>| Ok((row.get("album_id")?, row.get("art_id")?));
+        let columns = |row: &rusqlite::Row<'_>| {
+            Ok((row.get("id")?, row.get("album_id")?, row.get("art_id")?))
+        };
         match ids {
             None => {
                 let mut stmt = tx.prepare(
-                    "DELETE FROM tracks WHERE missing_ns IS NOT NULL RETURNING album_id, art_id",
+                    "DELETE FROM tracks WHERE missing_ns IS NOT NULL
+                     RETURNING id, album_id, art_id",
                 )?;
                 for row in stmt.query_map([], columns)? {
                     deleted.push(row?);
@@ -140,7 +177,7 @@ pub(crate) fn forget_missing(conn: &mut Connection, ids: Option<&[i64]>) -> Resu
             Some(ids) => {
                 let mut stmt = tx.prepare(
                     "DELETE FROM tracks WHERE id = :id AND missing_ns IS NOT NULL
-                     RETURNING album_id, art_id",
+                     RETURNING id, album_id, art_id",
                 )?;
                 for id in ids {
                     deleted.extend(
@@ -152,13 +189,15 @@ pub(crate) fn forget_missing(conn: &mut Connection, ids: Option<&[i64]>) -> Resu
         }
     }
     let mut touched = Touched::default();
-    for (album_id, art_id) in &deleted {
+    for (_, album_id, art_id) in &deleted {
         touched.albums.insert(*album_id);
         touched.art.extend(*art_id);
     }
+    let deleted: Vec<i64> = deleted.into_iter().map(|(id, _, _)| id).collect();
+    lists::forget_tracks(&tx, &deleted)?;
     refresh_albums(&tx, &touched)?;
     tx.commit()?;
-    Ok(deleted.len())
+    Ok(deleted)
 }
 
 #[cfg(test)]

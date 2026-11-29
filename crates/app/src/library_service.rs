@@ -64,6 +64,10 @@ pub enum Update {
     Library(Catalog),
     /// The tracks whose files are missing; sent with every `Loaded` and `Library`.
     Missing(Vec<MissingTrack>),
+    /// These tracks were deleted from the library (a folder was removed, or
+    /// unavailable tracks were), and from the stored playlists. Sent before
+    /// the `Library` or `Missing` without them.
+    Deleted(Vec<i64>),
     Folders(Vec<Folder>),
     /// What the scans this run saw but didn't add, by resolved path and in
     /// path order; sent when it changes.
@@ -368,7 +372,7 @@ impl Worker {
             None => library.forget_all_missing(),
         };
         match forgot {
-            Ok(n) => n > 0,
+            Ok(deleted) => self.deleted(deleted),
             Err(err) => {
                 self.error(format!("Could not remove the unavailable tracks: {err}"));
                 false
@@ -405,12 +409,21 @@ impl Worker {
             return false;
         };
         match library.prune(&self.folders) {
-            Ok(removed) => removed.is_some_and(|n| n > 0),
+            Ok(removed) => self.deleted(removed.unwrap_or_default()),
             Err(err) => {
                 self.error(format!("Could not update the library: {err}"));
                 false
             }
         }
+    }
+
+    /// Sends `ids`, if any, as [`Update::Deleted`]. Returns whether there were.
+    fn deleted(&self, ids: Vec<i64>) -> bool {
+        if ids.is_empty() {
+            return false;
+        }
+        (self.notify)(Update::Deleted(ids));
+        true
     }
 
     fn watch(&mut self) {

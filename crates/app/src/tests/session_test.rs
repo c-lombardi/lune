@@ -1,9 +1,11 @@
 use super::*;
-use lune_core::{Grouping, Repeat, SortColumn, TrackFilter};
+use std::path::PathBuf;
+
+use lune_core::{Grouping, Repeat, SortColumn, TrackFilter, TrackRef};
 
 use crate::test_util::list_track;
 
-const ALL: [Change; 13] = [
+const ALL: [Change; 14] = [
     Change::Catalog,
     Change::View,
     Change::ViewRefreshed,
@@ -11,6 +13,7 @@ const ALL: [Change; 13] = [
     Change::LeftOut,
     Change::Playlists,
     Change::Queue,
+    Change::QueueForgot,
     Change::Played,
     Change::Browse,
     Change::Columns,
@@ -147,6 +150,93 @@ fn a_playlist_edit_shows_at_once_and_is_announced() {
     });
     assert_eq!(*playlists(), [playlist("2", vec![5, 1])]);
     assert_eq!(*changes.borrow(), [Change::Playlists]);
+}
+
+#[test]
+fn deleted_tracks_leave_the_playlists_and_the_queue_and_the_rest_keep_their_order() {
+    load_playlists(
+        vec![playlist("2", vec![1, 5, 2, 5]), playlist("3", vec![2, 3])],
+        id("4"),
+    );
+    let track = |id: i64| TrackRef {
+        id,
+        path: PathBuf::from(format!("{id}.flac")),
+    };
+    lock_queue().replace([5, 1, 5, 2].map(track), 2);
+    let changes = recorded();
+
+    forget_tracks(&[5, 3, 9]);
+
+    assert_eq!(
+        *playlists(),
+        [playlist("2", vec![1, 2]), playlist("3", vec![2])]
+    );
+    let queued: Vec<i64> = lock_queue().items().iter().map(|i| i.track_id).collect();
+    assert_eq!(queued, [1, 2]);
+    assert_eq!(*changes.borrow(), [Change::Playlists, Change::QueueForgot]);
+
+    changes.borrow_mut().clear();
+    forget_tracks(&[5, 7]);
+    assert!(changes.borrow().is_empty(), "nothing held them");
+}
+
+#[test]
+fn listed_counts_each_track_once_and_says_what_deleting_takes_out() {
+    let mut queue = Queue::default();
+    queue.add([1, 1, 4].map(|id| TrackRef {
+        id,
+        path: PathBuf::from(format!("{id}.flac")),
+    }));
+    let lists = [
+        playlist("2", vec![1, 2, 2]),
+        playlist("3", vec![2, 9]),
+        playlist("4", vec![9]),
+    ];
+    let listed = |in_playlists, playlists, queued| Listed {
+        in_playlists,
+        playlists,
+        queued,
+    };
+    let cases: [(&[i64], Listed, Option<&str>); 8] = [
+        (&[], Listed::default(), None),
+        (&[7], Listed::default(), None),
+        (
+            &[1, 1],
+            listed(1, 1, 1),
+            Some("1 track(s) will be taken out of 1 playlist(s), and 1 out of the queue."),
+        ),
+        (
+            &[2],
+            listed(1, 2, 0),
+            Some("1 track(s) will be taken out of 2 playlist(s)."),
+        ),
+        (
+            &[4],
+            listed(0, 0, 1),
+            Some("1 track(s) will be taken out of the queue."),
+        ),
+        (
+            &[1, 2, 4, 7],
+            listed(2, 2, 2),
+            Some("2 track(s) will be taken out of 2 playlist(s), and 2 out of the queue."),
+        ),
+        (
+            &[2, 9],
+            listed(2, 3, 0),
+            Some("2 track(s) will be taken out of 3 playlist(s)."),
+        ),
+        (
+            &[4, 7],
+            listed(0, 0, 1),
+            Some("1 track(s) will be taken out of the queue."),
+        ),
+    ];
+    for (ids, expected, summary) in cases {
+        let found = Listed::of(ids, &lists, &queue);
+        assert_eq!(found.summary().as_deref(), summary, "{ids:?}");
+        assert_eq!(found.any(), summary.is_some(), "{ids:?}");
+        assert_eq!(found, expected, "{ids:?}");
+    }
 }
 
 #[test]

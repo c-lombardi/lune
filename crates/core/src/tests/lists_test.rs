@@ -136,6 +136,10 @@ proptest! {
         library_with_tracks(&conn, &LIBRARY);
         save(&mut conn, ListId::QUEUE, &earlier);
         save(&mut conn, ListId::QUEUE, &track_ids);
+        let playlist = Playlist { id: ListId(2), name: "Mix".to_owned(), track_ids: track_ids.clone() };
+        let tx = conn.transaction().unwrap();
+        save_playlists(&tx, &[], std::slice::from_ref(&playlist)).unwrap();
+        tx.commit().unwrap();
         for id in &forgotten {
             conn.execute("UPDATE tracks SET missing_ns = 1 WHERE id = ?1", [id]).unwrap();
         }
@@ -164,6 +168,9 @@ proptest! {
             })
             .collect();
         prop_assert_eq!(load_items(&conn, ListId::QUEUE).unwrap(), expected);
+        // Playlists lose the forgotten tracks; the queue's rows wait for its next save.
+        let kept: Vec<i64> = track_ids.iter().copied().filter(|id| !forgotten.contains(id)).collect();
+        prop_assert_eq!(load_playlists(&conn).unwrap(), [Playlist { track_ids: kept, ..playlist }]);
     }
 }
 
