@@ -19,6 +19,9 @@ clap.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+lune-pulse-cookie.workspace = true
+
 [features]
 # `gen-library`: fake library rows for UI benchmarks.
 synthetic = ["lune-core/synthetic"]

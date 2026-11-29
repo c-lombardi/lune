@@ -46,6 +46,8 @@ pub fn run(args: Args) -> anyhow::Result<()> {
         rate,
         files,
     } = args;
+    #[cfg(target_os = "linux")]
+    lune_pulse_cookie::ensure();
     if let Some(path) = &capture {
         if !path
             .extension()

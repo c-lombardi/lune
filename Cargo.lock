@@ -1167,6 +1167,7 @@ dependencies = [
  "embed-resource",
  "lune-core",
  "lune-engine",
+ "lune-pulse-cookie",
  "proptest",
  "souvlaki",
  "tracing",
@@ -1182,6 +1183,7 @@ dependencies = [
  "clap",
  "lune-core",
  "lune-engine",
+ "lune-pulse-cookie",
  "proptest",
  "tracing",
  "tracing-subscriber",
@@ -1218,6 +1220,14 @@ dependencies = [
  "rubato",
  "symphonia",
  "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "lune-pulse-cookie"
+version = "1.1.2"
+dependencies = [
+ "pulseaudio",
  "tracing",
 ]
 

@@ -27,6 +27,7 @@ souvlaki = "0.9.3"
 # Show in Folder: the OpenURI portal and the file manager.
 [target.'cfg(target_os = "linux")'.dependencies]
 dbus = { version = "0.9.12", features = ["stdfd"] }
+lune-pulse-cookie.workspace = true
 
 # The hidden window Windows' media controls attach to, and the bench's memory reading.
 [target.'cfg(windows)'.dependencies]

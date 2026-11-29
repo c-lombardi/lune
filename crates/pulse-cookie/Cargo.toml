@@ -1,0 +1,19 @@
+[package]
+name = "lune-pulse-cookie"
+description = "Creates the PulseAudio cookie on Linux when there is none, as libpulse would, for cpal's PulseAudio client."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tracing.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# cpal's PulseAudio client. Keep to the version cpal uses, so this looks for
+# the cookie where cpal does (checked by tests/lib_test.rs).
+pulseaudio = "0.3.2"
+
+[lints]
+workspace = true

@@ -6,7 +6,7 @@ Read `DEVELOPMENT.md` (setup, build, run) before making changes. The rules below
 
 ## Non-negotiables
 
-- Never write, rename, move, or delete music files. Open them read-only. Never call lofty write APIs. The app writes only its own SQLite DB, cache, config, and log, and a playlist the user exports, to the `.m3u8` or `.m3u` file they chose.
+- Never write, rename, move, or delete music files. Open them read-only. Never call lofty write APIs. The app writes only its own SQLite DB, cache, config, and log; a playlist the user exports, to the `.m3u8` or `.m3u` file they chose; and on Linux, the PulseAudio cookie when there is none, as libpulse would (`crates/pulse-cookie`).
 - Audio callback: no allocation, locks, I/O, or logging. It only drains a lock-free ring buffer.
 - Startup loads from SQLite. Scanning runs in the background. Lists are virtualized. Art is decoded off the UI thread.
 - Gapless playback is required, and on by default. Preferences can turn it off: each track then plays out before the next one opens, as in players without gapless playback.
@@ -15,9 +15,10 @@ Read `DEVELOPMENT.md` (setup, build, run) before making changes. The rules below
 
 ## Layout
 
-Cargo workspace (packages are named `lune-core`, `lune-engine`, `lune-cli`, `lune-app`, because a package named `core` would shadow Rust's built-in `core`):
+Cargo workspace (packages are named `lune-core`, `lune-engine`, `lune-pulse-cookie`, `lune-cli`, `lune-app`, because a package named `core` would shadow Rust's built-in `core`):
 - `crates/core`: scanner, lofty tags (read-only), SQLite, grouping, search, queue model
 - `crates/engine`: Symphonia, rubato, cpal, ring buffer, gapless, gain stage
+- `crates/pulse-cookie`: creates the PulseAudio cookie on Linux when there is none, for cpal's PulseAudio client (used by the app and the CLI)
 - `crates/cli`: headless harness
 - `crates/app`: CXX-Qt and QML
 

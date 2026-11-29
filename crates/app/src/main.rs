@@ -184,6 +184,8 @@ fn run(started: Instant) -> anyhow::Result<()> {
     if CONFIG.set(config).is_err() {
         bail!("configuration was read before it was set");
     }
+    #[cfg(target_os = "linux")]
+    lune_pulse_cookie::ensure();
 
     let mut app = QGuiApplication::new();
     let Some(app_ref) = app.as_mut() else {
