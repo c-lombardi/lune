@@ -29,7 +29,7 @@ fn settings_survive_a_save_and_load_and_create_the_folder() {
         scroll_speed: 7,
         output_device: Some("alsa:hw:CARD=USB,DEV=0".to_owned()),
         gapless: false,
-        replaygain: true,
+        replaygain: ReplayGainMode::Album,
         startup_scan: ScanMode::Thorough,
         daily_thorough_scan: false,
         ..Settings::default()
@@ -194,15 +194,24 @@ fn an_unreadable_gapless_setting_gets_the_default() {
 }
 
 #[test]
-fn an_unreadable_replaygain_setting_is_off() {
+fn the_replaygain_mode_loads_from_its_name_or_the_on_off_it_once_was() {
     let dir = TempDir::new();
-    for text in ["replaygain = \"yes\"", "replaygain = 1"] {
+    let cases = [
+        ("replaygain = \"off\"", ReplayGainMode::Off),
+        ("replaygain = \"track\"", ReplayGainMode::Track),
+        ("replaygain = \"album\"", ReplayGainMode::Album),
+        ("replaygain = true", ReplayGainMode::Track),
+        ("replaygain = false", ReplayGainMode::Off),
+        ("replaygain = \"loudest\"", ReplayGainMode::Off),
+        ("replaygain = 1", ReplayGainMode::Off),
+    ];
+    for (text, mode) in cases {
         let path = dir.write(
             "config.toml",
             format!("library_folders = [\"/a\"]\n{text}\n").as_bytes(),
         );
         let settings = Settings::load(&path).unwrap().unwrap();
-        assert!(!settings.replaygain, "{text}");
+        assert_eq!(settings.replaygain, mode, "{text}");
         assert_eq!(folders(&settings), ["/a"], "{text}");
     }
 }

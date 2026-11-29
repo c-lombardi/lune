@@ -13,7 +13,9 @@ use std::pin::Pin;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
-use lune_core::{SCROLL_SPEEDS, ScanMode, Settings, clamp_scroll_speed, gain_source};
+use lune_core::{
+    ReplayGainMode, SCROLL_SPEEDS, ScanMode, Settings, clamp_scroll_speed, gain_source,
+};
 use lune_engine::OutputDevice;
 
 use crate::format::qml_int;
@@ -44,7 +46,8 @@ pub mod qobject {
         #[qproperty(QStringList, output_devices, cxx_name = "outputDevices", READ, NOTIFY)]
         #[qproperty(i32, output_device, cxx_name = "outputDevice", READ, WRITE = set_output_device, NOTIFY)]
         #[qproperty(bool, gapless, READ, WRITE = set_gapless, NOTIFY)]
-        #[qproperty(bool, replaygain, cxx_name = "replayGain", READ, WRITE = set_replaygain, NOTIFY)]
+        /// An index into `ReplayGainMode::ALL`: off, track, album.
+        #[qproperty(i32, replaygain_mode, cxx_name = "replayGainMode", READ, WRITE = set_replaygain_mode, NOTIFY)]
         /// The startup scan is thorough; otherwise quick.
         #[qproperty(bool, thorough_startup_scan, cxx_name = "thoroughStartupScan", READ, WRITE = set_thorough_startup_scan, NOTIFY)]
         #[qproperty(bool, daily_thorough_scan, cxx_name = "dailyThoroughScan", READ, WRITE = set_daily_thorough_scan, NOTIFY)]
@@ -64,8 +67,8 @@ pub mod qobject {
         #[cxx_name = "setGapless"]
         fn set_gapless(self: Pin<&mut Preferences>, gapless: bool);
 
-        #[cxx_name = "setReplayGain"]
-        fn set_replaygain(self: Pin<&mut Preferences>, replaygain: bool);
+        #[cxx_name = "setReplayGainMode"]
+        fn set_replaygain_mode(self: Pin<&mut Preferences>, index: i32);
 
         #[cxx_name = "setThoroughStartupScan"]
         fn set_thorough_startup_scan(self: Pin<&mut Preferences>, thorough: bool);
@@ -96,7 +99,7 @@ pub struct PreferencesRust {
     /// The device each of `output_devices` names; `None` is the default.
     output_ids: Vec<Option<String>>,
     gapless: bool,
-    replaygain: bool,
+    replaygain_mode: i32,
     thorough_startup_scan: bool,
     daily_thorough_scan: bool,
     /// Only one listing runs at a time, so a sound server that never answers
@@ -118,7 +121,7 @@ impl Default for PreferencesRust {
             output_device: 0,
             output_ids: Vec::new(),
             gapless: with_store(|store| store.settings().gapless),
-            replaygain: with_store(|store| store.settings().replaygain),
+            replaygain_mode: with_store(|store| mode_index(store.settings().replaygain)),
             thorough_startup_scan: with_store(|store| {
                 store.settings().startup_scan == ScanMode::Thorough
             }),
@@ -170,10 +173,12 @@ impl qobject::Preferences {
         self.show_save_error(saved);
     }
 
-    fn set_replaygain(mut self: Pin<&mut Self>, replaygain: bool) {
-        let saved = save_setting(replaygain, |s| &mut s.replaygain);
-        if replaygain != self.replaygain {
-            set!(self, replaygain, replaygain_changed, replaygain);
+    fn set_replaygain_mode(mut self: Pin<&mut Self>, index: i32) {
+        let mode = ReplayGainMode::from_index(usize::try_from(index).unwrap_or(0));
+        let saved = save_setting(mode, |s| &mut s.replaygain);
+        let index = mode_index(mode);
+        if index != self.replaygain_mode {
+            set!(self, replaygain_mode, replaygain_mode_changed, index);
             apply_replaygain();
         }
         self.show_save_error(saved);
@@ -379,6 +384,10 @@ impl Store {
 thread_local! {
     // Loaded on first use. Callers don't call into Qt while it is borrowed.
     static STORE: RefCell<Option<Store>> = const { RefCell::new(None) };
+}
+
+fn mode_index(mode: ReplayGainMode) -> i32 {
+    i32::try_from(mode.index()).unwrap_or(0)
 }
 
 /// Entries made from now on play as the ReplayGain setting says.

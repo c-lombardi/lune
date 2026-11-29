@@ -130,37 +130,85 @@ fn every_field_is_read_from_its_own_key() {
     assert_eq!(Gains::from_tags(&[]), Gains::default());
 }
 
-fn tagged(track_gain: Option<f32>, track_peak: Option<f32>) -> Gains {
+fn track_only(track_gain: Option<f32>, track_peak: Option<f32>) -> Gains {
     Gains {
         track_gain,
         track_peak,
-        album_gain: Some(-20.0),
-        album_peak: Some(0.1),
+        ..Gains::default()
     }
 }
 
+fn play(mode: ReplayGainMode, gains: &Gains) -> f32 {
+    ReplayGain { mode }.gain(gains, false)
+}
+
 #[test]
-fn track_gain_is_the_tagged_db_limited_by_the_peak() {
+fn a_gain_is_the_tagged_db_limited_by_its_peak() {
     let cases = [
-        (tagged(Some(0.0), None), 1.0),
-        (tagged(Some(-20.0), None), 0.1),
-        (tagged(Some(20.0), None), 10.0),
-        (tagged(Some(20.0), Some(0.5)), 2.0),
-        (tagged(Some(-6.0), Some(2.0)), 0.5),
-        (tagged(Some(6.0), Some(0.0)), 10f32.powf(0.3)),
-        (tagged(None, Some(0.5)), 1.0),
-        (tagged(None, None), 1.0),
+        (track_only(Some(0.0), None), 1.0),
+        (track_only(Some(-20.0), None), 0.1),
+        (track_only(Some(20.0), None), 10.0),
+        (track_only(Some(20.0), Some(0.5)), 2.0),
+        (track_only(Some(-6.0), Some(2.0)), 0.5),
+        (track_only(Some(6.0), Some(0.0)), 10f32.powf(0.3)),
+        (track_only(None, Some(0.5)), 1.0),
         (Gains::default(), 1.0),
     ];
     for (gains, expected) in cases {
-        let gain = ReplayGain.gain(&gains, false);
+        let gain = play(ReplayGainMode::Track, &gains);
         assert!((gain - expected).abs() < 1e-5, "{gains:?}: {gain}");
     }
 }
 
 #[test]
-fn the_setting_picks_replaygain_or_plays_every_track_as_it_is() {
-    let gains = tagged(Some(-20.0), None);
+fn each_mode_plays_its_own_gain_with_its_peak_or_falls_back_to_the_other() {
+    use ReplayGainMode::{Album, Off, Track};
+    // Track: -20 dB (0.1), peak 20 limits to 0.05. Album: +20 dB (10), peak 0.5 limits to 2.
+    let both = Gains {
+        track_gain: Some(-20.0),
+        track_peak: Some(20.0),
+        album_gain: Some(20.0),
+        album_peak: Some(0.5),
+    };
+    let track = Gains {
+        album_gain: None,
+        ..both
+    };
+    let album = Gains {
+        track_gain: None,
+        ..both
+    };
+    let cases = [
+        (Track, both, 0.05),
+        (Album, both, 2.0),
+        (Track, album, 2.0),
+        (Album, track, 0.05),
+        (Track, track, 0.05),
+        (Album, album, 2.0),
+        (Off, both, 1.0),
+        (
+            Track,
+            Gains {
+                track_gain: None,
+                album_gain: None,
+                ..both
+            },
+            1.0,
+        ),
+    ];
+    for (mode, gains, expected) in cases {
+        let gain = play(mode, &gains);
+        assert!((gain - expected).abs() < 1e-5, "{mode:?} {gains:?}: {gain}");
+    }
+}
+
+#[test]
+fn the_setting_picks_the_source() {
+    let gains = Gains {
+        track_gain: Some(-20.0),
+        album_gain: Some(-40.0),
+        ..Gains::default()
+    };
     let gain = |replaygain| {
         let settings = Settings {
             replaygain,
@@ -168,9 +216,22 @@ fn the_setting_picks_replaygain_or_plays_every_track_as_it_is() {
         };
         gain_source(&settings).gain(&gains, false)
     };
-    assert!(!Settings::default().replaygain, "off by default");
-    assert_eq!(gain(false), 1.0);
-    assert!((gain(true) - 0.1).abs() < 1e-6);
+    assert_eq!(Settings::default().replaygain, ReplayGainMode::Off);
+    assert_eq!(gain(ReplayGainMode::Off), 1.0);
+    assert!((gain(ReplayGainMode::Track) - 0.1).abs() < 1e-6);
+    assert!((gain(ReplayGainMode::Album) - 0.01).abs() < 1e-6);
+}
+
+#[test]
+fn a_modes_index_round_trips_and_an_unknown_one_is_off() {
+    for (i, mode) in ReplayGainMode::ALL.into_iter().enumerate() {
+        assert_eq!(mode.index(), i);
+        assert_eq!(ReplayGainMode::from_index(i), mode);
+    }
+    assert_eq!(
+        ReplayGainMode::from_index(ReplayGainMode::ALL.len()),
+        ReplayGainMode::Off
+    );
 }
 
 fn arb_gains() -> impl Strategy<Value = Gains> {
@@ -186,16 +247,31 @@ fn arb_gains() -> impl Strategy<Value = Gains> {
     )
 }
 
+fn arb_mode() -> impl Strategy<Value = ReplayGainMode> {
+    prop::sample::select(&ReplayGainMode::ALL[..])
+}
+
 proptest! {
     #[test]
-    fn a_gain_is_finite_positive_and_never_clips_at_the_peak(gains in arb_gains(), shuffled in any::<bool>()) {
+    fn a_gain_is_finite_positive_and_never_clips_at_its_peak(
+        gains in arb_gains(),
+        mode in arb_mode(),
+        shuffled in any::<bool>(),
+    ) {
         prop_assert_eq!(Unity.gain(&gains, shuffled), 1.0);
-        let gain = ReplayGain.gain(&gains, shuffled);
+        let gain = ReplayGain { mode }.gain(&gains, shuffled);
         prop_assert!(gain.is_finite() && gain > 0.0, "{}", gain);
-        if gains.track_gain.is_some()
-            && let Some(peak) = gains.track_peak
-        {
-            prop_assert!(gain * peak <= 1.0 + 1e-6, "{} at peak {}", gain, peak);
+        let track = (gains.track_gain, gains.track_peak);
+        let album = (gains.album_gain, gains.album_peak);
+        let chosen = match mode {
+            ReplayGainMode::Off => None,
+            ReplayGainMode::Track => [track, album].into_iter().find(|(db, _)| db.is_some()),
+            ReplayGainMode::Album => [album, track].into_iter().find(|(db, _)| db.is_some()),
+        };
+        match chosen {
+            Some((_, Some(peak))) => prop_assert!(gain * peak <= 1.0 + 1e-6, "{} at peak {}", gain, peak),
+            Some(_) => {}
+            None => prop_assert_eq!(gain, 1.0),
         }
     }
 

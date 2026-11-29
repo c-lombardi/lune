@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use serde::{Deserialize, Deserializer, Serialize};
+
 use crate::Settings;
 use crate::tag_details::TagEntry;
 
@@ -30,26 +32,78 @@ impl GainSource for Unity {
     }
 }
 
-/// Plays at the track gain, never past full scale at the track's peak, since
-/// Lune has no limiter. A track without a track gain plays as it is.
-pub struct ReplayGain;
+/// Which of a track's gains it plays at.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReplayGainMode {
+    /// Every track plays as it is.
+    #[default]
+    Off,
+    Track,
+    Album,
+}
+
+impl ReplayGainMode {
+    pub const ALL: [Self; 3] = [Self::Off, Self::Track, Self::Album];
+
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|&m| m == self).unwrap_or(0)
+    }
+
+    /// An index out of range is [`ReplayGainMode::Off`].
+    pub fn from_index(index: usize) -> Self {
+        Self::ALL.get(index).copied().unwrap_or_default()
+    }
+}
+
+/// Reads the setting as a mode, or as the on/off it was before modes: on
+/// played the track gain.
+pub(crate) fn deserialize_mode<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<ReplayGainMode, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Stored {
+        On(bool),
+        Mode(ReplayGainMode),
+    }
+    Ok(match Stored::deserialize(deserializer)? {
+        Stored::On(true) => ReplayGainMode::Track,
+        Stored::On(false) => ReplayGainMode::Off,
+        Stored::Mode(mode) => mode,
+    })
+}
+
+/// Plays at the gain `mode` picks, or the other one when the track has no
+/// such tag, never past full scale at that gain's peak, since Lune has no
+/// limiter. A track without either gain plays as it is.
+pub struct ReplayGain {
+    pub mode: ReplayGainMode,
+}
 
 impl GainSource for ReplayGain {
     fn gain(&self, gains: &Gains, _: bool) -> f32 {
-        let Some(db) = gains.track_gain else {
-            return 1.0;
+        let track = (gains.track_gain, gains.track_peak);
+        let album = (gains.album_gain, gains.album_peak);
+        let (first, second) = match self.mode {
+            ReplayGainMode::Off => return 1.0,
+            ReplayGainMode::Track => (track, album),
+            ReplayGainMode::Album => (album, track),
         };
-        let limit = gains.track_peak.map_or(f32::INFINITY, f32::recip);
+        let (db, peak) = match (first, second) {
+            ((Some(db), peak), _) | (_, (Some(db), peak)) => (db, peak),
+            _ => return 1.0,
+        };
+        let limit = peak.map_or(f32::INFINITY, f32::recip);
         10f32.powf(db / 20.0).min(limit)
     }
 }
 
-/// [`ReplayGain`] with the setting on, else [`Unity`].
+/// [`Unity`] with ReplayGain off, else [`ReplayGain`].
 pub fn gain_source(settings: &Settings) -> Arc<dyn GainSource> {
-    if settings.replaygain {
-        Arc::new(ReplayGain)
-    } else {
-        Arc::new(Unity)
+    match settings.replaygain {
+        ReplayGainMode::Off => Arc::new(Unity),
+        mode => Arc::new(ReplayGain { mode }),
     }
 }
 
