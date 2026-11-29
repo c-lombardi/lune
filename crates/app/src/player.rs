@@ -296,7 +296,7 @@ impl cxx_qt::Initialize for qobject::PlayerController {
         session::on_change(self.qt_thread(), Change::ReplayGain, |controller| {
             apply_gain_source();
             if let Some(player) = &controller.player {
-                regain(player);
+                log_err(player.regain());
             }
         });
     }
@@ -308,27 +308,6 @@ fn apply_gapless(player: &Player) {
 
 fn apply_gain_source() {
     session::set_gain_source(with_store(|store| gain_source(store.settings())));
-}
-
-/// Makes a gain change heard at once, in the playing track too.
-fn regain(player: &Player) {
-    let Some(id) = player.status().entry else {
-        return;
-    };
-    let entry = {
-        let queue = session::lock_queue();
-        let shuffled = queue.shuffle();
-        queue
-            .items()
-            .iter()
-            .find(|item| item.slot == SlotId(id.0))
-            .map(|item| session::entry(item, shuffled))
-    };
-    match entry {
-        Some(entry) => log_err(player.regain(entry)),
-        // Taken out of the queue while it plays: only what follows it changes.
-        None => log_err(player.queue_changed()),
-    }
 }
 
 impl qobject::PlayerController {
@@ -477,7 +456,7 @@ impl qobject::PlayerController {
         self.as_mut().edited(Save::Cursor);
         // By playback order switches gain with shuffle, in the playing track too.
         if let Some(player) = &self.player {
-            regain(player);
+            log_err(player.regain());
         }
     }
 
@@ -803,7 +782,7 @@ impl qobject::PlayerController {
         let changed = session::lock_queue()
             .refresh_gains(|id| catalog.by_id(id).map(|track| track.replaygain));
         if changed && let Some(player) = &self.player {
-            regain(player);
+            log_err(player.regain());
         }
     }
 

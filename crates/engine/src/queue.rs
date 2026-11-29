@@ -30,6 +30,9 @@ impl QueueEntry {
 }
 
 pub trait PlayQueue: Send + Sync {
+    /// `id` as the queue makes it now, or `None` once it is no longer in it.
+    fn entry(&self, id: EntryId) -> Option<QueueEntry>;
+
     /// The entry that plays when `id` ends (`id` itself to repeat it), or
     /// `None` at the end of the queue (or if `id` is no longer in the queue).
     fn next_after(&self, id: EntryId) -> Option<QueueEntry>;
@@ -85,6 +88,11 @@ impl VecQueue {
 }
 
 impl PlayQueue for VecQueue {
+    fn entry(&self, id: EntryId) -> Option<QueueEntry> {
+        let entries = self.lock();
+        Self::position(&entries, id).map(|i| entries[i].clone())
+    }
+
     fn next_after(&self, id: EntryId) -> Option<QueueEntry> {
         let entries = self.lock();
         let i = Self::position(&entries, id)?;

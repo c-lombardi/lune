@@ -484,7 +484,18 @@ fn entry_with(source: &dyn GainSource, item: &QueueItem, shuffled: bool) -> Queu
     }
 }
 
+fn entry_in(source: &dyn GainSource, queue: &Queue, id: EntryId) -> Option<QueueEntry> {
+    let item = queue.items().get(queue.index_of(SlotId(id.0))?)?;
+    Some(entry_with(source, item, queue.shuffle()))
+}
+
 impl PlayQueue for EngineQueue {
+    fn entry(&self, id: EntryId) -> Option<QueueEntry> {
+        let queue = lock_queue();
+        let source = gain_source().read().unwrap_or_else(PoisonError::into_inner);
+        entry_in(&**source, &queue, id)
+    }
+
     fn next_after(&self, id: EntryId) -> Option<QueueEntry> {
         let queue = lock_queue();
         let shuffled = queue.shuffle();

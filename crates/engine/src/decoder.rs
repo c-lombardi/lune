@@ -35,8 +35,7 @@ pub(crate) enum Command {
     Next,
     Previous,
     QueueChanged,
-    /// The playing entry as the queue now makes it.
-    Regain(QueueEntry),
+    Regain,
     SetGapless(bool),
     /// Playback was unpaused: a track playing out, waited on without a
     /// timeout while paused, can end now.
@@ -319,15 +318,23 @@ impl Decoder {
                 self.failed_since = None;
                 self.revalidate_next();
             }
-            Command::Regain(entry) => match self.playing() {
-                Some(playing) if playing.entry.id == entry.id && playing.entry != entry => {
-                    self.seek(entry, playing.position, playing.playthrough);
+            Command::Regain => {
+                let regained = self.playing().and_then(|playing| {
+                    self.queue
+                        .entry(playing.entry.id)
+                        .filter(|entry| *entry != playing.entry)
+                        .map(|entry| (entry, playing))
+                });
+                match regained {
+                    Some((entry, playing)) => {
+                        self.seek(entry, playing.position, playing.playthrough);
+                    }
+                    None => {
+                        self.failed_since = None;
+                        self.revalidate_next();
+                    }
                 }
-                _ => {
-                    self.failed_since = None;
-                    self.revalidate_next();
-                }
-            },
+            }
             Command::SetGapless(gapless) => self.gapless = gapless,
             Command::Resumed => {}
         }

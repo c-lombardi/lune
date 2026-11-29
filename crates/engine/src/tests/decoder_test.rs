@@ -391,6 +391,10 @@ impl Repeating {
 }
 
 impl PlayQueue for Repeating {
+    fn entry(&self, id: EntryId) -> Option<QueueEntry> {
+        self.neighbour(id, 0)
+    }
+
     fn next_after(&self, id: EntryId) -> Option<QueueEntry> {
         let mut repeats = self.repeats.lock().unwrap();
         if *repeats > 0 {
@@ -799,9 +803,12 @@ fn heard_entries(sim: &mut Sim) -> Vec<(QueueEntry, u64)> {
     panic!("simulation did not finish");
 }
 
-/// Plays `a` until `b` is buffered after it, then changes the queue's gains
-/// to `gains` and sends the playing entry as the queue now makes it.
-fn regain_with_the_next_buffered(gains: [f32; 2]) -> (Sim, [QueueEntry; 2], TempDir) {
+/// Plays `a` then `b`, at unity, until `until` holds, then changes the
+/// queue's gains to `gains` and regains.
+fn regain_once(
+    gains: [f32; 2],
+    until: impl Fn(&mut Sim) -> bool,
+) -> (Sim, [QueueEntry; 2], TempDir) {
     let dir = TempDir::new();
     let (a, b) = (dir.join("a.wav"), dir.join("b.wav"));
     write_wav(&a, OUT_RATE, 2, 0, 20_000);
@@ -817,20 +824,35 @@ fn regain_with_the_next_buffered(gains: [f32; 2]) -> (Sim, [QueueEntry; 2], Temp
             .handle(Command::Play(entries[0].clone(), Duration::ZERO))
     );
     for _ in 0..100_000 {
-        if lock(&sim.decoder.timeline).boundaries.len() == 2 {
+        if until(&mut sim) {
             break;
         }
         sim.pump();
         sim.render(64);
     }
-    assert_eq!(lock(&sim.decoder.timeline).boundaries.len(), 2, "setup");
+    assert!(until(&mut sim), "setup");
     let regained = [0, 1].map(|i| QueueEntry {
         gain: gains[i],
         ..entries[i].clone()
     });
     queue.set(regained.to_vec());
-    assert!(sim.decoder.handle(Command::Regain(regained[0].clone())));
+    assert!(sim.decoder.handle(Command::Regain));
     (sim, regained, dir)
+}
+
+fn regain_with_the_next_buffered(gains: [f32; 2]) -> (Sim, [QueueEntry; 2], TempDir) {
+    regain_once(gains, |sim| {
+        lock(&sim.decoder.timeline).boundaries.len() == 2
+    })
+}
+
+fn heard_id(sim: &mut Sim) -> Option<EntryId> {
+    let consumed = sim.renderer.shared().consumed.load(Ordering::Acquire);
+    let timeline = lock(&sim.decoder.timeline);
+    timeline
+        .playing(consumed)
+        .and_then(|i| timeline.boundaries.get(i))
+        .map(|b| b.entry.id)
 }
 
 #[test]
@@ -866,5 +888,27 @@ fn regaining_with_nothing_changed_keeps_everything_buffered() {
     let boundaries = lock(&sim.decoder.timeline).boundaries.clone();
     assert_eq!(boundaries.len(), 2, "b still buffered");
     assert_eq!(heard_entries(&mut sim), [(a, 1), (b, 2)]);
+    assert_eq!(sim.captured, 40_000);
+}
+
+#[test]
+fn a_regain_once_the_next_entry_plays_regains_that_one() {
+    let (mut sim, [_, b], _dir) = regain_once([0.5, 0.25], |sim| heard_id(sim) == Some(EntryId(1)));
+    let heard = heard_entries(&mut sim);
+    let entries: Vec<_> = heard.iter().map(|(entry, _)| entry.clone()).collect();
+    assert_eq!(entries, [b]);
+    assert_eq!(heard[0].1, 2, "a seek stays in its playthrough");
+}
+
+#[test]
+fn a_regain_before_any_audio_is_heard_plays_the_new_gain_from_the_start() {
+    let (mut sim, [a, b], _dir) = regain_once([0.5, 0.25], |sim| {
+        lock(&sim.decoder.timeline).boundaries.is_empty()
+    });
+    let entries: Vec<_> = heard_entries(&mut sim)
+        .into_iter()
+        .map(|(e, _)| e)
+        .collect();
+    assert_eq!(entries, [a, b]);
     assert_eq!(sim.captured, 40_000);
 }
