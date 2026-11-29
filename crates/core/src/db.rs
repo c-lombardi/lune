@@ -271,6 +271,14 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE folder_scans ADD COLUMN thorough_ns INTEGER;  -- NULL = never
     "#,
+    // v18: ReplayGain (`Gains`): gains in dB against -18 LUFS, peaks linear.
+    // Reader version 5 reads them, so the next scan fills them in.
+    r#"
+    ALTER TABLE tracks ADD COLUMN rg_track_gain REAL;
+    ALTER TABLE tracks ADD COLUMN rg_track_peak REAL;
+    ALTER TABLE tracks ADD COLUMN rg_album_gain REAL;
+    ALTER TABLE tracks ADD COLUMN rg_album_peak REAL;
+    "#,
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;

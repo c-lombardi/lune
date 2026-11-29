@@ -599,6 +599,7 @@ fn every_tag_comes_back_in_its_own_field() {
             hash: "abc".into(),
             mime: None,
         }),
+        replaygain: crate::Gains::default(),
         details: TrackDetails {
             file_type: "Flac".to_owned(),
             tags: vec![TagEntry {
@@ -671,6 +672,34 @@ fn every_tag_comes_back_in_its_own_field() {
         }
     );
     assert!(properties.modified_ns.is_some());
+}
+
+#[test]
+fn replaygain_is_stored_and_a_rescan_replaces_it() {
+    let dir = TempDir::new();
+    dir.touch("1.mp3");
+    let gains = |conn: &Connection| -> [Option<f64>; 4] {
+        conn.query_row(
+            "SELECT rg_track_gain, rg_track_peak, rg_album_gain, rg_album_peak FROM tracks",
+            [],
+            |row| Ok([row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?]),
+        )
+        .unwrap()
+    };
+    let mut conn = db::open_in_memory().unwrap();
+    let mut tagged = meta("A", "Album", 1);
+    tagged.replaygain = crate::Gains {
+        track_gain: Some(-6.5),
+        track_peak: Some(0.75),
+        album_gain: Some(-7.25),
+        album_peak: None,
+    };
+    scan_tags(&mut conn, &dir, &[("1.mp3", tagged)]);
+    assert_eq!(gains(&conn), [Some(-6.5), Some(0.75), Some(-7.25), None]);
+
+    dir.write("1.mp3", b"changed");
+    scan_tags(&mut conn, &dir, &[("1.mp3", meta("A", "Album", 1))]);
+    assert_eq!(gains(&conn), [None; 4]);
 }
 
 #[test]

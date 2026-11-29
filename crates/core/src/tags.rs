@@ -22,6 +22,7 @@ use lofty::probe::Probe;
 use lofty::tag::Tag;
 use lofty::wavpack::WavPackFile;
 
+use crate::replaygain::Gains;
 use crate::tag_details::{
     AudioProperties, Entries, PictureInfo, TagEntry, TrackDetails, file_type_name,
 };
@@ -65,6 +66,7 @@ pub struct TrackMeta {
     pub sample_rate: Option<u32>,
     pub bitrate_kbps: Option<u32>,
     pub art: Option<EmbeddedArt>,
+    pub replaygain: Gains,
     pub details: TrackDetails,
 }
 
@@ -79,7 +81,7 @@ pub struct EmbeddedArt {
 
 /// Bump when [`read_track_meta`] returns new or different data: the next scan
 /// re-reads every track stored by an older version.
-pub(crate) const READER_VERSION: i64 = 4;
+pub(crate) const READER_VERSION: i64 = 5;
 
 /// The parsing mode of every read, which [`crate::id3_repair`] checks frames
 /// with.
@@ -136,6 +138,7 @@ pub fn read_track_meta(path: &Path) -> Result<TrackMeta> {
         sample_rate: props.sample_rate(),
         bitrate_kbps: props.audio_bitrate().filter(|&kbps| kbps > 0),
         art: tag.and_then(embedded_art),
+        replaygain: Gains::from_tags(&details.tags),
         details,
     })
 }

@@ -310,6 +310,10 @@ fn a_v15_database_rereads_every_file_once_to_store_its_tags() {
     conn.execute_batch(
         "DROP TABLE track_tags;
          ALTER TABLE folder_scans DROP COLUMN thorough_ns;
+         ALTER TABLE tracks DROP COLUMN rg_track_gain;
+         ALTER TABLE tracks DROP COLUMN rg_track_peak;
+         ALTER TABLE tracks DROP COLUMN rg_album_gain;
+         ALTER TABLE tracks DROP COLUMN rg_album_peak;
          UPDATE tracks SET reader_version = 2;
          PRAGMA user_version = 15;",
     )
@@ -461,8 +465,14 @@ fn a_v13_database_keeps_its_tracks_and_search_and_never_reuses_an_id_a_list_hold
     let (rows_before, columns_before) = (rows(&conn), columns(&conn));
 
     migrate(&conn).unwrap();
-    assert_eq!(rows(&conn), rows_before);
-    assert_eq!(columns(&conn), columns_before);
+    // Later migrations add columns at the end.
+    let kept = columns_before.len();
+    let rows_after: Vec<_> = rows(&conn)
+        .into_iter()
+        .map(|row| row[..kept].to_vec())
+        .collect();
+    assert_eq!(rows_after, rows_before);
+    assert_eq!(columns(&conn)[..kept], columns_before);
     assert_eq!(query::search_ids(&conn, "song").unwrap(), [1, 2, 3].into());
     conn.execute_batch(
         "UPDATE tracks SET title = 'Zebra' WHERE id = 1; DELETE FROM tracks WHERE id = 2;",

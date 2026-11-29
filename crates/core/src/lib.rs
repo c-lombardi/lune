@@ -14,6 +14,7 @@ pub mod normalize;
 mod paths;
 mod query;
 mod queue;
+mod replaygain;
 mod scan;
 mod settings;
 #[cfg(feature = "synthetic")]
@@ -39,6 +40,7 @@ pub use paths::{
 };
 pub use query::{AlbumRow, LibraryStats, ListTrack, MissingTrack, TrackProperties};
 pub use queue::{Queue, QueueCursor, QueueItem, QueueSnapshot, Repeat, SlotId, TrackRef};
+pub use replaygain::Gains;
 pub use scan::{
     FolderScan, LeftOut, LeftOutCounts, LeftOutReason, ScanMode, ScanProgress, ScanReport,
     tracks_outside,

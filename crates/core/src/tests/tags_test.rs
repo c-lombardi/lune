@@ -124,3 +124,62 @@ fn an_ogg_opus_file_reads_as_opus() {
     let path = dir.write("a.ogg", &ogg_opus());
     assert_eq!(read_track_meta(&path).unwrap().codec, "opus");
 }
+
+#[test]
+fn replaygain_is_read_from_each_formats_own_keys() {
+    let dir = TempDir::new();
+    let flac = dir.write(
+        "1.flac",
+        &flac_with_comments(
+            "enc",
+            &[
+                ("replaygain_track_gain", "-6.20 dB"),
+                ("REPLAYGAIN_TRACK_PEAK", "0.988525"),
+                ("R128_ALBUM_GAIN", "-512"),
+            ],
+        ),
+    );
+    let frames = [
+        id3_frame(4, b"TXXX", 0, b"\x03REPLAYGAIN_TRACK_GAIN\0+1.5 dB"),
+        id3_frame(4, b"TXXX", 0, b"\x03REPLAYGAIN_ALBUM_PEAK\0"),
+    ];
+    let mp3_path = dir.write("1.mp3", &mp3(id3_tag(4, 0, &frames, 0)));
+    let m4a = dir.write(
+        "1.m4a",
+        &m4a_with_tags(
+            &[],
+            &[
+                ("replaygain_album_gain", "-3 dB"),
+                ("replaygain_album_peak", "1.1"),
+            ],
+        ),
+    );
+    let untagged = dir.write("1.wav", &wav_bytes(44_100));
+
+    let gains = |path| read_track_meta(path).unwrap().replaygain;
+    assert_eq!(
+        gains(&flac),
+        Gains {
+            track_gain: Some(-6.2),
+            track_peak: Some(0.988_525),
+            album_gain: Some(3.0),
+            album_peak: None,
+        }
+    );
+    assert_eq!(
+        gains(&mp3_path),
+        Gains {
+            track_gain: Some(1.5),
+            ..Gains::default()
+        }
+    );
+    assert_eq!(
+        gains(&m4a),
+        Gains {
+            album_gain: Some(-3.0),
+            album_peak: Some(1.1),
+            ..Gains::default()
+        }
+    );
+    assert_eq!(gains(&untagged), Gains::default());
+}
