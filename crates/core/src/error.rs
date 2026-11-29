@@ -73,7 +73,7 @@ pub enum CoreError {
 
 /// `err` and each error under it, so a log line names the actual problem
 /// (lofty's top-level message is only "failed to parse Mpeg file").
-fn causes(err: &dyn std::error::Error) -> String {
+pub(crate) fn causes(err: &dyn std::error::Error) -> String {
     let mut text = err.to_string();
     let mut source = err.source();
     while let Some(cause) = source {

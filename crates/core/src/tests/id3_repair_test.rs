@@ -104,6 +104,78 @@ fn a_tag_that_cannot_be_repaired_fails_with_its_cause_shown_once() {
     }
 }
 
+/// Shaped like the files in lune-mk1: each has one frame lofty can't read,
+/// and lofty rejects the whole tag over it.
+#[test]
+fn frames_lofty_cannot_read_are_rewritten_or_dropped_and_the_rest_of_the_tag_is_read() {
+    let two_years = [
+        &[UTF16_WITH_BOM, 0xFF, 0xFE][..],
+        &utf16le("2013\u{0}2014\u{0}"),
+    ]
+    .concat();
+    let cases = [
+        (
+            "a UTF-8 encoding byte before UTF-16 junk",
+            frame(3, b"TFLT", 0, b"\x03\xff\xfePM/G"),
+            None,
+            None,
+        ),
+        (
+            "an ID3v2.3 TYER with two values",
+            frame(3, b"TYER", 0, b"\x002013\x002013\x00"),
+            Some(2013),
+            Some(("TDRC", "2013")),
+        ),
+        (
+            "a UTF-16 TYER with two values",
+            frame(3, b"TYER", 0, &two_years),
+            Some(2013),
+            Some(("TDRC", "2013")),
+        ),
+        (
+            "a WFED written as a text frame",
+            frame(3, b"WFED", 0, b"\x00URBANMUSiCDAiLY.NET"),
+            None,
+            Some(("WFED", "URBANMUSiCDAiLY.NET")),
+        ),
+        (
+            "an ID3v2.4 TDRC with a value that isn't a date",
+            frame(4, b"TDRC", 0, b"\x00soon"),
+            None,
+            None,
+        ),
+    ];
+    let dir = TempDir::new();
+    for (case, bad, year, entry) in cases {
+        let major = if bad.starts_with(b"TDRC") { 4 } else { 3 };
+        let frames = [
+            frame(major, b"TIT2", 0, b"\x00Photon"),
+            bad,
+            frame(major, b"TPE1", 0, b"\x00BLOQSHOT"),
+            picture_frame(major),
+        ];
+        let path = dir.write("track.mp3", &mp3(tag(major, 0, &frames, 16)));
+
+        let meta = read_track_meta(&path).unwrap_or_else(|err| panic!("{case}: {err}"));
+        assert_eq!(meta.title.as_deref(), Some("Photon"), "{case}");
+        assert_eq!(meta.artist.as_deref(), Some("BLOQSHOT"), "{case}");
+        assert_eq!(meta.year, year, "{case}");
+        assert_eq!(read_cover(&path).unwrap().as_deref(), Some(COVER), "{case}");
+        let entries: Vec<_> = meta
+            .details
+            .tags
+            .iter()
+            .filter(|e| !["TIT2", "TPE1", "APIC"].contains(&e.key.as_str()))
+            .map(|e| (e.key.as_str(), e.value.as_deref().unwrap_or_default()))
+            .collect();
+        assert_eq!(entries, Vec::from_iter(entry), "{case}");
+    }
+}
+
+fn utf16le(text: &str) -> Vec<u8> {
+    text.encode_utf16().flat_map(u16::to_le_bytes).collect()
+}
+
 #[test]
 fn frames_that_are_not_plain_utf16_text_are_left_alone() {
     let odd_but_not_repaired = [
@@ -173,20 +245,56 @@ proptest! {
         padding in 0usize..32,
     ) {
         let flags = if extended && major == 4 { EXTENDED_HEADER } else { 0 };
-        let build = |stray: &dyn Fn(bool) -> bool| -> Vec<Vec<u8>> {
+        // Lofty ignores the leftover byte of UTF-16BE text, so only text
+        // with a BOM needs repairing.
+        let rejected = |encoding: u8, odd: bool| odd && encoding == UTF16_WITH_BOM;
+        let build = |stray: &dyn Fn(u8, bool) -> bool| -> Vec<Vec<u8>> {
             frames
                 .iter()
                 .map(|(encoding, text, odd)| {
-                    frame(major, b"TIT2", 0, &utf16(*encoding, text, stray(*odd)))
+                    frame(major, b"TIT2", 0, &utf16(*encoding, text, stray(*encoding, *odd)))
                 })
                 .chain([picture_frame(major)])
                 .collect()
         };
-        let odd = frames.iter().filter(|(_, _, odd)| *odd).count();
-        let file = mp3(tag(major, flags, &build(&|odd| odd), padding));
+        let odd = frames.iter().filter(|(encoding, _, odd)| rejected(*encoding, *odd)).count();
+        let file = mp3(tag(major, flags, &build(&|_, odd| odd), padding));
 
-        let expected = (odd > 0).then(|| tag(major, flags, &build(&|_| false), padding + odd));
+        let expected = (odd > 0).then(|| {
+            tag(major, flags, &build(&|encoding, odd| odd && !rejected(encoding, odd)), padding + odd)
+        });
         prop_assert_eq!(repair(&file), expected);
+    }
+
+    #[test]
+    fn a_tag_whose_text_timestamp_and_url_frames_hold_any_bytes_is_read_once_repaired(
+        major in 3u8..=4,
+        frames in prop::collection::vec(
+            (
+                prop::sample::select(&[b"TIT2", b"TFLT", b"TYER", b"TDRC", b"WFED", b"WOAR"][..]),
+                prop::collection::vec(any::<u8>(), 0..24),
+            ),
+            0..6,
+        ),
+    ) {
+        let frames: Vec<_> = frames
+            .iter()
+            .map(|(id, body)| frame(major, id, 0, body))
+            .chain([frame(major, b"TALB", 0, b"\x00Kept")])
+            .collect();
+        let file = mp3(tag(major, 0, &frames, 8));
+        let read = repair(&file).map_or(file.clone(), |head| [&head, &file[head.len()..]].concat());
+
+        let parsed = crate::tags::parse(
+            &mut io::Cursor::new(read),
+            Some(lofty::file::FileType::Mpeg),
+            ParseOptions::new(),
+            crate::tags::Listing::Entries,
+        );
+        let parsed = parsed.map_err(|err| causes(&err));
+        prop_assert!(parsed.is_ok(), "{:?}", parsed.err());
+        let album = parsed.unwrap().native.into_iter().find(|e| e.key == "TALB");
+        prop_assert_eq!(album.and_then(|e| e.value), Some("Kept".to_owned()));
     }
 
     #[test]
