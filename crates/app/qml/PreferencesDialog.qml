@@ -232,6 +232,34 @@ Dialog {
             }
         }
 
+        RowLayout {
+            Layout.fillWidth: true
+            enabled: Preferences.replayGainMode !== 0
+            Label {
+                text: qsTr("Pre-amp")
+            }
+            Slider {
+                id: preampSlider
+                Layout.fillWidth: true
+                from: Preferences.minPreamp
+                to: Preferences.maxPreamp
+                stepSize: 0.5
+                snapMode: Slider.SnapAlways
+                value: Preferences.replayGainPreamp
+                // Once per drag, not per step; keyboard steps aren't pressed.
+                onMoved: if (!pressed) Preferences.replayGainPreamp = value
+                onPressedChanged: if (!pressed) Preferences.replayGainPreamp = value
+                PlainToolTip {
+                    visible: preampSlider.hovered
+                    width: Math.min(implicitWidth, 360)
+                    text: qsTr("Raises or lowers tracks that have ReplayGain tags, still never so loud that they clip.")
+                }
+            }
+            Label {
+                text: qsTr("%1 dB").arg((preampSlider.value > 0 ? "+" : "") + preampSlider.value.toFixed(1))
+            }
+        }
+
         Label {
             Layout.topMargin: 12
             text: qsTr("Scrolling")

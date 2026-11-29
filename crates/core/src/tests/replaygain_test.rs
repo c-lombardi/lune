@@ -139,7 +139,58 @@ fn track_only(track_gain: Option<f32>, track_peak: Option<f32>) -> Gains {
 }
 
 fn play(mode: ReplayGainMode, gains: &Gains) -> f32 {
-    ReplayGain { mode }.gain(gains, false)
+    ReplayGain {
+        mode,
+        preamp_db: 0.0,
+    }
+    .gain(gains, false)
+}
+
+#[test]
+fn the_preamp_raises_a_tagged_gain_before_its_peak_limits_it() {
+    let preamped = |preamp_db, gains: &Gains| {
+        ReplayGain {
+            mode: ReplayGainMode::Track,
+            preamp_db,
+        }
+        .gain(gains, false)
+    };
+    let quiet = track_only(Some(-20.0), None);
+    assert!((preamped(10.0, &quiet) - 10f32.powf(-0.5)).abs() < 1e-6);
+    assert!((preamped(-20.0, &quiet) - 0.01).abs() < 1e-6);
+    let peaked = track_only(Some(-20.0), Some(4.0));
+    assert!(
+        (preamped(20.0, &peaked) - 0.25).abs() < 1e-6,
+        "limited by peak"
+    );
+    assert_eq!(
+        preamped(20.0, &Gains::default()),
+        1.0,
+        "not for untagged tracks"
+    );
+    let settings = Settings {
+        replaygain: ReplayGainMode::Track,
+        replaygain_preamp_db: 20.0,
+        ..Settings::default()
+    };
+    assert!((gain_source(&settings).gain(&quiet, false) - 1.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_preamp_is_clamped_and_one_that_isnt_a_number_is_0_db() {
+    let cases = [
+        (0.0, 0.0),
+        (-6.5, -6.5),
+        (20.0, 20.0),
+        (20.5, 20.0),
+        (-100.0, -20.0),
+        (f32::INFINITY, 0.0),
+        (f32::NEG_INFINITY, 0.0),
+        (f32::NAN, 0.0),
+    ];
+    for (db, expected) in cases {
+        assert_eq!(clamp_preamp(db), expected, "{db}");
+    }
 }
 
 #[test]
@@ -151,6 +202,7 @@ fn by_playback_order_plays_album_gain_in_order_and_track_gain_shuffled() {
     };
     let by_order = ReplayGain {
         mode: ReplayGainMode::ByOrder,
+        preamp_db: 0.0,
     };
     assert!((by_order.gain(&gains, false) - 0.01).abs() < 1e-6);
     assert!((by_order.gain(&gains, true) - 0.1).abs() < 1e-6);
@@ -163,7 +215,10 @@ fn by_playback_order_plays_album_gain_in_order_and_track_gain_shuffled() {
         "falls back"
     );
     for mode in [ReplayGainMode::Track, ReplayGainMode::Album] {
-        let source = ReplayGain { mode };
+        let source = ReplayGain {
+            mode,
+            preamp_db: 0.0,
+        };
         assert_eq!(
             source.gain(&gains, true),
             source.gain(&gains, false),
@@ -286,10 +341,11 @@ proptest! {
     fn a_gain_is_finite_positive_and_never_clips_at_its_peak(
         gains in arb_gains(),
         mode in arb_mode(),
+        preamp_db in PREAMP_DB,
         shuffled in any::<bool>(),
     ) {
         prop_assert_eq!(Unity.gain(&gains, shuffled), 1.0);
-        let gain = ReplayGain { mode }.gain(&gains, shuffled);
+        let gain = ReplayGain { mode, preamp_db }.gain(&gains, shuffled);
         prop_assert!(gain.is_finite() && gain > 0.0, "{}", gain);
         let track = (gains.track_gain, gains.track_peak);
         let album = (gains.album_gain, gains.album_peak);

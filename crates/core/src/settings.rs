@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CoreError, ReplayGainMode, Result, ScanMode};
+use crate::{CoreError, ReplayGainMode, Result, ScanMode, clamp_preamp};
 
 const FOLDERS_KEY: &str = "library_folders";
 
@@ -38,6 +38,10 @@ pub struct Settings {
     /// Which ReplayGain tag tracks play at, if any.
     #[serde(deserialize_with = "crate::replaygain::deserialize_mode")]
     pub replaygain: ReplayGainMode,
+    /// Added to a track's ReplayGain gain, in dB. Always within
+    /// [`PREAMP_DB`](crate::PREAMP_DB); a value out of range in the file is
+    /// clamped on load.
+    pub replaygain_preamp_db: f32,
     /// How the library folders are scanned at launch.
     pub startup_scan: ScanMode,
     /// Makes the launch scan of a folder thorough when it hasn't had a
@@ -63,6 +67,7 @@ impl Default for Settings {
             output_device: None,
             gapless: true,
             replaygain: ReplayGainMode::Off,
+            replaygain_preamp_db: 0.0,
             startup_scan: ScanMode::Quick,
             daily_thorough_scan: true,
             folders_listed: true,
@@ -99,6 +104,7 @@ impl Settings {
             tracing::warn!(key, "unknown setting is ignored");
         }
         settings.set_scroll_speed(settings.scroll_speed);
+        settings.replaygain_preamp_db = clamp_preamp(settings.replaygain_preamp_db);
         Ok(Some(settings))
     }
 

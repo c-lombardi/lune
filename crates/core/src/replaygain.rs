@@ -1,6 +1,7 @@
 //! ReplayGain values as tags written by other programs give them. Lune only
 //! reads these tags: it never analyses audio or writes tags.
 
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer, Serialize};
@@ -77,11 +78,25 @@ pub(crate) fn deserialize_mode<'de, D: Deserializer<'de>>(
     })
 }
 
+/// What a pre-amp can be set to, in dB.
+pub const PREAMP_DB: RangeInclusive<f32> = -20.0..=20.0;
+
+/// Into [`PREAMP_DB`]; a value that isn't a number is 0 dB.
+pub fn clamp_preamp(db: f32) -> f32 {
+    if db.is_finite() {
+        db.clamp(*PREAMP_DB.start(), *PREAMP_DB.end())
+    } else {
+        0.0
+    }
+}
+
 /// Plays at the gain `mode` picks, or the other one when the track has no
-/// such tag, never past full scale at that gain's peak, since Lune has no
-/// limiter. A track without either gain plays as it is.
+/// such tag, raised by `preamp_db`, and never past full scale at that gain's
+/// peak, since Lune has no limiter. A track without either gain plays as it
+/// is.
 pub struct ReplayGain {
     pub mode: ReplayGainMode,
+    pub preamp_db: f32,
 }
 
 impl GainSource for ReplayGain {
@@ -100,7 +115,7 @@ impl GainSource for ReplayGain {
             _ => return 1.0,
         };
         let limit = peak.map_or(f32::INFINITY, f32::recip);
-        10f32.powf(db / 20.0).min(limit)
+        10f32.powf((db + self.preamp_db) / 20.0).min(limit)
     }
 }
 
@@ -108,7 +123,10 @@ impl GainSource for ReplayGain {
 pub fn gain_source(settings: &Settings) -> Arc<dyn GainSource> {
     match settings.replaygain {
         ReplayGainMode::Off => Arc::new(Unity),
-        mode => Arc::new(ReplayGain { mode }),
+        mode => Arc::new(ReplayGain {
+            mode,
+            preamp_db: settings.replaygain_preamp_db,
+        }),
     }
 }
 

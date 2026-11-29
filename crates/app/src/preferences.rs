@@ -14,7 +14,8 @@ use std::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
 use lune_core::{
-    ReplayGainMode, SCROLL_SPEEDS, ScanMode, Settings, clamp_scroll_speed, gain_source,
+    PREAMP_DB, ReplayGainMode, SCROLL_SPEEDS, ScanMode, Settings, clamp_preamp, clamp_scroll_speed,
+    gain_source,
 };
 use lune_engine::OutputDevice;
 
@@ -48,6 +49,10 @@ pub mod qobject {
         #[qproperty(bool, gapless, READ, WRITE = set_gapless, NOTIFY)]
         /// An index into `ReplayGainMode::ALL`: off, track, album, by order.
         #[qproperty(i32, replaygain_mode, cxx_name = "replayGainMode", READ, WRITE = set_replaygain_mode, NOTIFY)]
+        /// In dB, clamped to `minPreamp`..=`maxPreamp`.
+        #[qproperty(f64, replaygain_preamp, cxx_name = "replayGainPreamp", READ, WRITE = set_replaygain_preamp, NOTIFY)]
+        #[qproperty(f64, min_preamp, cxx_name = "minPreamp", READ, CONSTANT)]
+        #[qproperty(f64, max_preamp, cxx_name = "maxPreamp", READ, CONSTANT)]
         /// The startup scan is thorough; otherwise quick.
         #[qproperty(bool, thorough_startup_scan, cxx_name = "thoroughStartupScan", READ, WRITE = set_thorough_startup_scan, NOTIFY)]
         #[qproperty(bool, daily_thorough_scan, cxx_name = "dailyThoroughScan", READ, WRITE = set_daily_thorough_scan, NOTIFY)]
@@ -69,6 +74,9 @@ pub mod qobject {
 
         #[cxx_name = "setReplayGainMode"]
         fn set_replaygain_mode(self: Pin<&mut Preferences>, index: i32);
+
+        #[cxx_name = "setReplayGainPreamp"]
+        fn set_replaygain_preamp(self: Pin<&mut Preferences>, db: f64);
 
         #[cxx_name = "setThoroughStartupScan"]
         fn set_thorough_startup_scan(self: Pin<&mut Preferences>, thorough: bool);
@@ -100,6 +108,9 @@ pub struct PreferencesRust {
     output_ids: Vec<Option<String>>,
     gapless: bool,
     replaygain_mode: i32,
+    replaygain_preamp: f64,
+    min_preamp: f64,
+    max_preamp: f64,
     thorough_startup_scan: bool,
     daily_thorough_scan: bool,
     /// Only one listing runs at a time, so a sound server that never answers
@@ -122,6 +133,9 @@ impl Default for PreferencesRust {
             output_ids: Vec::new(),
             gapless: with_store(|store| store.settings().gapless),
             replaygain_mode: with_store(|store| mode_index(store.settings().replaygain)),
+            replaygain_preamp: with_store(|store| f64::from(store.settings().replaygain_preamp_db)),
+            min_preamp: f64::from(*PREAMP_DB.start()),
+            max_preamp: f64::from(*PREAMP_DB.end()),
             thorough_startup_scan: with_store(|store| {
                 store.settings().startup_scan == ScanMode::Thorough
             }),
@@ -181,6 +195,23 @@ impl qobject::Preferences {
             set!(self, replaygain_mode, replaygain_mode_changed, index);
             apply_replaygain();
         }
+        self.show_save_error(saved);
+    }
+
+    fn set_replaygain_preamp(mut self: Pin<&mut Self>, db: f64) {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "QML's number; the pre-amp is small"
+        )]
+        let db = clamp_preamp(db as f32);
+        let saved = save_setting(db, |s| &mut s.replaygain_preamp_db);
+        set!(
+            self,
+            replaygain_preamp,
+            replaygain_preamp_changed,
+            f64::from(db)
+        );
+        apply_replaygain();
         self.show_save_error(saved);
     }
 

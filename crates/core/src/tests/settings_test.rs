@@ -30,6 +30,7 @@ fn settings_survive_a_save_and_load_and_create_the_folder() {
         output_device: Some("alsa:hw:CARD=USB,DEV=0".to_owned()),
         gapless: false,
         replaygain: ReplayGainMode::Album,
+        replaygain_preamp_db: -3.5,
         startup_scan: ScanMode::Thorough,
         daily_thorough_scan: false,
         ..Settings::default()
@@ -214,6 +215,27 @@ fn the_replaygain_mode_loads_from_its_name_or_the_on_off_it_once_was() {
         let settings = Settings::load(&path).unwrap().unwrap();
         assert_eq!(settings.replaygain, mode, "{text}");
         assert_eq!(folders(&settings), ["/a"], "{text}");
+    }
+}
+
+#[test]
+fn a_replaygain_preamp_is_clamped_on_load_and_an_unreadable_one_is_0_db() {
+    let dir = TempDir::new();
+    let cases = [
+        ("replaygain_preamp_db = 4.5", 4.5),
+        ("replaygain_preamp_db = -6", -6.0),
+        ("replaygain_preamp_db = 99.0", 20.0),
+        ("replaygain_preamp_db = -inf", 0.0),
+        ("replaygain_preamp_db = nan", 0.0),
+        ("replaygain_preamp_db = \"loud\"", 0.0),
+    ];
+    for (text, db) in cases {
+        let path = dir.write(
+            "config.toml",
+            format!("library_folders = [\"/a\"]\n{text}\n").as_bytes(),
+        );
+        let settings = Settings::load(&path).unwrap().unwrap();
+        assert_eq!(settings.replaygain_preamp_db, db, "{text}");
     }
 }
 
