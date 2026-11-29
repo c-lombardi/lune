@@ -157,6 +157,14 @@ In the dev container there is no display, so `QT_QPA_PLATFORM=offscreen` is set 
 
 When stderr is not a terminal, Qt on Fedora sends its messages (including QML errors) to journald. Set `QT_FORCE_STDERR_LOGGING=1` to see them.
 
+### Launching a second time
+
+A second Lune on the same library asks the running one, over a local socket, to bring its window forward, and quits. If no answer arrives within a second (an older Lune, or a hung one), it shows the "Lune is already running" dialog instead. Window focus is up to the platform, so check by hand after changing `single_instance.*`. On each platform, start Lune and then launch it again, once with its window behind another and once with it minimized. The window should come forward with focus, and only one Lune process should be left running:
+
+- Fedora KDE (Wayland): from the app launcher, and from a terminal; also in the Flatpak.
+- Windows: from the Start menu or Explorer.
+- macOS: `Lune.app` from the Dock or Finder (macOS itself brings the running app forward), and the binary run directly.
+
 ## Benchmark the track list
 
 Generate a fake 100k-track library (no media files; the DB must be new or empty), then run the app's bench mode against it on a real display:

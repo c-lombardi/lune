@@ -46,6 +46,7 @@ fn main() -> std::io::Result<()> {
             "src/preferences.rs",
             "src/properties_model.rs",
             "src/queue_model.rs",
+            "src/single_instance.rs",
             "src/sources_model.rs",
             "src/track_selection.rs",
             "src/window_layout.rs",
@@ -54,6 +55,7 @@ fn main() -> std::io::Result<()> {
         // The app icon stays in packaging/, where the bundles take it from.
         .qrc("icon.qrc")
         .qt_module("Quick")
+        .qt_module("Network")
         .build();
     println!("cargo::rerun-if-changed=../../packaging/windows/lune.rc");
     println!("cargo::rerun-if-changed=../../packaging/windows/lune.ico");

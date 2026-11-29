@@ -146,6 +146,14 @@ fn resolved(db_path: &Path) -> PathBuf {
     }
 }
 
+/// The name a running app answers to for its library: one per library, as
+/// with the lock, so apps on other libraries never reach it. A digest keeps
+/// it short enough for a Unix socket path.
+pub fn instance_name(db_path: &Path) -> String {
+    let digest = blake3::hash(resolved(db_path).as_os_str().as_encoded_bytes());
+    format!("lune-{}", &digest.to_hex()[..16])
+}
+
 /// Held while this process uses the library; dropped, it lets another in.
 /// Two apps on one library would each save their own playlists and queue
 /// over the other's. The OS releases it when the process ends, even in a

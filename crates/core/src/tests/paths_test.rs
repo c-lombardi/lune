@@ -46,6 +46,24 @@ fn a_library_is_locked_until_its_holder_lets_go() {
     assert!(!db.exists(), "the lock never creates the DB");
 }
 
+#[test]
+fn each_library_answers_to_its_own_short_name() {
+    let dir = TempDir::new();
+    let names: Vec<String> = ["library.sqlite3", "other.sqlite3", "deep/library.sqlite3"]
+        .iter()
+        .map(|db| instance_name(&dir.path().join(db)))
+        .collect();
+    for name in &names {
+        assert!(name.len() <= 24 && name.is_ascii(), "{name:?}");
+    }
+    assert_ne!(names[0], names[1]);
+    assert_ne!(names[0], names[2]);
+    assert_eq!(
+        instance_name(&dir.path().join("library.sqlite3")),
+        instance_name(&dir.path().join("./library.sqlite3"))
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_library_reached_through_links_is_the_same_library() {
@@ -76,6 +94,7 @@ fn a_library_reached_through_links_is_the_same_library() {
                 matches!(lock_library(link), Err(CoreError::LibraryInUse(path)) if &path == link),
                 "{link:?}, made: {made}"
             );
+            assert_eq!(instance_name(link), instance_name(&db), "{link:?}");
         }
         drop(held);
         let held = lock_library(&links[3]).unwrap();

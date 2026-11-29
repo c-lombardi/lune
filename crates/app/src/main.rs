@@ -27,6 +27,7 @@ mod property;
 mod queue_model;
 mod selection;
 mod session;
+mod single_instance;
 mod sort_menu;
 mod sources_model;
 #[cfg(test)]
@@ -172,6 +173,11 @@ fn run(started: Instant) -> anyhow::Result<()> {
     let mut config = config_from(args, started)?;
     let (_lock, startup) = startup(lune_core::lock_library(&config.db_path));
     let in_use = startup == Startup::InUse;
+    if in_use && single_instance::bring_running_forward(&config.db_path) {
+        tracing::info!("brought the running Lune forward");
+        return Ok(());
+    }
+    let owns_library = startup == Startup::Normal;
     if let Startup::Unlocked(warning) = startup {
         config.lock_warning = Some(warning);
     }
@@ -210,6 +216,9 @@ fn run(started: Instant) -> anyhow::Result<()> {
     } else {
         MAIN_QML
     }));
+    if owns_library {
+        single_instance::listen(&crate::config().db_path);
+    }
 
     let Some(app_ref) = app.as_mut() else {
         anyhow::bail!("failed to create the Qt application");
