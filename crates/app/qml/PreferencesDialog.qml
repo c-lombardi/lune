@@ -220,21 +220,20 @@ Dialog {
             ComboBox {
                 id: replayGainMode
                 Layout.fillWidth: true
-                // In the order of ReplayGainMode::ALL.
-                model: [qsTr("Off"), qsTr("Track gain"), qsTr("Album gain"), qsTr("By playback order")]
+                model: Preferences.replayGainModes
                 currentIndex: Preferences.replayGainMode
                 onActivated: index => Preferences.replayGainMode = index
                 PlainToolTip {
                     visible: replayGainMode.hovered
                     width: Math.min(implicitWidth, 360)
-                    text: qsTr("Plays each track at the loudness its ReplayGain tags ask for, never so loud that it clips. By playback order plays album gain while the queue plays in order and track gain while it is shuffled. A track without the chosen gain uses the other one; one without either plays as it is.")
+                    text: qsTr("Plays each track at the loudness its ReplayGain tags ask for, never louder than its peak tag allows, so it doesn't clip. By playback order plays album gain while the queue plays in order and track gain while it is shuffled. A track without the chosen gain uses the other one; one without either plays as it is.")
                 }
             }
         }
 
         RowLayout {
             Layout.fillWidth: true
-            enabled: Preferences.replayGainMode !== 0
+            enabled: Preferences.replayGainOn
             Label {
                 text: qsTr("Pre-amp")
             }
@@ -252,7 +251,7 @@ Dialog {
                 PlainToolTip {
                     visible: preampSlider.hovered
                     width: Math.min(implicitWidth, 360)
-                    text: qsTr("Raises or lowers tracks that have ReplayGain tags, still never so loud that they clip.")
+                    text: qsTr("Raises or lowers tracks that have ReplayGain tags. A track is raised only as far as its peak tag allows, so it doesn't clip; one without a peak tag is never raised above how it was recorded.")
                 }
             }
             Label {
@@ -262,15 +261,15 @@ Dialog {
 
         RowLayout {
             Layout.fillWidth: true
-            enabled: Preferences.replayGainMode !== 0
+            enabled: Preferences.replayGainOn
             Label {
                 text: qsTr("Without tags")
             }
             Slider {
                 id: untaggedSlider
                 Layout.fillWidth: true
-                from: Preferences.minPreamp
-                to: Preferences.maxPreamp
+                from: Preferences.minUntagged
+                to: Preferences.maxUntagged
                 stepSize: 0.5
                 snapMode: Slider.SnapAlways
                 value: Preferences.replayGainUntagged
@@ -280,7 +279,7 @@ Dialog {
                 PlainToolTip {
                     visible: untaggedSlider.hovered
                     width: Math.min(implicitWidth, 360)
-                    text: qsTr("Raises or lowers tracks without ReplayGain tags, so they don't stand out next to the adjusted ones.")
+                    text: qsTr("Lowers tracks without ReplayGain tags, so they don't stand out next to the adjusted ones. They have no peak to go by, so they are never raised.")
                 }
             }
             Label {

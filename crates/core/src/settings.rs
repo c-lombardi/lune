@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CoreError, ReplayGainMode, Result, ScanMode, clamp_preamp};
+use crate::{CoreError, PREAMP_DB, ReplayGainMode, Result, ScanMode, UNTAGGED_DB, clamp_db};
 
 const FOLDERS_KEY: &str = "library_folders";
 
@@ -43,7 +43,8 @@ pub struct Settings {
     /// clamped on load.
     pub replaygain_preamp_db: f32,
     /// The gain, in dB, of a track without ReplayGain tags while ReplayGain
-    /// is on. Clamped like [`Settings::replaygain_preamp_db`].
+    /// is on. Always within [`UNTAGGED_DB`](crate::UNTAGGED_DB), clamped on
+    /// load.
     pub replaygain_untagged_db: f32,
     /// How the library folders are scanned at launch.
     pub startup_scan: ScanMode,
@@ -108,8 +109,8 @@ impl Settings {
             tracing::warn!(key, "unknown setting is ignored");
         }
         settings.set_scroll_speed(settings.scroll_speed);
-        settings.replaygain_preamp_db = clamp_preamp(settings.replaygain_preamp_db);
-        settings.replaygain_untagged_db = clamp_preamp(settings.replaygain_untagged_db);
+        settings.replaygain_preamp_db = clamp_db(settings.replaygain_preamp_db, &PREAMP_DB);
+        settings.replaygain_untagged_db = clamp_db(settings.replaygain_untagged_db, &UNTAGGED_DB);
         Ok(Some(settings))
     }
 

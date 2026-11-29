@@ -41,7 +41,8 @@ pub use paths::{
 pub use query::{AlbumRow, LibraryStats, ListTrack, MissingTrack, TrackProperties};
 pub use queue::{Queue, QueueCursor, QueueItem, QueueSnapshot, Repeat, SlotId, TrackRef};
 pub use replaygain::{
-    GainSource, Gains, PREAMP_DB, ReplayGain, ReplayGainMode, Unity, clamp_preamp, gain_source,
+    GainSource, Gains, PREAMP_DB, PreferredGain, ReplayGain, ReplayGainMode, UNTAGGED_DB, Unity,
+    clamp_db, gain_source,
 };
 pub use scan::{
     FolderScan, LeftOut, LeftOutCounts, LeftOutReason, ScanMode, ScanProgress, ScanReport,

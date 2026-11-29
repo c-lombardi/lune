@@ -101,9 +101,8 @@ pub(crate) fn move_picked<T>(items: &mut Vec<T>, picked: impl Fn(usize, &T) -> b
     *items = rest.into_iter().map(|(_, item)| item).collect();
 }
 
-/// Each item's track id, in order, with its path while the track is still in
-/// the library (`None` once it has been deleted).
-/// Each item's track id, and its track while the library holds it.
+/// Each item's track id, in order, with its track while the library still
+/// holds it (`None` once it has been deleted).
 pub(crate) fn load_items(conn: &Connection, id: ListId) -> Result<Vec<(i64, Option<TrackRef>)>> {
     let mut stmt = conn.prepare(
         "SELECT i.track_id, t.path,

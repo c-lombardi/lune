@@ -60,6 +60,27 @@ impl ReplayGainMode {
     }
 }
 
+/// The gain [`ReplayGain`] plays at, as [`ReplayGainMode`] has it while on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreferredGain {
+    Track,
+    Album,
+    /// Album gain in order, track gain shuffled.
+    ByOrder,
+}
+
+impl ReplayGainMode {
+    /// `None` while off.
+    pub fn preferred(self) -> Option<PreferredGain> {
+        match self {
+            Self::Off => None,
+            Self::Track => Some(PreferredGain::Track),
+            Self::Album => Some(PreferredGain::Album),
+            Self::ByOrder => Some(PreferredGain::ByOrder),
+        }
+    }
+}
+
 /// Reads the setting as a mode, or as the on/off it was before modes: on
 /// played the track gain.
 pub(crate) fn deserialize_mode<'de, D: Deserializer<'de>>(
@@ -78,24 +99,28 @@ pub(crate) fn deserialize_mode<'de, D: Deserializer<'de>>(
     })
 }
 
-/// What a pre-amp can be set to, in dB.
+/// What the pre-amp for tracks with ReplayGain tags can be set to, in dB.
 pub const PREAMP_DB: RangeInclusive<f32> = -20.0..=20.0;
 
-/// Into [`PREAMP_DB`]; a value that isn't a number is 0 dB.
-pub fn clamp_preamp(db: f32) -> f32 {
+/// What the gain of tracks without them can be set to, in dB. Without a
+/// peak to go by, raising them could clip.
+pub const UNTAGGED_DB: RangeInclusive<f32> = -20.0..=0.0;
+
+/// Into `range`; a value that isn't a number is 0 dB.
+pub fn clamp_db(db: f32, range: &RangeInclusive<f32>) -> f32 {
     if db.is_finite() {
-        db.clamp(*PREAMP_DB.start(), *PREAMP_DB.end())
+        db.clamp(*range.start(), *range.end())
     } else {
         0.0
     }
 }
 
-/// Plays at the gain `mode` picks, or the other one when the track has no
-/// such tag, raised by `preamp_db`, and never past full scale at that gain's
-/// peak, since Lune has no limiter. A track without either gain plays at
-/// `untagged_db`.
+/// Plays at the gain `preferred` picks, or the other one when the track has
+/// no such tag, raised by `preamp_db`. Lune has no limiter, so it never plays
+/// past full scale: at most to that gain's peak, or as it is without a peak
+/// to go by. A track without either gain plays at `untagged_db`.
 pub struct ReplayGain {
-    pub mode: ReplayGainMode,
+    pub preferred: PreferredGain,
     pub preamp_db: f32,
     pub untagged_db: f32,
 }
@@ -104,28 +129,28 @@ impl GainSource for ReplayGain {
     fn gain(&self, gains: &Gains, shuffled: bool) -> f32 {
         let track = (gains.track_gain, gains.track_peak);
         let album = (gains.album_gain, gains.album_peak);
-        let (first, second) = match self.mode {
-            ReplayGainMode::Off => return 1.0,
-            ReplayGainMode::Track => (track, album),
-            ReplayGainMode::Album => (album, track),
-            ReplayGainMode::ByOrder if shuffled => (track, album),
-            ReplayGainMode::ByOrder => (album, track),
+        let (first, second) = match self.preferred {
+            PreferredGain::Track => (track, album),
+            PreferredGain::Album => (album, track),
+            PreferredGain::ByOrder if shuffled => (track, album),
+            PreferredGain::ByOrder => (album, track),
         };
         let (db, peak) = match (first, second) {
             ((Some(db), peak), _) | (_, (Some(db), peak)) => (db + self.preamp_db, peak),
             _ => (self.untagged_db, None),
         };
-        let limit = peak.map_or(f32::INFINITY, f32::recip);
+        // A peak of 0 would allow any gain.
+        let limit = peak.filter(|&p| p > 0.0).map_or(1.0, f32::recip);
         10f32.powf(db / 20.0).min(limit)
     }
 }
 
 /// [`Unity`] with ReplayGain off, else [`ReplayGain`].
 pub fn gain_source(settings: &Settings) -> Arc<dyn GainSource> {
-    match settings.replaygain {
-        ReplayGainMode::Off => Arc::new(Unity),
-        mode => Arc::new(ReplayGain {
-            mode,
+    match settings.replaygain.preferred() {
+        None => Arc::new(Unity),
+        Some(preferred) => Arc::new(ReplayGain {
+            preferred,
             preamp_db: settings.replaygain_preamp_db,
             untagged_db: settings.replaygain_untagged_db,
         }),

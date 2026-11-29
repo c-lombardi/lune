@@ -113,6 +113,28 @@ fn a_loaded_queue_carries_each_tracks_replaygain_as_the_library_holds_it() {
     assert_eq!(gains, [tagged, Gains::default(), tagged]);
 }
 
+#[test]
+fn refreshed_gains_reach_every_queued_slot_of_a_track_the_library_still_lists() {
+    let mut queue = queue_of([1, 2, 1, 3], 0);
+    let tagged = Gains {
+        track_gain: Some(-6.0),
+        ..Gains::default()
+    };
+    let lookup = |id| match id {
+        1 => Some(tagged),
+        2 => Some(Gains::default()),
+        _ => None,
+    };
+    assert!(queue.refresh_gains(lookup));
+    let gains: Vec<Gains> = queue.items().iter().map(|item| item.replaygain).collect();
+    assert_eq!(gains, [tagged, Gains::default(), tagged, Gains::default()]);
+    assert!(
+        !queue.refresh_gains(lookup),
+        "nothing changed the second time"
+    );
+    assert_eq!(ids(&queue), [1, 2, 1, 3]);
+}
+
 #[derive(Debug, Clone)]
 enum Op {
     Replace(Vec<i64>, usize),

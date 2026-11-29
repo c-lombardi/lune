@@ -24,7 +24,7 @@ use lune_engine::{EntryId, OutputKind, PlaybackState, Player, PlayerConfig};
 use self::opening::{Finished, Opening, Resume, resume_from};
 use self::volume::Volume;
 use crate::media_controls::{self, MediaCommand, MediaControls, NowPlaying, Playback};
-use crate::preferences::{apply_replaygain, with_store};
+use crate::preferences::with_store;
 use crate::property::set;
 use crate::selection::{Selection, index, queue_slots, selected_tracks, selection};
 use crate::session::{self, Change, Save};
@@ -258,7 +258,6 @@ fn close(player: Player) -> Option<JoinHandle<()>> {
 
 impl cxx_qt::Initialize for qobject::PlayerController {
     fn initialize(mut self: Pin<&mut Self>) {
-        apply_replaygain();
         self.as_mut().open_output(None);
         let fast = Arc::clone(&self.poll_fast);
         let interval = move || {
@@ -786,7 +785,16 @@ impl qobject::PlayerController {
     /// changes).
     fn refresh(mut self: Pin<&mut Self>) {
         self.as_mut().show_modes();
-        self.update_now_playing();
+        self.as_mut().update_now_playing();
+        // A rescan may have read new ReplayGain tags for queued tracks.
+        let Some(catalog) = session::catalog() else {
+            return;
+        };
+        let changed = session::lock_queue()
+            .refresh_gains(|id| catalog.by_id(id).map(|track| track.replaygain));
+        if changed && let Some(player) = &self.player {
+            regain(player);
+        }
     }
 
     fn show_modes(mut self: Pin<&mut Self>) {

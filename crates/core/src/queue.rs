@@ -69,7 +69,8 @@ pub struct QueueItem {
     pub slot: SlotId,
     pub track_id: i64,
     pub path: PathBuf,
-    /// As the library held it when the track was queued.
+    /// As the library held it when the track was queued, or at its last
+    /// [`Queue::refresh_gains`].
     pub replaygain: Gains,
 }
 
@@ -182,6 +183,21 @@ impl Queue {
             (Some(item), Some((slot, position))) if item.slot == slot => position,
             _ => Duration::ZERO,
         }
+    }
+
+    /// Takes each item's gains from `gains_of` its track id, which is `None`
+    /// for a track the library no longer lists. Returns whether any changed.
+    pub fn refresh_gains(&mut self, gains_of: impl Fn(i64) -> Option<Gains>) -> bool {
+        let mut changed = false;
+        for item in &mut self.items {
+            if let Some(gains) = gains_of(item.track_id)
+                && gains != item.replaygain
+            {
+                item.replaygain = gains;
+                changed = true;
+            }
+        }
+        changed
     }
 
     pub fn set_resume_position(&mut self, slot: SlotId, position: Duration) {

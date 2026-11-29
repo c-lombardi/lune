@@ -31,7 +31,7 @@ fn settings_survive_a_save_and_load_and_create_the_folder() {
         gapless: false,
         replaygain: ReplayGainMode::Album,
         replaygain_preamp_db: -3.5,
-        replaygain_untagged_db: 2.0,
+        replaygain_untagged_db: -2.0,
         startup_scan: ScanMode::Thorough,
         daily_thorough_scan: false,
         ..Settings::default()
@@ -220,30 +220,28 @@ fn the_replaygain_mode_loads_from_its_name_or_the_on_off_it_once_was() {
 }
 
 #[test]
-fn replaygain_preamps_are_clamped_on_load_and_an_unreadable_one_is_0_db() {
+fn replaygain_db_settings_are_clamped_on_load_and_an_unreadable_one_is_0_db() {
     let dir = TempDir::new();
     let cases = [
-        ("replaygain_preamp_db = 4.5", 4.5),
-        ("replaygain_preamp_db = -6", -6.0),
-        ("replaygain_preamp_db = 99.0", 20.0),
-        ("replaygain_preamp_db = -inf", 0.0),
-        ("replaygain_preamp_db = nan", 0.0),
-        ("replaygain_preamp_db = \"loud\"", 0.0),
+        ("4.5", 4.5, 0.0),
+        ("-6", -6.0, -6.0),
+        ("99.0", 20.0, 0.0),
+        ("-99.0", -20.0, -20.0),
+        ("-inf", 0.0, 0.0),
+        ("nan", 0.0, 0.0),
+        ("\"loud\"", 0.0, 0.0),
     ];
-    for (text, db) in cases {
+    for (value, preamp, untagged) in cases {
         let path = dir.write(
             "config.toml",
-            format!("library_folders = [\"/a\"]\n{text}\n").as_bytes(),
+            format!(
+                "library_folders = [\"/a\"]\nreplaygain_preamp_db = {value}\nreplaygain_untagged_db = {value}\n"
+            )
+            .as_bytes(),
         );
         let settings = Settings::load(&path).unwrap().unwrap();
-        assert_eq!(settings.replaygain_preamp_db, db, "{text}");
-        let untagged = text.replace("replaygain_preamp_db", "replaygain_untagged_db");
-        let path = dir.write(
-            "config.toml",
-            format!("library_folders = [\"/a\"]\n{untagged}\n").as_bytes(),
-        );
-        let settings = Settings::load(&path).unwrap().unwrap();
-        assert_eq!(settings.replaygain_untagged_db, db, "{untagged}");
+        assert_eq!(settings.replaygain_preamp_db, preamp, "{value}");
+        assert_eq!(settings.replaygain_untagged_db, untagged, "{value}");
     }
 }
 

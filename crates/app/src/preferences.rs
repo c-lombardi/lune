@@ -8,14 +8,15 @@
 )]
 
 use std::cell::RefCell;
+use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::pin::Pin;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
 use lune_core::{
-    PREAMP_DB, ReplayGainMode, SCROLL_SPEEDS, ScanMode, Settings, clamp_preamp, clamp_scroll_speed,
-    gain_source,
+    PREAMP_DB, ReplayGainMode, SCROLL_SPEEDS, ScanMode, Settings, UNTAGGED_DB, clamp_db,
+    clamp_scroll_speed, gain_source,
 };
 use lune_engine::OutputDevice;
 
@@ -47,13 +48,25 @@ pub mod qobject {
         #[qproperty(QStringList, output_devices, cxx_name = "outputDevices", READ, NOTIFY)]
         #[qproperty(i32, output_device, cxx_name = "outputDevice", READ, WRITE = set_output_device, NOTIFY)]
         #[qproperty(bool, gapless, READ, WRITE = set_gapless, NOTIFY)]
-        /// An index into `ReplayGainMode::ALL`: off, track, album, by order.
+        /// What `replayGainMode` picks from.
+        #[qproperty(
+            QStringList,
+            replaygain_modes,
+            cxx_name = "replayGainModes",
+            READ,
+            CONSTANT
+        )]
         #[qproperty(i32, replaygain_mode, cxx_name = "replayGainMode", READ, WRITE = set_replaygain_mode, NOTIFY)]
-        /// In dB, clamped to `minPreamp`..=`maxPreamp`, as is `replayGainUntagged`.
+        /// Whether `replayGainMode` is one other than off.
+        #[qproperty(bool, replaygain_on, cxx_name = "replayGainOn", READ, NOTIFY)]
+        /// In dB, clamped to `minPreamp`..=`maxPreamp`.
         #[qproperty(f64, replaygain_preamp, cxx_name = "replayGainPreamp", READ, WRITE = set_replaygain_preamp, NOTIFY)]
-        #[qproperty(f64, replaygain_untagged, cxx_name = "replayGainUntagged", READ, WRITE = set_replaygain_untagged, NOTIFY)]
         #[qproperty(f64, min_preamp, cxx_name = "minPreamp", READ, CONSTANT)]
         #[qproperty(f64, max_preamp, cxx_name = "maxPreamp", READ, CONSTANT)]
+        /// In dB, clamped to `minUntagged`..=`maxUntagged`.
+        #[qproperty(f64, replaygain_untagged, cxx_name = "replayGainUntagged", READ, WRITE = set_replaygain_untagged, NOTIFY)]
+        #[qproperty(f64, min_untagged, cxx_name = "minUntagged", READ, CONSTANT)]
+        #[qproperty(f64, max_untagged, cxx_name = "maxUntagged", READ, CONSTANT)]
         /// The startup scan is thorough; otherwise quick.
         #[qproperty(bool, thorough_startup_scan, cxx_name = "thoroughStartupScan", READ, WRITE = set_thorough_startup_scan, NOTIFY)]
         #[qproperty(bool, daily_thorough_scan, cxx_name = "dailyThoroughScan", READ, WRITE = set_daily_thorough_scan, NOTIFY)]
@@ -111,11 +124,15 @@ pub struct PreferencesRust {
     /// The device each of `output_devices` names; `None` is the default.
     output_ids: Vec<Option<String>>,
     gapless: bool,
+    replaygain_modes: QStringList,
     replaygain_mode: i32,
+    replaygain_on: bool,
     replaygain_preamp: f64,
-    replaygain_untagged: f64,
     min_preamp: f64,
     max_preamp: f64,
+    replaygain_untagged: f64,
+    min_untagged: f64,
+    max_untagged: f64,
     thorough_startup_scan: bool,
     daily_thorough_scan: bool,
     /// Only one listing runs at a time, so a sound server that never answers
@@ -137,13 +154,20 @@ impl Default for PreferencesRust {
             output_device: 0,
             output_ids: Vec::new(),
             gapless: with_store(|store| store.settings().gapless),
+            replaygain_modes: ReplayGainMode::ALL
+                .iter()
+                .map(|&mode| QString::from(mode_label(mode)))
+                .collect(),
             replaygain_mode: with_store(|store| mode_index(store.settings().replaygain)),
+            replaygain_on: with_store(|store| store.settings().replaygain != ReplayGainMode::Off),
             replaygain_preamp: with_store(|store| f64::from(store.settings().replaygain_preamp_db)),
             replaygain_untagged: with_store(|store| {
                 f64::from(store.settings().replaygain_untagged_db)
             }),
             min_preamp: f64::from(*PREAMP_DB.start()),
             max_preamp: f64::from(*PREAMP_DB.end()),
+            min_untagged: f64::from(*UNTAGGED_DB.start()),
+            max_untagged: f64::from(*UNTAGGED_DB.end()),
             thorough_startup_scan: with_store(|store| {
                 store.settings().startup_scan == ScanMode::Thorough
             }),
@@ -201,14 +225,15 @@ impl qobject::Preferences {
         let index = mode_index(mode);
         if index != self.replaygain_mode {
             set!(self, replaygain_mode, replaygain_mode_changed, index);
-            apply_replaygain();
-            session::replaygain_changed();
+            let on = mode != ReplayGainMode::Off;
+            set!(self, replaygain_on, replaygain_on_changed, on);
+            replaygain_changed();
         }
         self.show_save_error(saved);
     }
 
     fn set_replaygain_preamp(mut self: Pin<&mut Self>, db: f64) {
-        let db = preamp_from_qml(db);
+        let db = db_from_qml(db, &PREAMP_DB);
         let saved = save_setting(db, |s| &mut s.replaygain_preamp_db);
         if f64::from(db) != self.replaygain_preamp {
             set!(
@@ -217,14 +242,13 @@ impl qobject::Preferences {
                 replaygain_preamp_changed,
                 f64::from(db)
             );
-            apply_replaygain();
-            session::replaygain_changed();
+            replaygain_changed();
         }
         self.show_save_error(saved);
     }
 
     fn set_replaygain_untagged(mut self: Pin<&mut Self>, db: f64) {
-        let db = preamp_from_qml(db);
+        let db = db_from_qml(db, &UNTAGGED_DB);
         let saved = save_setting(db, |s| &mut s.replaygain_untagged_db);
         if f64::from(db) != self.replaygain_untagged {
             set!(
@@ -233,8 +257,7 @@ impl qobject::Preferences {
                 replaygain_untagged_changed,
                 f64::from(db)
             );
-            apply_replaygain();
-            session::replaygain_changed();
+            replaygain_changed();
         }
         self.show_save_error(saved);
     }
@@ -441,26 +464,43 @@ thread_local! {
     static STORE: RefCell<Option<Store>> = const { RefCell::new(None) };
 }
 
-fn preamp_from_qml(db: f64) -> f32 {
+fn db_from_qml(db: f64, range: &RangeInclusive<f32>) -> f32 {
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "QML's number; a pre-amp is small"
+        reason = "QML's number; the range is small"
     )]
-    clamp_preamp(db as f32)
+    clamp_db(db as f32, range)
+}
+
+fn mode_label(mode: ReplayGainMode) -> &'static str {
+    match mode {
+        ReplayGainMode::Off => "Off",
+        ReplayGainMode::Track => "Track gain",
+        ReplayGainMode::Album => "Album gain",
+        ReplayGainMode::ByOrder => "By playback order",
+    }
 }
 
 fn mode_index(mode: ReplayGainMode) -> i32 {
     i32::try_from(mode.index()).unwrap_or(0)
 }
 
-/// Entries made from now on play as the ReplayGain setting says.
-pub fn apply_replaygain() {
+/// After a ReplayGain setting changed: entries are made with the new gains,
+/// and the player is told.
+fn replaygain_changed() {
     session::set_gain_source(with_store(|store| gain_source(store.settings())));
+    session::replaygain_changed();
 }
 
+/// Loading the settings installs the gain source they ask for, so every
+/// entry, made once the settings are known, plays at it.
 pub fn with_store<R>(f: impl FnOnce(&mut Store) -> R) -> R {
     STORE.with_borrow_mut(|store| {
-        f(store.get_or_insert_with(|| Store::load(crate::config().config_path.clone())))
+        f(store.get_or_insert_with(|| {
+            let store = Store::load(crate::config().config_path.clone());
+            session::set_gain_source(gain_source(store.settings()));
+            store
+        }))
     })
 }
 
