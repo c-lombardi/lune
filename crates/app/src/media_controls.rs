@@ -63,7 +63,7 @@ pub fn system(
     };
     let config = PlatformConfig {
         display_name: "Lune",
-        dbus_name: "lune",
+        dbus_name: "io.github.fritojay.Lune",
         #[cfg(windows)]
         hwnd: Some(window.hwnd()),
         #[cfg(not(windows))]

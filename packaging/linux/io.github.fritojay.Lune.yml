@@ -18,8 +18,8 @@ finish-args:
   - --filesystem=/run/media:ro
   - --filesystem=/media:ro
   - --filesystem=/mnt:ro
-  # MPRIS (media_controls.rs registers dbus_name "lune").
-  - --own-name=org.mpris.MediaPlayer2.lune
+  # MPRIS (media_controls.rs registers dbus_name, the app id).
+  - --own-name=org.mpris.MediaPlayer2.io.github.fritojay.Lune
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin
   env:
