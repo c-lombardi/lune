@@ -40,7 +40,7 @@ pub use paths::{
 };
 pub use query::{AlbumRow, LibraryStats, ListTrack, MissingTrack, TrackProperties};
 pub use queue::{Queue, QueueCursor, QueueItem, QueueSnapshot, Repeat, SlotId, TrackRef};
-pub use replaygain::Gains;
+pub use replaygain::{GainSource, Gains, ReplayGain, Unity, gain_source};
 pub use scan::{
     FolderScan, LeftOut, LeftOutCounts, LeftOutReason, ScanMode, ScanProgress, ScanReport,
     tracks_outside,

@@ -1,10 +1,17 @@
 use std::path::PathBuf;
 
-use lune_core::Grouping;
+use lune_core::{Gains, Grouping, ListTrack};
 use proptest::prelude::*;
 
 use super::*;
 use crate::test_util::list_track;
+
+fn gains(track_gain: f32) -> Gains {
+    Gains {
+        track_gain: Some(track_gain),
+        ..Gains::default()
+    }
+}
 
 fn queued(track_ids: &[i64]) -> Vec<QueueItem> {
     (0..)
@@ -13,6 +20,7 @@ fn queued(track_ids: &[i64]) -> Vec<QueueItem> {
             slot: SlotId(slot),
             track_id,
             path: PathBuf::from(format!("queued {track_id}")),
+            replaygain: gains(-(track_id as f32)),
         })
         .collect()
 }
@@ -26,7 +34,13 @@ proptest! {
         rows in prop::collection::vec(prop_oneof![-2..9i32, Just(i32::MAX)], 0..8),
     ) {
         let catalog = Catalog::new(
-            (1..).zip(&albums).map(|(id, &album)| list_track(id, album, None)).collect(),
+            (1..)
+                .zip(&albums)
+                .map(|(id, &album)| ListTrack {
+                    replaygain: gains(id as f32),
+                    ..list_track(id, album, None)
+                })
+                .collect(),
         );
         let view = catalog.view(Grouping::AlbumArtist, &lune_core::TrackFilter::All);
         let queue = queued(&queue);
@@ -38,13 +52,21 @@ proptest! {
                 .filter(|(row, _)| rows(*row))
                 .map(|(_, &i)| {
                     let track = catalog.track(i).unwrap();
-                    TrackRef { id: track.id, path: track.path.clone() }
+                    TrackRef {
+                        id: track.id,
+                        path: track.path.clone(),
+                        replaygain: gains(track.id as f32),
+                    }
                 })
                 .collect(),
             _ => (0..)
                 .zip(&queue)
                 .filter(|(row, _)| rows(*row))
-                .map(|(_, item)| TrackRef { id: item.track_id, path: item.path.clone() })
+                .map(|(_, item)| TrackRef {
+                    id: item.track_id,
+                    path: item.path.clone(),
+                    replaygain: gains(-(item.track_id as f32)),
+                })
                 .collect(),
         };
         prop_assert_eq!(selection.tracks(&catalog, &view, &queue), expected);

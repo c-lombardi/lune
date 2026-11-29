@@ -8,18 +8,19 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, named_params};
 
-use crate::Result;
 use crate::lists::{self, ListId};
+use crate::{Gains, Result};
 
 /// One slot in the queue. The same track can be queued more than once, each
 /// time in its own slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SlotId(pub u64);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TrackRef {
     pub id: i64,
     pub path: PathBuf,
+    pub replaygain: Gains,
 }
 
 /// What plays after the end of a track.
@@ -63,11 +64,13 @@ impl Repeat {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct QueueItem {
     pub slot: SlotId,
     pub track_id: i64,
     pub path: PathBuf,
+    /// As the library held it when the track was queued.
+    pub replaygain: Gains,
 }
 
 #[derive(Debug, Clone)]
@@ -420,15 +423,22 @@ impl Queue {
     fn new_items(&mut self, tracks: impl IntoIterator<Item = TrackRef>) -> Vec<QueueItem> {
         tracks
             .into_iter()
-            .map(|TrackRef { id, path }| {
-                let slot = SlotId(self.next_slot);
-                self.next_slot += 1;
-                QueueItem {
-                    slot,
-                    track_id: id,
-                    path,
-                }
-            })
+            .map(
+                |TrackRef {
+                     id,
+                     path,
+                     replaygain,
+                 }| {
+                    let slot = SlotId(self.next_slot);
+                    self.next_slot += 1;
+                    QueueItem {
+                        slot,
+                        track_id: id,
+                        path,
+                        replaygain,
+                    }
+                },
+            )
             .collect()
     }
 
@@ -526,15 +536,15 @@ pub(crate) fn load(conn: &Connection) -> Result<Queue> {
         .unwrap_or((None, false, 0, 0));
     let mut tracks = Vec::new();
     let mut new_cursor = None;
-    for (position, (track_id, path)) in lists::load_items(conn, ListId::QUEUE)?
+    for (position, (_, track)) in lists::load_items(conn, ListId::QUEUE)?
         .into_iter()
         .enumerate()
     {
-        let Some(path) = path else { continue };
+        let Some(track) = track else { continue };
         if Some(position as i64) == cursor {
             new_cursor = Some(tracks.len());
         }
-        tracks.push(TrackRef { id: track_id, path });
+        tracks.push(track);
     }
     let resume = Duration::from_millis(u64::try_from(resume_ms).unwrap_or(0));
     Ok(Queue::restore(

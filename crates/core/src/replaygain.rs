@@ -1,6 +1,9 @@
 //! ReplayGain values as tags written by other programs give them. Lune only
 //! reads these tags: it never analyses audio or writes tags.
 
+use std::sync::Arc;
+
+use crate::Settings;
 use crate::tag_details::TagEntry;
 
 /// Gains are in dB against ReplayGain's -18 LUFS reference; peaks are linear.
@@ -10,6 +13,44 @@ pub struct Gains {
     pub track_peak: Option<f32>,
     pub album_gain: Option<f32>,
     pub album_peak: Option<f32>,
+}
+
+/// Chooses the linear gain each track plays at.
+pub trait GainSource: Send + Sync {
+    /// `shuffled`: whether the queue plays in shuffled order.
+    fn gain(&self, gains: &Gains, shuffled: bool) -> f32;
+}
+
+/// Plays every track as it is.
+pub struct Unity;
+
+impl GainSource for Unity {
+    fn gain(&self, _: &Gains, _: bool) -> f32 {
+        1.0
+    }
+}
+
+/// Plays at the track gain, never past full scale at the track's peak, since
+/// Lune has no limiter. A track without a track gain plays as it is.
+pub struct ReplayGain;
+
+impl GainSource for ReplayGain {
+    fn gain(&self, gains: &Gains, _: bool) -> f32 {
+        let Some(db) = gains.track_gain else {
+            return 1.0;
+        };
+        let limit = gains.track_peak.map_or(f32::INFINITY, f32::recip);
+        10f32.powf(db / 20.0).min(limit)
+    }
+}
+
+/// [`ReplayGain`] with the setting on, else [`Unity`].
+pub fn gain_source(settings: &Settings) -> Arc<dyn GainSource> {
+    if settings.replaygain {
+        Arc::new(ReplayGain)
+    } else {
+        Arc::new(Unity)
+    }
 }
 
 /// R128 gains are against -23 LUFS, 5 dB below ReplayGain's reference.

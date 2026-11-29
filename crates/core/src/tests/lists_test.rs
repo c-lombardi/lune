@@ -160,11 +160,16 @@ proptest! {
             .unwrap();
         }
 
-        let expected: Vec<(i64, Option<PathBuf>)> = track_ids
+        let expected: Vec<(i64, Option<TrackRef>)> = track_ids
             .iter()
             .map(|&id| {
                 let in_library = LIBRARY.contains(&id) && !forgotten.contains(&id);
-                (id, in_library.then(|| PathBuf::from(format!("{id}.mp3"))))
+                let track = TrackRef {
+                    id,
+                    path: PathBuf::from(format!("{id}.mp3")),
+                    replaygain: Gains::default(),
+                };
+                (id, in_library.then_some(track))
             })
             .collect();
         prop_assert_eq!(load_items(&conn, ListId::QUEUE).unwrap(), expected);

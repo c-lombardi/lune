@@ -35,6 +35,8 @@ pub struct Settings {
     /// Off: each track plays out to its end before the next one is opened,
     /// which leaves a short gap between them.
     pub gapless: bool,
+    /// Plays tracks at the loudness their ReplayGain tags ask for.
+    pub replaygain: bool,
     /// How the library folders are scanned at launch.
     pub startup_scan: ScanMode,
     /// Makes the launch scan of a folder thorough when it hasn't had a
@@ -59,6 +61,7 @@ impl Default for Settings {
             scroll_speed: DEFAULT_SCROLL_SPEED,
             output_device: None,
             gapless: true,
+            replaygain: false,
             startup_scan: ScanMode::Quick,
             daily_thorough_scan: true,
             folders_listed: true,

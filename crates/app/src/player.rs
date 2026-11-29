@@ -24,7 +24,7 @@ use lune_engine::{EntryId, OutputKind, PlaybackState, Player, PlayerConfig};
 use self::opening::{Finished, Opening, Resume, resume_from};
 use self::volume::Volume;
 use crate::media_controls::{self, MediaCommand, MediaControls, NowPlaying, Playback};
-use crate::preferences::with_store;
+use crate::preferences::{apply_replaygain, with_store};
 use crate::property::set;
 use crate::selection::{Selection, index, queue_slots, selected_tracks, selection};
 use crate::session::{self, Change, Save};
@@ -258,6 +258,7 @@ fn close(player: Player) -> Option<JoinHandle<()>> {
 
 impl cxx_qt::Initialize for qobject::PlayerController {
     fn initialize(mut self: Pin<&mut Self>) {
+        apply_replaygain();
         self.as_mut().open_output(None);
         let fast = Arc::clone(&self.poll_fast);
         let interval = move || {
@@ -313,9 +314,12 @@ impl qobject::PlayerController {
         let Some(tracks) = selected_tracks(&Selection::View(every_row)) else {
             return;
         };
-        let entry = session::lock_queue()
+        let mut queue = session::lock_queue();
+        let shuffled = queue.shuffle();
+        let entry = queue
             .replace(tracks, start)
-            .map(session::entry);
+            .map(|item| session::entry(item, shuffled));
+        drop(queue);
         self.as_mut().forget_resume();
         if let (Some(entry), Some(player)) = (entry, &self.player) {
             log_err(player.play(entry));
@@ -332,7 +336,8 @@ impl qobject::PlayerController {
                 .map(|item| item.slot)
                 .and_then(|slot| {
                     queue.set_current(slot);
-                    queue.current().map(session::entry)
+                    let shuffled = queue.shuffle();
+                    queue.current().map(|item| session::entry(item, shuffled))
                 })
         };
         self.as_mut().forget_resume();
@@ -470,7 +475,9 @@ impl qobject::PlayerController {
             {
                 queue.set_current(slot);
             }
-            (queue.current().map(session::entry), queue.resume_position())
+            let shuffled = queue.shuffle();
+            let entry = queue.current().map(|item| session::entry(item, shuffled));
+            (entry, queue.resume_position())
         };
         if let Some(entry) = entry {
             log_err(player.play_from(entry, resume));
@@ -737,11 +744,12 @@ impl qobject::PlayerController {
         let item = {
             let mut queue = session::lock_queue();
             queue.set_resume_position(slot, position);
+            let shuffled = queue.shuffle();
             queue
                 .items()
                 .iter()
                 .find(|item| item.slot == slot)
-                .map(session::entry)
+                .map(|item| session::entry(item, shuffled))
         };
         if playing && let (Some(item), Some(player)) = (item, &self.player) {
             log_err(player.play_from(item, position));

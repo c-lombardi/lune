@@ -130,7 +130,75 @@ fn every_field_is_read_from_its_own_key() {
     assert_eq!(Gains::from_tags(&[]), Gains::default());
 }
 
+fn tagged(track_gain: Option<f32>, track_peak: Option<f32>) -> Gains {
+    Gains {
+        track_gain,
+        track_peak,
+        album_gain: Some(-20.0),
+        album_peak: Some(0.1),
+    }
+}
+
+#[test]
+fn track_gain_is_the_tagged_db_limited_by_the_peak() {
+    let cases = [
+        (tagged(Some(0.0), None), 1.0),
+        (tagged(Some(-20.0), None), 0.1),
+        (tagged(Some(20.0), None), 10.0),
+        (tagged(Some(20.0), Some(0.5)), 2.0),
+        (tagged(Some(-6.0), Some(2.0)), 0.5),
+        (tagged(Some(6.0), Some(0.0)), 10f32.powf(0.3)),
+        (tagged(None, Some(0.5)), 1.0),
+        (tagged(None, None), 1.0),
+        (Gains::default(), 1.0),
+    ];
+    for (gains, expected) in cases {
+        let gain = ReplayGain.gain(&gains, false);
+        assert!((gain - expected).abs() < 1e-5, "{gains:?}: {gain}");
+    }
+}
+
+#[test]
+fn the_setting_picks_replaygain_or_plays_every_track_as_it_is() {
+    let gains = tagged(Some(-20.0), None);
+    let gain = |replaygain| {
+        let settings = Settings {
+            replaygain,
+            ..Settings::default()
+        };
+        gain_source(&settings).gain(&gains, false)
+    };
+    assert!(!Settings::default().replaygain, "off by default");
+    assert_eq!(gain(false), 1.0);
+    assert!((gain(true) - 0.1).abs() < 1e-6);
+}
+
+fn arb_gains() -> impl Strategy<Value = Gains> {
+    let gain = prop::option::of(-60.0f32..60.0);
+    let peak = prop::option::of(0.0f32..4.0);
+    (gain.clone(), peak.clone(), gain, peak).prop_map(
+        |(track_gain, track_peak, album_gain, album_peak)| Gains {
+            track_gain,
+            track_peak,
+            album_gain,
+            album_peak,
+        },
+    )
+}
+
 proptest! {
+    #[test]
+    fn a_gain_is_finite_positive_and_never_clips_at_the_peak(gains in arb_gains(), shuffled in any::<bool>()) {
+        prop_assert_eq!(Unity.gain(&gains, shuffled), 1.0);
+        let gain = ReplayGain.gain(&gains, shuffled);
+        prop_assert!(gain.is_finite() && gain > 0.0, "{}", gain);
+        if gains.track_gain.is_some()
+            && let Some(peak) = gains.track_peak
+        {
+            prop_assert!(gain * peak <= 1.0 + 1e-6, "{} at peak {}", gain, peak);
+        }
+    }
+
     #[test]
     fn any_tag_value_reads_as_finite_or_nothing(key in "[A-Za-z0-9_:. -]{0,40}", value in any::<String>()) {
         let gains = Gains::from_tags(&[entry("any", &key, &value)]);

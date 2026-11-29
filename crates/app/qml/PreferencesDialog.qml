@@ -212,6 +212,18 @@ Dialog {
             onToggled: Preferences.gapless = checked
         }
 
+        CheckBox {
+            id: replayGain
+            text: qsTr("Play at ReplayGain track gain")
+            checked: Preferences.replayGain
+            onToggled: Preferences.replayGain = checked
+            PlainToolTip {
+                visible: replayGain.hovered
+                width: Math.min(implicitWidth, 360)
+                text: qsTr("Plays each track at the loudness its ReplayGain tags ask for, never so loud that it clips. Tracks without them play as they are. A change is heard from the next track.")
+            }
+        }
+
         Label {
             Layout.topMargin: 12
             text: qsTr("Scrolling")

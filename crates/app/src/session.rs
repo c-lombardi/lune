@@ -9,14 +9,14 @@ use std::collections::{BTreeSet, HashSet};
 use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::thread::JoinHandle;
 use std::time::SystemTime;
 
 use cxx_qt::{CxxQtThread, Threading};
 use lune_core::{
-    BrowseState, Catalog, LeftOut, ListId, MissingTrack, Playlist, Queue, QueueItem, SlotId,
-    SortColumn, View, WindowState,
+    BrowseState, Catalog, GainSource, LeftOut, ListId, MissingTrack, Playlist, Queue, QueueItem,
+    SlotId, SortColumn, Unity, View, WindowState,
 };
 use lune_engine::{EntryId, PlayQueue, QueueEntry};
 
@@ -454,21 +454,53 @@ pub fn subscribe_errors(listener: impl Fn(&str) + Send + 'static) {
 /// The engine's view of the queue.
 pub struct EngineQueue;
 
-pub fn entry(item: &QueueItem) -> QueueEntry {
-    QueueEntry::new(EntryId(item.slot.0), item.path.clone())
+fn gain_source() -> &'static RwLock<Arc<dyn GainSource>> {
+    static SOURCE: OnceLock<RwLock<Arc<dyn GainSource>>> = OnceLock::new();
+    SOURCE.get_or_init(|| RwLock::new(Arc::new(Unity)))
+}
+
+/// Entries made from now on play at the gain `source` chooses.
+pub fn set_gain_source(source: Arc<dyn GainSource>) {
+    *gain_source()
+        .write()
+        .unwrap_or_else(PoisonError::into_inner) = source;
+}
+
+pub fn entry(item: &QueueItem, shuffled: bool) -> QueueEntry {
+    let source = gain_source().read().unwrap_or_else(PoisonError::into_inner);
+    entry_with(&**source, item, shuffled)
+}
+
+fn entry_with(source: &dyn GainSource, item: &QueueItem, shuffled: bool) -> QueueEntry {
+    QueueEntry {
+        gain: source.gain(&item.replaygain, shuffled),
+        ..QueueEntry::new(EntryId(item.slot.0), item.path.clone())
+    }
 }
 
 impl PlayQueue for EngineQueue {
     fn next_after(&self, id: EntryId) -> Option<QueueEntry> {
-        lock_queue().follow_after(SlotId(id.0)).map(entry)
+        let queue = lock_queue();
+        let shuffled = queue.shuffle();
+        queue
+            .follow_after(SlotId(id.0))
+            .map(|item| entry(item, shuffled))
     }
 
     fn previous_before(&self, id: EntryId) -> Option<QueueEntry> {
-        lock_queue().skip_before(SlotId(id.0)).map(entry)
+        let queue = lock_queue();
+        let shuffled = queue.shuffle();
+        queue
+            .skip_before(SlotId(id.0))
+            .map(|item| entry(item, shuffled))
     }
 
     fn skip_after(&self, id: EntryId) -> Option<QueueEntry> {
-        lock_queue().skip_after(SlotId(id.0)).map(entry)
+        let queue = lock_queue();
+        let shuffled = queue.shuffle();
+        queue
+            .skip_after(SlotId(id.0))
+            .map(|item| entry(item, shuffled))
     }
 }
 

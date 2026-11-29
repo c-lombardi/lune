@@ -10,7 +10,7 @@ use std::str::FromStr;
 use rusqlite::{Connection, Transaction, named_params};
 use serde::{Deserialize, Serialize};
 
-use crate::{Result, normalize};
+use crate::{Gains, Result, TrackRef, normalize};
 
 /// Shown and parsed as its number, which is how QML names a playlist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -103,17 +103,33 @@ pub(crate) fn move_picked<T>(items: &mut Vec<T>, picked: impl Fn(usize, &T) -> b
 
 /// Each item's track id, in order, with its path while the track is still in
 /// the library (`None` once it has been deleted).
-pub(crate) fn load_items(conn: &Connection, id: ListId) -> Result<Vec<(i64, Option<PathBuf>)>> {
+/// Each item's track id, and its track while the library holds it.
+pub(crate) fn load_items(conn: &Connection, id: ListId) -> Result<Vec<(i64, Option<TrackRef>)>> {
     let mut stmt = conn.prepare(
-        "SELECT i.track_id, t.path
+        "SELECT i.track_id, t.path,
+                t.rg_track_gain, t.rg_track_peak, t.rg_album_gain, t.rg_album_peak
          FROM list_items i LEFT JOIN tracks t ON t.id = i.track_id
          WHERE i.list_id = :list_id
          ORDER BY i.position",
     )?;
     let rows = stmt.query_map(named_params! { ":list_id": id.0 }, |row| {
+        let id = row.get::<_, i64>("track_id")?;
+        let Some(path) = row.get::<_, Option<String>>("path")? else {
+            return Ok((id, None));
+        };
+        let replaygain = Gains {
+            track_gain: row.get("rg_track_gain")?,
+            track_peak: row.get("rg_track_peak")?,
+            album_gain: row.get("rg_album_gain")?,
+            album_peak: row.get("rg_album_peak")?,
+        };
         Ok((
-            row.get::<_, i64>("track_id")?,
-            row.get::<_, Option<String>>("path")?.map(PathBuf::from),
+            id,
+            Some(TrackRef {
+                id,
+                path: PathBuf::from(path),
+                replaygain,
+            }),
         ))
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)

@@ -6,9 +6,9 @@ use std::time::SystemTime;
 use rusqlite::{Connection, OptionalExtension, Row, RowIndex, named_params};
 use serde::Serialize;
 
-use crate::Result;
 use crate::db::unix_ns;
 use crate::tag_details::TrackDetails;
+use crate::{Gains, Result};
 
 /// Track order within an album: disc (missing = 1), then track number
 /// (missing last), then path. The single definition of album order: every
@@ -18,7 +18,7 @@ pub(crate) const ALBUM_TRACK_ORDER: &str =
 
 /// What [`ListTrack::from_row`] reads, as `(expression, name)`. Queries
 /// alias `tracks` as `t` and `albums` as `a`.
-const LIST_TRACK_COLUMNS: [(&str, &str); 21] = [
+const LIST_TRACK_COLUMNS: [(&str, &str); 25] = [
     ("t.id", "id"),
     ("t.path", "path"),
     ("t.title", "title"),
@@ -40,6 +40,10 @@ const LIST_TRACK_COLUMNS: [(&str, &str); 21] = [
     ("t.bitrate_kbps", "bitrate_kbps"),
     ("t.added_ns", "added_ns"),
     ("t.played_ns", "played_ns"),
+    ("t.rg_track_gain", "rg_track_gain"),
+    ("t.rg_track_peak", "rg_track_peak"),
+    ("t.rg_album_gain", "rg_album_gain"),
+    ("t.rg_album_peak", "rg_album_peak"),
 ];
 
 /// The `SELECT` list of [`LIST_TRACK_COLUMNS`].
@@ -84,7 +88,7 @@ pub struct AlbumRow {
 
 /// One row of a flat track list: what the browser displays, groups by, and
 /// hands to the queue.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ListTrack {
     pub id: i64,
     pub path: PathBuf,
@@ -115,6 +119,7 @@ pub struct ListTrack {
     /// When playback of it last started, in nanoseconds since the Unix
     /// epoch; `None` if never.
     pub played_ns: Option<i64>,
+    pub replaygain: Gains,
 }
 
 /// A track whose file a scan no longer finds. It is hidden from the library
@@ -206,6 +211,12 @@ impl ListTrack {
             bitrate_kbps: row.get(col!("bitrate_kbps"))?,
             added_ns: row.get(col!("added_ns"))?,
             played_ns: row.get(col!("played_ns"))?,
+            replaygain: Gains {
+                track_gain: row.get(col!("rg_track_gain"))?,
+                track_peak: row.get(col!("rg_track_peak"))?,
+                album_gain: row.get(col!("rg_album_gain"))?,
+                album_peak: row.get(col!("rg_album_peak"))?,
+            },
         })
     }
 }

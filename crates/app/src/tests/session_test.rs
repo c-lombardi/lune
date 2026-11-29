@@ -1,7 +1,7 @@
 use super::*;
 use std::path::PathBuf;
 
-use lune_core::{Grouping, Repeat, SortColumn, TrackFilter, TrackRef};
+use lune_core::{Gains, Grouping, Repeat, SortColumn, TrackFilter, TrackRef};
 
 use crate::test_util::list_track;
 
@@ -161,6 +161,7 @@ fn deleted_tracks_leave_the_playlists_and_the_queue_and_the_rest_keep_their_orde
     let track = |id: i64| TrackRef {
         id,
         path: PathBuf::from(format!("{id}.flac")),
+        replaygain: Gains::default(),
     };
     lock_queue().replace([5, 1, 5, 2].map(track), 2);
     let changes = recorded();
@@ -186,6 +187,7 @@ fn listed_counts_each_track_once_and_says_what_deleting_takes_out() {
     queue.add([1, 1, 4].map(|id| TrackRef {
         id,
         path: PathBuf::from(format!("{id}.flac")),
+        replaygain: Gains::default(),
     }));
     let lists = [
         playlist("2", vec![1, 2, 2]),
@@ -338,4 +340,33 @@ fn only_a_first_busy_save_at_a_track_change_fails_quietly() {
         !failures.is_quiet(&Save::TrackChanged, true),
         "after another failure"
     );
+}
+
+#[test]
+fn an_entry_plays_at_the_gain_its_source_chooses_from_the_items_tags() {
+    struct Echo;
+    impl GainSource for Echo {
+        fn gain(&self, gains: &Gains, shuffled: bool) -> f32 {
+            gains.track_gain.unwrap_or(0.0) + if shuffled { 100.0 } else { 0.0 }
+        }
+    }
+    let item = QueueItem {
+        slot: SlotId(7),
+        track_id: 3,
+        path: PathBuf::from("3.flac"),
+        replaygain: Gains {
+            track_gain: Some(0.25),
+            ..Gains::default()
+        },
+    };
+    for (shuffled, gain) in [(false, 0.25), (true, 100.25)] {
+        assert_eq!(
+            entry_with(&Echo, &item, shuffled),
+            QueueEntry {
+                gain,
+                ..QueueEntry::new(EntryId(7), PathBuf::from("3.flac"))
+            }
+        );
+    }
+    assert_eq!(entry_with(&Unity, &item, true).gain, 1.0);
 }

@@ -10,6 +10,7 @@ fn tracks(ids: impl IntoIterator<Item = i64>) -> Vec<TrackRef> {
         .map(|id| TrackRef {
             id,
             path: PathBuf::from(format!("{id}.mp3")),
+            replaygain: Gains::default(),
         })
         .collect()
 }
@@ -86,6 +87,30 @@ fn missing_tracks_stay_in_the_loaded_queue() {
     let queue = load(&conn).unwrap();
     assert_eq!(ids(&queue), [1, 2, 3]);
     assert_eq!(queue.current_index(), Some(1), "the cursor stays on it");
+}
+
+#[test]
+fn a_loaded_queue_carries_each_tracks_replaygain_as_the_library_holds_it() {
+    let mut conn = db::open_in_memory().unwrap();
+    library_with_tracks(&conn, &[1, 2]);
+    save(&mut conn, &queue_of([1, 2, 1], 0).snapshot()).unwrap();
+    conn.execute(
+        "UPDATE tracks SET rg_track_gain = -6.5, rg_track_peak = 0.75, rg_album_gain = -7.0,
+                           rg_album_peak = 1.25
+         WHERE id = 1",
+        [],
+    )
+    .unwrap();
+
+    let queue = load(&conn).unwrap();
+    let gains: Vec<Gains> = queue.items().iter().map(|item| item.replaygain).collect();
+    let tagged = Gains {
+        track_gain: Some(-6.5),
+        track_peak: Some(0.75),
+        album_gain: Some(-7.0),
+        album_peak: Some(1.25),
+    };
+    assert_eq!(gains, [tagged, Gains::default(), tagged]);
 }
 
 #[derive(Debug, Clone)]

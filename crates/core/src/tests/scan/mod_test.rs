@@ -599,7 +599,12 @@ fn every_tag_comes_back_in_its_own_field() {
             hash: "abc".into(),
             mime: None,
         }),
-        replaygain: crate::Gains::default(),
+        replaygain: crate::Gains {
+            track_gain: Some(-6.5),
+            track_peak: Some(0.75),
+            album_gain: None,
+            album_peak: Some(1.25),
+        },
         details: TrackDetails {
             file_type: "Flac".to_owned(),
             tags: vec![TagEntry {
@@ -646,6 +651,12 @@ fn every_tag_comes_back_in_its_own_field() {
             bitrate_kbps: Some(912),
             added_ns: track.added_ns,
             played_ns: Some(unix_ns(played)),
+            replaygain: crate::Gains {
+                track_gain: Some(-6.5),
+                track_peak: Some(0.75),
+                album_gain: None,
+                album_peak: Some(1.25),
+            },
         }
     );
     assert!(track.path.ends_with("1.flac"));

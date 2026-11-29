@@ -44,12 +44,14 @@ impl Selection {
                 .map(|t| TrackRef {
                     id: t.id,
                     path: t.path.clone(),
+                    replaygain: t.replaygain,
                 })
                 .collect(),
             Self::Queue(rows) => rows_of(queue, rows)
                 .map(|item| TrackRef {
                     id: item.track_id,
                     path: item.path.clone(),
+                    replaygain: item.replaygain,
                 })
                 .collect(),
         }
