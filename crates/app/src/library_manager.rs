@@ -17,7 +17,7 @@ use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QUrl, QVariant
 use lune_core::{Catalog, MissingTrack};
 
 use crate::library_service::{
-    Folder, Job, LibraryService, PUBLISH_DELAY, RESCAN_EVERY, Update, left_out_summary,
+    Folder, Job, LibraryService, PUBLISH_DELAY, StartupScan, Update, left_out_summary,
 };
 use crate::preferences::with_store;
 use crate::property::set;
@@ -131,14 +131,19 @@ pub struct LibraryManagerRust {
 impl cxx_qt::Initialize for qobject::LibraryManager {
     fn initialize(mut self: Pin<&mut Self>) {
         let qt_thread = self.qt_thread();
-        let (folders, load_error) =
-            with_store(|store| (store.startup_folders(), store.take_load_error()));
+        let (folders, startup_scan, load_error) = with_store(|store| {
+            (
+                store.startup_folders(),
+                StartupScan::from_settings(store.settings()),
+                store.take_load_error(),
+            )
+        });
         let opening = connections::opening();
         let service = LibraryService::start(
             crate::config().db_path.clone(),
             folders,
             Some(crate::config().thumbnail_dir.clone()),
-            RESCAN_EVERY,
+            startup_scan,
             PUBLISH_DELAY,
             SystemTime::now,
             move |update| {

@@ -2,15 +2,20 @@
 
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CoreError, Result};
+use crate::{CoreError, Result, ScanMode};
 
 const FOLDERS_KEY: &str = "library_folders";
 
 pub const SCROLL_SPEEDS: RangeInclusive<u32> = 1..=10;
 pub const DEFAULT_SCROLL_SPEED: u32 = 3;
+
+/// With [`Settings::daily_thorough_scan`], how old a folder's last thorough
+/// scan may be before its launch scan is thorough.
+pub const THOROUGH_SCAN_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub fn clamp_scroll_speed(speed: u32) -> u32 {
     speed.clamp(*SCROLL_SPEEDS.start(), *SCROLL_SPEEDS.end())
@@ -30,6 +35,11 @@ pub struct Settings {
     /// Off: each track plays out to its end before the next one is opened,
     /// which leaves a short gap between them.
     pub gapless: bool,
+    /// How the library folders are scanned at launch.
+    pub startup_scan: ScanMode,
+    /// Makes the launch scan of a folder thorough when it hasn't had a
+    /// thorough scan within [`THOROUGH_SCAN_EVERY`].
+    pub daily_thorough_scan: bool,
     /// Whether the file lists the library folders. One that doesn't (left
     /// empty by a crash, or edited by hand) leaves the library as it is
     /// rather than pruning it to no folders, and is saved without the list
@@ -49,6 +59,8 @@ impl Default for Settings {
             scroll_speed: DEFAULT_SCROLL_SPEED,
             output_device: None,
             gapless: true,
+            startup_scan: ScanMode::Quick,
+            daily_thorough_scan: true,
             folders_listed: true,
             extra: toml::Table::new(),
         }

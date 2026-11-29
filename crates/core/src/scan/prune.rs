@@ -8,10 +8,19 @@ use std::time::SystemTime;
 
 use rusqlite::{Connection, OptionalExtension, named_params};
 
+use super::report::ScanMode;
 use super::write::{Touched, refresh_albums};
 use crate::Result;
 use crate::db::unix_ns;
 use crate::lists;
+
+/// When a library folder was last scanned, in Unix nanoseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FolderScan {
+    pub scanned_ns: i64,
+    /// `None` if it never had a thorough scan.
+    pub thorough_ns: Option<i64>,
+}
 
 /// Removes the tracks that are under none of `folders`, and takes them out
 /// of the playlists. Returns their ids, or `None` if any folder can't be
@@ -115,14 +124,25 @@ fn inside(path: &Path, roots: &[PathBuf]) -> bool {
     roots.iter().any(|root| path.starts_with(root))
 }
 
-pub(crate) fn record_folder_scan(conn: &Connection, folder: &Path, at: SystemTime) -> Result<()> {
+pub(crate) fn record_folder_scan(
+    conn: &Connection,
+    folder: &Path,
+    at: SystemTime,
+    mode: ScanMode,
+) -> Result<()> {
     let Some(folder) = folder.to_str() else {
         return Ok(());
     };
+    let at = unix_ns(at);
+    let thorough = (mode == ScanMode::Thorough).then_some(at);
     conn.prepare_cached(
-        "INSERT OR REPLACE INTO folder_scans (path, scanned_ns) VALUES (:path, :scanned_ns)",
+        "INSERT INTO folder_scans (path, scanned_ns, thorough_ns)
+         VALUES (:path, :scanned_ns, :thorough_ns)
+         ON CONFLICT (path) DO UPDATE SET
+             scanned_ns = excluded.scanned_ns,
+             thorough_ns = COALESCE(excluded.thorough_ns, thorough_ns)",
     )?
-    .execute(named_params! { ":path": folder, ":scanned_ns": unix_ns(at) })?;
+    .execute(named_params! { ":path": folder, ":scanned_ns": at, ":thorough_ns": thorough })?;
     Ok(())
 }
 
@@ -140,13 +160,22 @@ fn forget_folder_scans(conn: &Connection, folders: &[PathBuf]) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn folder_scans(conn: &Connection, folders: &[PathBuf]) -> Result<Vec<Option<i64>>> {
-    let mut stmt = conn.prepare_cached("SELECT scanned_ns FROM folder_scans WHERE path = :path")?;
+pub(crate) fn folder_scans(
+    conn: &Connection,
+    folders: &[PathBuf],
+) -> Result<Vec<Option<FolderScan>>> {
+    let mut stmt =
+        conn.prepare_cached("SELECT scanned_ns, thorough_ns FROM folder_scans WHERE path = :path")?;
     let mut scans = Vec::with_capacity(folders.len());
     for folder in folders {
         scans.push(match folder.to_str() {
             Some(path) => stmt
-                .query_row(named_params! { ":path": path }, |row| row.get("scanned_ns"))
+                .query_row(named_params! { ":path": path }, |row| {
+                    Ok(FolderScan {
+                        scanned_ns: row.get("scanned_ns")?,
+                        thorough_ns: row.get("thorough_ns")?,
+                    })
+                })
                 .optional()?,
             None => None,
         });

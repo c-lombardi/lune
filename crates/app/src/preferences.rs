@@ -13,7 +13,7 @@ use std::pin::Pin;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
-use lune_core::{SCROLL_SPEEDS, Settings, clamp_scroll_speed};
+use lune_core::{SCROLL_SPEEDS, ScanMode, Settings, clamp_scroll_speed};
 use lune_engine::OutputDevice;
 
 use crate::format::qml_int;
@@ -44,6 +44,9 @@ pub mod qobject {
         #[qproperty(QStringList, output_devices, cxx_name = "outputDevices", READ, NOTIFY)]
         #[qproperty(i32, output_device, cxx_name = "outputDevice", READ, WRITE = set_output_device, NOTIFY)]
         #[qproperty(bool, gapless, READ, WRITE = set_gapless, NOTIFY)]
+        /// The startup scan is thorough; otherwise quick.
+        #[qproperty(bool, thorough_startup_scan, cxx_name = "thoroughStartupScan", READ, WRITE = set_thorough_startup_scan, NOTIFY)]
+        #[qproperty(bool, daily_thorough_scan, cxx_name = "dailyThoroughScan", READ, WRITE = set_daily_thorough_scan, NOTIFY)]
         type Preferences = super::PreferencesRust;
     }
 
@@ -59,6 +62,12 @@ pub mod qobject {
 
         #[cxx_name = "setGapless"]
         fn set_gapless(self: Pin<&mut Preferences>, gapless: bool);
+
+        #[cxx_name = "setThoroughStartupScan"]
+        fn set_thorough_startup_scan(self: Pin<&mut Preferences>, thorough: bool);
+
+        #[cxx_name = "setDailyThoroughScan"]
+        fn set_daily_thorough_scan(self: Pin<&mut Preferences>, daily: bool);
 
         /// Lists the connected devices again, in the background (slow on
         /// some systems).
@@ -83,6 +92,8 @@ pub struct PreferencesRust {
     /// The device each of `output_devices` names; `None` is the default.
     output_ids: Vec<Option<String>>,
     gapless: bool,
+    thorough_startup_scan: bool,
+    daily_thorough_scan: bool,
     /// Only one listing runs at a time, so a sound server that never answers
     /// holds one thread rather than one per refresh.
     listing_outputs: bool,
@@ -102,6 +113,10 @@ impl Default for PreferencesRust {
             output_device: 0,
             output_ids: Vec::new(),
             gapless: with_store(|store| store.settings().gapless),
+            thorough_startup_scan: with_store(|store| {
+                store.settings().startup_scan == ScanMode::Thorough
+            }),
+            daily_thorough_scan: with_store(|store| store.settings().daily_thorough_scan),
             listing_outputs: false,
         }
     }
@@ -132,34 +147,53 @@ impl qobject::Preferences {
         else {
             return;
         };
-        let saved = with_store(|store| {
-            store.update(|s| {
-                let changed = s.output_device != id;
-                s.output_device = id;
-                changed
-            })
-        });
+        let saved = save_setting(id, |s| &mut s.output_device);
         if index != self.output_device {
             set!(self, output_device, output_device_changed, index);
             session::output_device_changed();
         }
-        if let Err(message) = saved {
-            set!(self, error, error_changed, QString::from(&message));
-        }
+        self.show_save_error(saved);
     }
 
     fn set_gapless(mut self: Pin<&mut Self>, gapless: bool) {
-        let saved = with_store(|store| {
-            store.update(|s| {
-                let changed = s.gapless != gapless;
-                s.gapless = gapless;
-                changed
-            })
-        });
+        let saved = save_setting(gapless, |s| &mut s.gapless);
         if gapless != self.gapless {
             set!(self, gapless, gapless_changed, gapless);
             session::gapless_changed();
         }
+        self.show_save_error(saved);
+    }
+
+    /// Takes effect at the next launch.
+    fn set_thorough_startup_scan(mut self: Pin<&mut Self>, thorough: bool) {
+        let mode = if thorough {
+            ScanMode::Thorough
+        } else {
+            ScanMode::Quick
+        };
+        let saved = save_setting(mode, |s| &mut s.startup_scan);
+        set!(
+            self,
+            thorough_startup_scan,
+            thorough_startup_scan_changed,
+            thorough
+        );
+        self.show_save_error(saved);
+    }
+
+    /// Takes effect at the next launch.
+    fn set_daily_thorough_scan(mut self: Pin<&mut Self>, daily: bool) {
+        let saved = save_setting(daily, |s| &mut s.daily_thorough_scan);
+        set!(
+            self,
+            daily_thorough_scan,
+            daily_thorough_scan_changed,
+            daily
+        );
+        self.show_save_error(saved);
+    }
+
+    fn show_save_error(mut self: Pin<&mut Self>, saved: Result<(), String>) {
         if let Err(message) = saved {
             set!(self, error, error_changed, QString::from(&message));
         }
@@ -233,6 +267,21 @@ fn device_choices(
         .position(|(id, _)| id.as_deref() == saved)
         .unwrap_or(0);
     (choices, chosen)
+}
+
+/// Sets the setting `field` picks to `value`, saving if it changed.
+fn save_setting<T: PartialEq>(
+    value: T,
+    field: impl FnOnce(&mut Settings) -> &mut T,
+) -> Result<(), String> {
+    with_store(|store| {
+        store.update(|settings| {
+            let field = field(settings);
+            let changed = *field != value;
+            *field = value;
+            changed
+        })
+    })
 }
 
 fn scroll_speed_from_qml(speed: i32) -> u32 {

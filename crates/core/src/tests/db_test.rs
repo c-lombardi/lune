@@ -200,6 +200,7 @@ fn a_v7_database_rereads_every_file_once_to_fill_in_bit_rates() {
          ALTER TABLE queue_state DROP COLUMN resume_ms;
          ALTER TABLE queue_state DROP COLUMN repeat;
          DROP TABLE track_tags;
+         ALTER TABLE folder_scans DROP COLUMN thorough_ns;
          {UNDO_V12}
          PRAGMA user_version = 7;"
     ))
@@ -239,6 +240,7 @@ fn a_v8_database_rereads_every_file_once() {
          ALTER TABLE queue_state DROP COLUMN resume_ms;
          ALTER TABLE queue_state DROP COLUMN repeat;
          DROP TABLE track_tags;
+         ALTER TABLE folder_scans DROP COLUMN thorough_ns;
          {UNDO_V12}
          PRAGMA user_version = 8;"
     ))
@@ -275,6 +277,7 @@ fn a_v9_database_rereads_every_file_once_to_fill_in_genres() {
          ALTER TABLE queue_state DROP COLUMN resume_ms;
          ALTER TABLE queue_state DROP COLUMN repeat;
          DROP TABLE track_tags;
+         ALTER TABLE folder_scans DROP COLUMN thorough_ns;
          {UNDO_V12}
          PRAGMA user_version = 9;"
     ))
@@ -306,6 +309,7 @@ fn a_v15_database_rereads_every_file_once_to_store_its_tags() {
     quick(&mut conn);
     conn.execute_batch(
         "DROP TABLE track_tags;
+         ALTER TABLE folder_scans DROP COLUMN thorough_ns;
          UPDATE tracks SET reader_version = 2;
          PRAGMA user_version = 15;",
     )
@@ -320,6 +324,26 @@ fn a_v15_database_rereads_every_file_once_to_store_its_tags() {
         ("Wav", Some(1))
     );
     assert_eq!(quick(&mut conn).updated, 0);
+}
+
+#[test]
+fn a_v16_database_keeps_its_folder_scans_with_no_thorough_scan_recorded() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(&format!(
+        "BEGIN; {}; PRAGMA user_version = 16; COMMIT;",
+        MIGRATIONS[..16].join(";")
+    ))
+    .unwrap();
+    conn.execute_batch("INSERT INTO folder_scans (path, scanned_ns) VALUES ('/music', 5);")
+        .unwrap();
+    migrate(&conn).unwrap();
+    assert_eq!(
+        crate::scan::prune::folder_scans(&conn, &[std::path::PathBuf::from("/music")]).unwrap(),
+        [Some(crate::FolderScan {
+            scanned_ns: 5,
+            thorough_ns: None
+        })]
+    );
 }
 
 #[test]

@@ -10,11 +10,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lune_core::{
-    Catalog, FolderWatcher, LeftOut, LeftOutCounts, LeftOutReason, Library, ListId, MissingTrack,
-    Playlist, Queue, ScanMode, ScanProgress, ScanReport,
+    Catalog, FolderScan, FolderWatcher, LeftOut, LeftOutCounts, LeftOutReason, Library, ListId,
+    MissingTrack, Playlist, Queue, ScanMode, ScanProgress, ScanReport, Settings,
+    THOROUGH_SCAN_EVERY,
 };
 
 /// How long changes must settle before a watched folder is rescanned.
@@ -82,6 +83,24 @@ pub struct Folder {
     pub last_scanned_ns: Option<i64>,
 }
 
+/// How the folders are scanned at startup.
+#[derive(Debug, Clone, Copy)]
+pub struct StartupScan {
+    pub mode: ScanMode,
+    /// A quick scan of a folder is made thorough when its last thorough scan
+    /// is older than this, or there was none.
+    pub thorough_every: Option<Duration>,
+}
+
+impl StartupScan {
+    pub fn from_settings(settings: &Settings) -> Self {
+        Self {
+            mode: settings.startup_scan,
+            thorough_every: settings.daily_thorough_scan.then_some(THOROUGH_SCAN_EVERY),
+        }
+    }
+}
+
 pub struct LibraryService {
     jobs: Sender<Job>,
     /// Set with each job the user asked for, so a running scan stops for it
@@ -93,15 +112,15 @@ impl LibraryService {
     /// The library is pruned to `folders` at startup, or kept as is for
     /// `None` ([`Store::startup_folders`](crate::preferences::Store::startup_folders)).
     /// `thumbnail_dir`, if any, is cleared of stale covers after the startup
-    /// scan. Every folder is
-    /// rescanned `rescan_every` after the last full scan, by the wall clock
+    /// scan, which `startup_scan` picks the mode of. Every folder is
+    /// rescanned [`RESCAN_EVERY`] after the last full scan, by the wall clock
     /// `now` (`SystemTime::now` outside tests). Watched changes are sent
     /// `publish_delay` after the first of them, unless a job sends them first.
     pub fn start(
         db_path: PathBuf,
         folders: Option<Vec<PathBuf>>,
         thumbnail_dir: Option<PathBuf>,
-        rescan_every: Duration,
+        startup_scan: StartupScan,
         publish_delay: Duration,
         now: impl Fn() -> SystemTime + Send + 'static,
         notify: impl Fn(Update) + Send + 'static,
@@ -118,7 +137,7 @@ impl LibraryService {
                     db_path,
                     folders: Vec::new(),
                     thumbnail_dir,
-                    rescan_every,
+                    startup_scan,
                     publish_delay,
                     now: Box::new(now),
                     watchers: Vec::new(),
@@ -157,7 +176,7 @@ struct Worker {
     db_path: PathBuf,
     folders: Vec<PathBuf>,
     thumbnail_dir: Option<PathBuf>,
-    rescan_every: Duration,
+    startup_scan: StartupScan,
     publish_delay: Duration,
     now: Box<dyn Fn() -> SystemTime + Send>,
     watchers: Vec<FolderWatcher>,
@@ -173,7 +192,7 @@ struct Worker {
     left_out: Arc<Vec<LeftOut>>,
     interrupt: Arc<AtomicBool>,
     /// What a scan stopped for a job left to do, resumed once jobs are done.
-    unfinished: Option<(Vec<PathBuf>, ScanMode)>,
+    unfinished: Option<Vec<(PathBuf, ScanMode)>>,
     /// When watched changes not sent yet are sent.
     publish_due: Option<Instant>,
 }
@@ -181,14 +200,14 @@ struct Worker {
 impl Worker {
     fn run(mut self, folders: Option<Vec<PathBuf>>, jobs: Receiver<Job>) {
         self.startup(folders);
-        let mut rescan_due = (self.now)() + self.rescan_every;
+        let mut rescan_due = (self.now)() + RESCAN_EVERY;
         loop {
             if self.publish_due.is_some_and(|due| due <= Instant::now()) {
                 self.publish_library();
                 self.status_idle();
             }
             let Some(wait) = rescan_wait(rescan_due, (self.now)()) else {
-                rescan_due = (self.now)() + self.rescan_every;
+                rescan_due = (self.now)() + RESCAN_EVERY;
                 let folders = self.folders.clone();
                 if self.scan(folders, ScanMode::Quick) {
                     self.publish_library();
@@ -222,22 +241,21 @@ impl Worker {
                     Job::RemoveFolder(folder) => changed |= self.remove_folder(&folder),
                     Job::RescanAll => {
                         rescan.extend(self.folders.clone());
-                        rescan_due = (self.now)() + self.rescan_every;
+                        rescan_due = (self.now)() + RESCAN_EVERY;
                     }
                     Job::Rescan(dirs) => rescan.extend(dirs),
                     Job::ForgetMissing(ids) => forgot |= self.forget_missing(Some(&ids)),
                     Job::ForgetAllMissing => forgot |= self.forget_missing(None),
                 }
             }
-            // Both are thorough: a watched change may be a file rewritten in
-            // place, which leaves its directory's mtime alone.
-            if let Some((mut dirs, mode)) = self.unfinished.take() {
-                dirs.retain(|dir| !rescan.contains(dir));
-                changed |= self.scan(rescan, ScanMode::Thorough);
-                changed |= self.scan(dirs, mode);
-            } else {
-                changed |= self.scan(rescan, ScanMode::Thorough);
-            }
+            // Thorough: a watched change may be a file rewritten in place,
+            // which leaves its directory's mtime alone.
+            let mut dirs: Vec<_> = rescan
+                .into_iter()
+                .map(|dir| (dir, ScanMode::Thorough))
+                .collect();
+            dirs.extend(self.unfinished.take().into_iter().flatten());
+            changed |= self.scan_each(dirs);
             if changed && watched_only {
                 self.publish_due
                     .get_or_insert_with(|| Instant::now() + self.publish_delay);
@@ -304,14 +322,44 @@ impl Worker {
             return;
         }
         self.watch();
-        // Thorough: files retagged in place while the app was closed leave
-        // their directories' mtimes alone.
-        changed |= self.scan(self.folders.clone(), ScanMode::Thorough);
+        changed |= self.scan_each(self.startup_modes());
         if changed {
             self.publish_library();
         }
         self.prune_thumbnails();
         self.status_idle();
+    }
+
+    /// Each folder with how it is scanned at startup. Only a thorough scan
+    /// sees files retagged in place while the app was closed, since that
+    /// leaves their directories' mtimes alone.
+    fn startup_modes(&self) -> Vec<(PathBuf, ScanMode)> {
+        let StartupScan {
+            mode,
+            thorough_every,
+        } = self.startup_scan;
+        let folders = self.folders.clone();
+        let (ScanMode::Quick, Some(every), Some(library)) = (mode, thorough_every, &self.library)
+        else {
+            return folders.into_iter().map(|folder| (folder, mode)).collect();
+        };
+        let scans = library.folder_scans(&folders).unwrap_or_else(|err| {
+            tracing::warn!(%err, "could not read when the folders last had a thorough scan");
+            vec![None; folders.len()]
+        });
+        let now = (self.now)();
+        folders
+            .into_iter()
+            .zip(scans)
+            .map(|(folder, scan)| {
+                let mode = if thorough_due(scan, now, every) {
+                    ScanMode::Thorough
+                } else {
+                    ScanMode::Quick
+                };
+                (folder, mode)
+            })
+            .collect()
     }
 
     fn prune_thumbnails(&self) {
@@ -392,9 +440,9 @@ impl Worker {
         let folders = folders
             .iter()
             .zip(scans)
-            .map(|(path, last_scanned_ns)| Folder {
+            .map(|(path, scan)| Folder {
                 path: path.clone(),
-                last_scanned_ns,
+                last_scanned_ns: scan.map(|scan| scan.scanned_ns),
             })
             .collect();
         (self.notify)(Update::Folders(folders));
@@ -479,22 +527,42 @@ impl Worker {
         }
     }
 
-    /// Scans `dirs` (each limited to a configured folder). Returns whether
-    /// the library changed. Stopped for a job, it leaves the rest to
-    /// `unfinished`.
     fn scan(&mut self, dirs: Vec<PathBuf>, mode: ScanMode) -> bool {
-        let dirs = lune_core::collapse_nested(
-            dirs.into_iter()
-                .filter_map(|dir| existing_ancestor(&dir, &self.folders))
-                .collect(),
-        );
-        self.retry_watching(&dirs);
+        self.scan_each(dirs.into_iter().map(|dir| (dir, mode)).collect())
+    }
+
+    /// Scans each of `dirs` (limited to a configured folder) as its mode
+    /// says, all as one scan. Returns whether the library changed. Stopped
+    /// for a job, it leaves the rest to `unfinished`.
+    fn scan_each(&mut self, dirs: Vec<(PathBuf, ScanMode)>) -> bool {
+        let dirs: Vec<(PathBuf, ScanMode)> = dirs
+            .into_iter()
+            .filter_map(|(dir, mode)| Some((existing_ancestor(&dir, &self.folders)?, mode)))
+            .collect();
+        let collapsed =
+            lune_core::collapse_nested(dirs.iter().map(|(dir, _)| dir.clone()).collect());
+        self.retry_watching(&collapsed);
         self.scans += 1;
+        // A directory covering a thorough one is scanned thoroughly.
+        let dirs: Vec<(PathBuf, ScanMode)> = collapsed
+            .into_iter()
+            .map(|kept| {
+                let thorough = dirs
+                    .iter()
+                    .any(|(dir, mode)| *mode == ScanMode::Thorough && dir.starts_with(&kept));
+                let mode = if thorough {
+                    ScanMode::Thorough
+                } else {
+                    ScanMode::Quick
+                };
+                (kept, mode)
+            })
+            .collect();
         let mut changed = false;
         let mut recorded = false;
         let mut left_out_changed = false;
         let mut dirs = dirs.into_iter();
-        while let Some(dir) = dirs.next() {
+        while let Some((dir, mode)) = dirs.next() {
             let Some(library) = &mut self.library else {
                 return false;
             };
@@ -531,19 +599,15 @@ impl Worker {
                     if report.listed {
                         left_out_changed |= merge_left_out(&mut self.left_out, report);
                     }
-                    let rest = std::iter::once(dir).chain(dirs.by_ref());
-                    let unfinished = self.unfinished.get_or_insert((Vec::new(), mode));
-                    unfinished.0.extend(rest);
-                    if mode == ScanMode::Thorough {
-                        unfinished.1 = ScanMode::Thorough;
-                    }
+                    let rest = std::iter::once((dir, mode)).chain(dirs.by_ref());
+                    self.unfinished.get_or_insert_default().extend(rest);
                     break;
                 }
                 Ok(report) => {
                     changed |= library_changed(&report);
                     left_out_changed |= merge_left_out(&mut self.left_out, report);
                     if self.folders.contains(&dir) {
-                        match library.record_folder_scan(&dir, (self.now)()) {
+                        match library.record_folder_scan(&dir, (self.now)(), mode) {
                             Ok(()) => recorded = true,
                             Err(err) => {
                                 tracing::warn!(%err, dir = %dir.display(), "could not record the scan")
@@ -719,6 +783,22 @@ fn rescan_wait(due: SystemTime, now: SystemTime) -> Option<Duration> {
         Ok(left) if !left.is_zero() => Some(left.min(MAX_WAIT)),
         _ => None,
     }
+}
+
+/// Whether a folder last scanned as `scan` says is due a thorough scan at
+/// `now`. One recorded in the future or before 1970, by a clock set wrong,
+/// is due.
+fn thorough_due(scan: Option<FolderScan>, now: SystemTime, every: Duration) -> bool {
+    let Some(ns) = scan.and_then(|scan| scan.thorough_ns) else {
+        return true;
+    };
+    let Some(at) = u64::try_from(ns)
+        .ok()
+        .and_then(|ns| UNIX_EPOCH.checked_add(Duration::from_nanos(ns)))
+    else {
+        return true;
+    };
+    !now.duration_since(at).is_ok_and(|age| age < every)
 }
 
 #[cfg(test)]

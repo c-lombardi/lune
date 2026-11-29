@@ -142,6 +142,59 @@ Dialog {
 
         Label {
             Layout.topMargin: 12
+            text: qsTr("Scan at Launch")
+            font.bold: true
+        }
+
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            opacity: 0.7
+            text: qsTr("How the library folders are checked for changes made while Lune was closed. Takes effect the next time Lune starts.")
+        }
+
+        // The tips below are a sentence or two: capped widths make them wrap
+        // instead of running across the screen.
+        RowLayout {
+            RadioButton {
+                id: quickScan
+                text: qsTr("Quick scan")
+                checked: !Preferences.thoroughStartupScan
+                onToggled: Preferences.thoroughStartupScan = false
+                PlainToolTip {
+                    visible: quickScan.hovered
+                    width: Math.min(implicitWidth, 360)
+                    text: qsTr("Looks only in folders whose files were added, removed, or renamed. Fast, but misses tags edited in files that were already there.")
+                }
+            }
+            RadioButton {
+                id: thoroughScan
+                text: qsTr("Thorough scan")
+                checked: Preferences.thoroughStartupScan
+                onToggled: Preferences.thoroughStartupScan = true
+                PlainToolTip {
+                    visible: thoroughScan.hovered
+                    width: Math.min(implicitWidth, 360)
+                    text: qsTr("Checks every file, so tags edited in place are picked up too. Slower on large libraries, network shares, and spinning disks.")
+                }
+            }
+        }
+
+        CheckBox {
+            id: dailyThorough
+            text: qsTr("Scan thoroughly if there hasn't been a thorough scan in 24 hours")
+            enabled: !Preferences.thoroughStartupScan
+            checked: Preferences.dailyThoroughScan
+            onToggled: Preferences.dailyThoroughScan = checked
+            PlainToolTip {
+                visible: dailyThorough.hovered
+                width: Math.min(implicitWidth, 360)
+                text: qsTr("Makes a quick scan at launch thorough for each folder that hasn't had a thorough scan in the last 24 hours. Rescan Now always scans thoroughly.")
+            }
+        }
+
+        Label {
+            Layout.topMargin: 12
             text: qsTr("Audio Output")
             font.bold: true
         }

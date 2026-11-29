@@ -29,6 +29,8 @@ fn settings_survive_a_save_and_load_and_create_the_folder() {
         scroll_speed: 7,
         output_device: Some("alsa:hw:CARD=USB,DEV=0".to_owned()),
         gapless: false,
+        startup_scan: ScanMode::Thorough,
+        daily_thorough_scan: false,
         ..Settings::default()
     };
     settings.save(&path).unwrap();
@@ -188,6 +190,39 @@ fn an_unreadable_gapless_setting_gets_the_default() {
         assert!(settings.gapless, "{text}");
         assert_eq!(folders(&settings), ["/a"], "{text}");
     }
+}
+
+#[test]
+fn unreadable_startup_scan_settings_get_their_defaults() {
+    let dir = TempDir::new();
+    for text in [
+        "startup_scan = \"fast\"",
+        "startup_scan = 1",
+        "daily_thorough_scan = \"yes\"",
+    ] {
+        let path = dir.write(
+            "config.toml",
+            format!("library_folders = [\"/a\"]\n{text}\n").as_bytes(),
+        );
+        let settings = Settings::load(&path).unwrap().unwrap();
+        assert_eq!(settings.startup_scan, ScanMode::Quick, "{text}");
+        assert!(settings.daily_thorough_scan, "{text}");
+        assert_eq!(folders(&settings), ["/a"], "{text}");
+    }
+}
+
+#[test]
+fn the_startup_scan_is_saved_in_lowercase() {
+    let dir = TempDir::new();
+    let path = dir.path().join("config.toml");
+    Settings {
+        startup_scan: ScanMode::Thorough,
+        ..Settings::default()
+    }
+    .save(&path)
+    .unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("startup_scan = \"thorough\""), "{text}");
 }
 
 /// Such as one saved before a setting was added.

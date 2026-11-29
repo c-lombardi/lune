@@ -266,6 +266,11 @@ const MIGRATIONS: &[&str] = &[
         json     TEXT NOT NULL
     );
     "#,
+    // v17: when each library folder last had a thorough scan, so a quick one
+    // at startup can be made thorough once it is due.
+    r#"
+    ALTER TABLE folder_scans ADD COLUMN thorough_ns INTEGER;  -- NULL = never
+    "#,
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;

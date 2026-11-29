@@ -8,7 +8,7 @@ use crate::art;
 use crate::lists::{self, ListId, Playlist};
 use crate::query::{self, AlbumRow, LibraryStats, ListTrack, MissingTrack, TrackProperties};
 use crate::queue::{self, Queue, QueueCursor, QueueSnapshot};
-use crate::scan::{self, ScanMode, ScanProgress, ScanReport, prune};
+use crate::scan::{self, FolderScan, ScanMode, ScanProgress, ScanReport, prune};
 use crate::{Result, db};
 
 pub struct Library {
@@ -85,12 +85,12 @@ impl Library {
 
     /// `folder` is the path as configured, not canonicalized; one that isn't
     /// UTF-8 is not recorded. [`Library::prune`] forgets removed folders.
-    pub fn record_folder_scan(&self, folder: &Path, at: SystemTime) -> Result<()> {
-        prune::record_folder_scan(&self.conn, folder, at)
+    pub fn record_folder_scan(&self, folder: &Path, at: SystemTime, mode: ScanMode) -> Result<()> {
+        prune::record_folder_scan(&self.conn, folder, at, mode)
     }
 
-    /// Unix nanoseconds; `None` if never scanned.
-    pub fn folder_scans(&self, folders: &[PathBuf]) -> Result<Vec<Option<i64>>> {
+    /// `None` if never scanned.
+    pub fn folder_scans(&self, folders: &[PathBuf]) -> Result<Vec<Option<FolderScan>>> {
         prune::folder_scans(&self.conn, folders)
     }
 

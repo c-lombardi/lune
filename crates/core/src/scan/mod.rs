@@ -17,7 +17,7 @@ use std::time::{Instant, SystemTime};
 use rusqlite::{Connection, OptionalExtension, Transaction, named_params};
 
 use self::checkpoint::Checkpoints;
-pub use self::prune::tracks_outside;
+pub use self::prune::{FolderScan, tracks_outside};
 pub use self::report::{LeftOut, LeftOutCounts, LeftOutReason, ScanMode, ScanProgress, ScanReport};
 use self::walk::{Unreadable, Walked, walk};
 use self::write::{FoundFile, Touched, read_and_write, refresh_albums};

@@ -41,11 +41,12 @@ impl Harness {
     fn start_with(dir: TempDir, clock: &FakeClock, publish_delay: Duration) -> Self {
         let (tx, updates) = mpsc::channel();
         let clock = clock.clone();
+        let store = Store::load(Self::config(&dir));
         let service = LibraryService::start(
             Self::db(&dir),
-            Store::load(Self::config(&dir)).startup_folders(),
+            store.startup_folders(),
             Some(Self::thumbnails(&dir)),
-            RESCAN_EVERY,
+            StartupScan::from_settings(store.settings()),
             publish_delay,
             move || clock.now(),
             move |u| {
@@ -494,35 +495,186 @@ fn the_rescan_wait_is_capped_and_ends_at_the_due_time() {
     );
 }
 
+/// A file rewritten in place while the app was closed leaves its
+/// directory's mtime alone, so only a thorough startup scan reads it again.
 #[test]
-fn startup_rereads_a_file_rewritten_in_place_while_the_app_was_closed() {
+fn the_startup_scan_rereads_a_file_rewritten_in_place_only_when_thorough() {
+    const HOUR: Duration = Duration::from_secs(60 * 60);
+    // (startup scan, daily thorough scan, age of the last thorough scan, reread)
+    let cases = [
+        (ScanMode::Thorough, false, Some(HOUR), true),
+        (ScanMode::Thorough, true, Some(HOUR), true),
+        (ScanMode::Quick, false, None, false),
+        (ScanMode::Quick, false, Some(48 * HOUR), false),
+        (ScanMode::Quick, true, None, true),
+        (ScanMode::Quick, true, Some(23 * HOUR), false),
+        (ScanMode::Quick, true, Some(24 * HOUR), true),
+        (ScanMode::Quick, true, Some(48 * HOUR), true),
+    ];
+    for (startup_scan, daily_thorough_scan, age, reread) in cases {
+        let case = format!("{startup_scan:?}, daily {daily_thorough_scan}, age {age:?}");
+        let dir = two_folders();
+        dir.age("a");
+        dir.age("a/Artist");
+        prescanned(&dir, &["a"]);
+        let a = dir.path().join("a");
+        let clock = FakeClock::default();
+        if let Some(age) = age {
+            Library::open(&Harness::db(&dir))
+                .unwrap()
+                .record_folder_scan(&a, clock.now(), ScanMode::Thorough)
+                .unwrap();
+            clock.advance(age);
+        }
+        let last_thorough = age.map(|_| 0);
+        Settings {
+            library_folders: vec![a.clone()],
+            startup_scan,
+            daily_thorough_scan,
+            ..Settings::default()
+        }
+        .save(&Harness::config(&dir))
+        .unwrap();
+        dir.write("a/Artist/1.wav", &wav_bytes(44_100));
+
+        let h = Harness::start_with_clock(dir, &clock);
+        h.idle();
+        let library = Library::open(&Harness::db(&h.dir)).unwrap();
+        let durations: Vec<u64> = library
+            .track_list()
+            .unwrap()
+            .iter()
+            .map(|t| t.duration_ms)
+            .collect();
+        assert_eq!(durations.contains(&1000), reread, "{case}: {durations:?}");
+        let thorough_ns = library.folder_scans(&[a]).unwrap()[0].unwrap().thorough_ns;
+        let expected = if reread {
+            Some(unix_ns(clock.now()))
+        } else {
+            last_thorough
+        };
+        assert_eq!(
+            thorough_ns, expected,
+            "{case}: when the last thorough scan was"
+        );
+    }
+}
+
+/// `a` is due a thorough scan and `b` isn't; both have a file rewritten in
+/// place. Their directories are settled, so a quick scan skips them.
+fn one_folder_due_a_thorough_scan(clock_now: SystemTime) -> (TempDir, PathBuf, PathBuf) {
     let dir = two_folders();
-    dir.age("a");
-    dir.age("a/Artist");
-    prescanned(&dir, &["a"]);
+    for rel in ["a", "a/Artist", "b"] {
+        dir.age(rel);
+    }
+    let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+    let mut library = Library::open(&Harness::db(&dir)).unwrap();
+    for folder in [&a, &b] {
+        library.scan(folder, ScanMode::Thorough, |_| {}).unwrap();
+    }
+    library
+        .record_folder_scan(&b, clock_now, ScanMode::Thorough)
+        .unwrap();
     Settings {
-        library_folders: vec![dir.path().join("a")],
+        library_folders: vec![a.clone(), b.clone()],
         ..Settings::default()
     }
     .save(&Harness::config(&dir))
     .unwrap();
-    // Rewriting an existing file leaves its directory's mtime alone.
     dir.write("a/Artist/1.wav", &wav_bytes(44_100));
-    let h = Harness::start(dir);
-    h.loaded_size();
-    h.wait_for(|u| match u {
-        Update::Library(_) => Some(()),
-        Update::Status(None) => panic!("the rewritten file was not read again"),
-        _ => None,
-    });
-    let durations: Vec<u64> = Library::open(&Harness::db(&h.dir))
+    dir.write("b/1.wav", &wav_bytes(44_100));
+    (dir, a, b)
+}
+
+/// The paths of the tracks lasting a second: the files rewritten and read
+/// again.
+fn reread(h: &Harness) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = Library::open(&Harness::db(&h.dir))
         .unwrap()
         .track_list()
         .unwrap()
-        .iter()
-        .map(|t| t.duration_ms)
+        .into_iter()
+        .filter(|t| t.duration_ms == 1000)
+        .map(|t| t.path)
         .collect();
-    assert!(durations.contains(&1000), "{durations:?}");
+    paths.sort();
+    paths
+}
+
+fn thorough_ns(h: &Harness, folders: &[PathBuf]) -> Vec<Option<i64>> {
+    Library::open(&Harness::db(&h.dir))
+        .unwrap()
+        .folder_scans(folders)
+        .unwrap()
+        .into_iter()
+        .map(|scan| scan.and_then(|scan| scan.thorough_ns))
+        .collect()
+}
+
+fn unix_ns(t: SystemTime) -> i64 {
+    i64::try_from(t.duration_since(UNIX_EPOCH).unwrap().as_nanos()).unwrap()
+}
+
+#[test]
+fn only_the_folders_due_a_thorough_scan_get_one_at_startup() {
+    let clock = FakeClock::default();
+    let (dir, a, b) = one_folder_due_a_thorough_scan(clock.now());
+    clock.advance(Duration::from_secs(60 * 60));
+    let h = Harness::start_with_clock(dir, &clock);
+    h.idle();
+    assert_eq!(reread(&h), [a.join("Artist/1.wav")]);
+    assert_eq!(
+        thorough_ns(&h, &[a, b]),
+        [Some(unix_ns(clock.now())), Some(0)]
+    );
+}
+
+#[test]
+fn a_startup_scan_stopped_for_a_job_resumes_each_folder_as_it_was_due() {
+    let (dir, a, b) = one_folder_due_a_thorough_scan(SystemTime::now());
+    let held = a.clone();
+    let (h, release) = start_holding(dir, move |status| {
+        scanning(status, &held) && status.contains("reading tags")
+    });
+    h.wait_for(|u| {
+        matches!(&u, Update::Status(Some(s)) if scanning(s, &a) && s.contains("reading tags"))
+            .then_some(())
+    });
+    // Any job but a watched change stops the running scan.
+    h.service.send(Job::ForgetAllMissing);
+    drop(release);
+    h.idle();
+    assert_eq!(reread(&h), [a.join("Artist/1.wav")], "b is scanned quickly");
+    let [a_thorough, b_thorough] = thorough_ns(&h, &[a, b])[..] else {
+        unreachable!()
+    };
+    assert!(
+        a_thorough.is_some() && b_thorough < a_thorough,
+        "{a_thorough:?} {b_thorough:?}"
+    );
+}
+
+#[test]
+fn a_thorough_scan_is_due_when_there_was_none_or_it_is_old_or_its_time_is_wrong() {
+    let every = Duration::from_secs(100);
+    let now = UNIX_EPOCH + Duration::from_secs(1_000);
+    let secs = |s: i64| s * 1_000_000_000;
+    for (thorough_ns, due) in [
+        (None, true),
+        (Some(secs(1_000)), false),
+        (Some(secs(901)), false),
+        (Some(secs(900)), true),
+        (Some(0), true),
+        (Some(secs(1_001)), true),
+        (Some(-1), true),
+    ] {
+        let scan = FolderScan {
+            scanned_ns: secs(1_000),
+            thorough_ns,
+        };
+        assert_eq!(thorough_due(Some(scan), now, every), due, "{thorough_ns:?}");
+    }
+    assert!(thorough_due(None, now, every), "never scanned");
 }
 
 fn missing_ids(h: &Harness) -> Vec<i64> {
@@ -820,41 +972,55 @@ fn a_folder_unavailable_at_startup_is_watched_once_it_is_scanned() {
 // Root (as in the Linux CI container) reads it anyway, so there it checks
 // nothing.
 #[cfg(target_os = "linux")]
+/// With a thorough scan on record the startup scan is quick, and without one
+/// it is thorough: either way it is one scan.
 #[test]
 fn a_folder_that_cant_be_watched_is_tried_once_at_startup_and_again_by_the_next_scan() {
     use std::os::unix::fs::PermissionsExt;
-    let dir = TempDir::new();
-    let locked = dir.path().join("locked");
-    std::fs::create_dir(&locked).unwrap();
-    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
-    assert!(
-        std::fs::read_dir(&locked).is_err(),
-        "the folder is still readable: run the tests as a user other than root"
-    );
-    Settings {
-        library_folders: vec![locked.clone()],
-        ..Settings::default()
+    for thorough_on_record in [false, true] {
+        let dir = TempDir::new();
+        let locked = dir.path().join("locked");
+        std::fs::create_dir(&locked).unwrap();
+        if thorough_on_record {
+            Library::open(&Harness::db(&dir))
+                .unwrap()
+                .record_folder_scan(&locked, SystemTime::UNIX_EPOCH, ScanMode::Thorough)
+                .unwrap();
+        }
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        assert!(
+            std::fs::read_dir(&locked).is_err(),
+            "the folder is still readable: run the tests as a user other than root"
+        );
+        Settings {
+            library_folders: vec![locked.clone()],
+            ..Settings::default()
+        }
+        .save(&Harness::config(&dir))
+        .unwrap();
+        let h = Harness::start(dir);
+        let watch_attempts = || {
+            let mut attempts = 0;
+            h.wait_for(|u| match u {
+                Update::Status(Some(status)) => {
+                    attempts += usize::from(status == "Setting up folder watching");
+                    None
+                }
+                Update::Status(None) => Some(()),
+                _ => None,
+            });
+            attempts
+        };
+        let at_startup = watch_attempts();
+        h.service.send(Job::RescanAll);
+        let by_the_next_scan = watch_attempts();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            (at_startup, by_the_next_scan),
+            (1, 1),
+            "thorough scan on record: {thorough_on_record}"
+        );
     }
-    .save(&Harness::config(&dir))
-    .unwrap();
-    let h = Harness::start(dir);
-    let watch_attempts = || {
-        let mut attempts = 0;
-        h.wait_for(|u| match u {
-            Update::Status(Some(status)) => {
-                attempts += usize::from(status == "Setting up folder watching");
-                None
-            }
-            Update::Status(None) => Some(()),
-            _ => None,
-        });
-        attempts
-    };
-    let at_startup = watch_attempts();
-    h.service.send(Job::RescanAll);
-    let by_the_next_scan = watch_attempts();
-    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
-    assert_eq!((at_startup, by_the_next_scan), (1, 1));
 }
 
 #[test]
@@ -1195,11 +1361,12 @@ fn start_holding(
     let (tx, updates) = mpsc::channel();
     let (release, released) = mpsc::channel::<()>();
     let released = Mutex::new(Some(released));
+    let store = Store::load(Harness::config(&dir));
     let service = LibraryService::start(
         Harness::db(&dir),
-        Store::load(Harness::config(&dir)).startup_folders(),
+        store.startup_folders(),
         None,
-        RESCAN_EVERY,
+        StartupScan::from_settings(store.settings()),
         PUBLISH_DELAY,
         SystemTime::now,
         move |u| {

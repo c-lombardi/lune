@@ -40,10 +40,12 @@ pub use paths::{
 pub use query::{AlbumRow, LibraryStats, ListTrack, MissingTrack, TrackProperties};
 pub use queue::{Queue, QueueCursor, QueueItem, QueueSnapshot, Repeat, SlotId, TrackRef};
 pub use scan::{
-    LeftOut, LeftOutCounts, LeftOutReason, ScanMode, ScanProgress, ScanReport, tracks_outside,
+    FolderScan, LeftOut, LeftOutCounts, LeftOutReason, ScanMode, ScanProgress, ScanReport,
+    tracks_outside,
 };
 pub use settings::{
-    DEFAULT_SCROLL_SPEED, SCROLL_SPEEDS, Settings, add_folder, clamp_scroll_speed, remove_folder,
+    DEFAULT_SCROLL_SPEED, SCROLL_SPEEDS, Settings, THOROUGH_SCAN_EVERY, add_folder,
+    clamp_scroll_speed, remove_folder,
 };
 pub use tag_details::{AudioProperties, PictureInfo, TagEntry, TrackDetails};
 pub use tags::{EmbeddedArt, PLAYABLE_CODECS, TrackMeta, is_audio_path, read_track_meta};
