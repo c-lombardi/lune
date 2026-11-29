@@ -454,7 +454,8 @@ impl qobject::PlayerController {
         session::lock_queue().set_shuffle(on);
         // The queue is saved unshuffled, so only the shuffle flag changed.
         self.as_mut().edited(Save::Cursor);
-        // By playback order switches gain with shuffle, in the playing track too.
+        // "Album gain, track gain on shuffle" switches gain with shuffle, in the
+        // playing track too.
         if let Some(player) = &self.player {
             log_err(player.regain());
         }

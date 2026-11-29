@@ -477,7 +477,7 @@ fn mode_label(mode: ReplayGainMode) -> &'static str {
         ReplayGainMode::Off => "Off",
         ReplayGainMode::Track => "Track gain",
         ReplayGainMode::Album => "Album gain",
-        ReplayGainMode::ByOrder => "By playback order",
+        ReplayGainMode::ByOrder => "Album gain, track gain on shuffle",
     }
 }
 

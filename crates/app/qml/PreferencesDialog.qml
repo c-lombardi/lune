@@ -212,6 +212,13 @@ Dialog {
             onToggled: Preferences.gapless = checked
         }
 
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            opacity: 0.7
+            text: qsTr("Some tracks are much louder than others, so you keep turning the volume up and down. ReplayGain does that for you. It only works on tracks that have loudness info saved in them, which a tagging program can add. Lune reads that info, but can't add it.")
+        }
+
         RowLayout {
             Layout.fillWidth: true
             Label {
@@ -226,7 +233,7 @@ Dialog {
                 PlainToolTip {
                     visible: replayGainMode.hovered
                     width: Math.min(implicitWidth, 360)
-                    text: qsTr("Plays each track at the loudness its ReplayGain tags ask for, never louder than its peak tag allows. By playback order plays album gain while the queue plays in order and track gain while it is shuffled. A track without the chosen gain uses the other one; one without either plays as it is.")
+                    text: qsTr("Track gain: every track plays about as loud as every other track. Good for shuffle.\n\nAlbum gain: every album plays about as loud as every other album. Inside an album, a soft track stays soft and a loud one stays loud, the way the artist made it. Good for whole albums.\n\nAlbum gain, track gain on shuffle: album gain when the queue plays in order, track gain when it's shuffled.\n\nIf a track only has one of the two, that one is used. Tracks are never made so loud that they crackle.")
                 }
             }
         }
@@ -235,7 +242,7 @@ Dialog {
             Layout.fillWidth: true
             enabled: Preferences.replayGainOn
             Label {
-                text: qsTr("Pre-amp")
+                text: qsTr("Gain for tracks with loudness info")
             }
             Slider {
                 id: preampSlider
@@ -260,7 +267,7 @@ Dialog {
                 PlainToolTip {
                     visible: preampSlider.hovered
                     width: Math.min(implicitWidth, 360)
-                    text: qsTr("Raises or lowers tracks that have ReplayGain tags. A track is raised only as far as its peak tag allows, and by 24 dB at most; one without a peak tag is never raised above how it was recorded.")
+                    text: qsTr("Evening tracks out usually makes them a bit quieter. Slide right to make them louder, or left to make them quieter. Tracks never get so loud that they crackle, so some may not get any louder.")
                 }
             }
             Label {
@@ -272,7 +279,7 @@ Dialog {
             Layout.fillWidth: true
             enabled: Preferences.replayGainOn
             Label {
-                text: qsTr("Without tags")
+                text: qsTr("Gain for tracks without loudness info")
             }
             Slider {
                 id: untaggedSlider
@@ -297,7 +304,7 @@ Dialog {
                 PlainToolTip {
                     visible: untaggedSlider.hovered
                     width: Math.min(implicitWidth, 360)
-                    text: qsTr("Lowers tracks without ReplayGain tags, so they don't stand out next to the adjusted ones. They have no peak to go by, so they are never raised.")
+                    text: qsTr("Tracks without loudness info can't be evened out, so they may sound too loud next to the others. Slide left to make them quieter. They can't be made louder: without the info, Lune can't tell how loud they can go before they crackle.")
                 }
             }
             Label {
