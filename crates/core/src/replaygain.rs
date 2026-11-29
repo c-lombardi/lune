@@ -41,10 +41,13 @@ pub enum ReplayGainMode {
     Off,
     Track,
     Album,
+    /// Album gain while the queue plays in order, track gain while it is
+    /// shuffled.
+    ByOrder,
 }
 
 impl ReplayGainMode {
-    pub const ALL: [Self; 3] = [Self::Off, Self::Track, Self::Album];
+    pub const ALL: [Self; 4] = [Self::Off, Self::Track, Self::Album, Self::ByOrder];
 
     pub fn index(self) -> usize {
         Self::ALL.iter().position(|&m| m == self).unwrap_or(0)
@@ -82,13 +85,15 @@ pub struct ReplayGain {
 }
 
 impl GainSource for ReplayGain {
-    fn gain(&self, gains: &Gains, _: bool) -> f32 {
+    fn gain(&self, gains: &Gains, shuffled: bool) -> f32 {
         let track = (gains.track_gain, gains.track_peak);
         let album = (gains.album_gain, gains.album_peak);
         let (first, second) = match self.mode {
             ReplayGainMode::Off => return 1.0,
             ReplayGainMode::Track => (track, album),
             ReplayGainMode::Album => (album, track),
+            ReplayGainMode::ByOrder if shuffled => (track, album),
+            ReplayGainMode::ByOrder => (album, track),
         };
         let (db, peak) = match (first, second) {
             ((Some(db), peak), _) | (_, (Some(db), peak)) => (db, peak),

@@ -200,6 +200,7 @@ fn the_replaygain_mode_loads_from_its_name_or_the_on_off_it_once_was() {
         ("replaygain = \"off\"", ReplayGainMode::Off),
         ("replaygain = \"track\"", ReplayGainMode::Track),
         ("replaygain = \"album\"", ReplayGainMode::Album),
+        ("replaygain = \"by_order\"", ReplayGainMode::ByOrder),
         ("replaygain = true", ReplayGainMode::Track),
         ("replaygain = false", ReplayGainMode::Off),
         ("replaygain = \"loudest\"", ReplayGainMode::Off),

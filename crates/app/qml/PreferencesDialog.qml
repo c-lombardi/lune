@@ -221,13 +221,13 @@ Dialog {
                 id: replayGainMode
                 Layout.fillWidth: true
                 // In the order of ReplayGainMode::ALL.
-                model: [qsTr("Off"), qsTr("Track gain"), qsTr("Album gain")]
+                model: [qsTr("Off"), qsTr("Track gain"), qsTr("Album gain"), qsTr("By playback order")]
                 currentIndex: Preferences.replayGainMode
                 onActivated: index => Preferences.replayGainMode = index
                 PlainToolTip {
                     visible: replayGainMode.hovered
                     width: Math.min(implicitWidth, 360)
-                    text: qsTr("Plays each track at the loudness its ReplayGain tags ask for, never so loud that it clips. A track without the chosen gain uses the other one; one without either plays as it is. A change is heard from the next track.")
+                    text: qsTr("Plays each track at the loudness its ReplayGain tags ask for, never so loud that it clips. By playback order plays album gain while the queue plays in order and track gain while it is shuffled. A track without the chosen gain uses the other one; one without either plays as it is. A change is heard from the next track.")
                 }
             }
         }

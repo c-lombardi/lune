@@ -143,6 +143,36 @@ fn play(mode: ReplayGainMode, gains: &Gains) -> f32 {
 }
 
 #[test]
+fn by_playback_order_plays_album_gain_in_order_and_track_gain_shuffled() {
+    let gains = Gains {
+        track_gain: Some(-20.0),
+        album_gain: Some(-40.0),
+        ..Gains::default()
+    };
+    let by_order = ReplayGain {
+        mode: ReplayGainMode::ByOrder,
+    };
+    assert!((by_order.gain(&gains, false) - 0.01).abs() < 1e-6);
+    assert!((by_order.gain(&gains, true) - 0.1).abs() < 1e-6);
+    let album_only = Gains {
+        track_gain: None,
+        ..gains
+    };
+    assert!(
+        (by_order.gain(&album_only, true) - 0.01).abs() < 1e-6,
+        "falls back"
+    );
+    for mode in [ReplayGainMode::Track, ReplayGainMode::Album] {
+        let source = ReplayGain { mode };
+        assert_eq!(
+            source.gain(&gains, true),
+            source.gain(&gains, false),
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
 fn a_gain_is_the_tagged_db_limited_by_its_peak() {
     let cases = [
         (track_only(Some(0.0), None), 1.0),
@@ -263,11 +293,15 @@ proptest! {
         prop_assert!(gain.is_finite() && gain > 0.0, "{}", gain);
         let track = (gains.track_gain, gains.track_peak);
         let album = (gains.album_gain, gains.album_peak);
-        let chosen = match mode {
-            ReplayGainMode::Off => None,
-            ReplayGainMode::Track => [track, album].into_iter().find(|(db, _)| db.is_some()),
-            ReplayGainMode::Album => [album, track].into_iter().find(|(db, _)| db.is_some()),
+        let album_first = match mode {
+            ReplayGainMode::Off | ReplayGainMode::Track => false,
+            ReplayGainMode::Album => true,
+            ReplayGainMode::ByOrder => !shuffled,
         };
+        let order = if album_first { [album, track] } else { [track, album] };
+        let chosen = (mode != ReplayGainMode::Off)
+            .then(|| order.into_iter().find(|(db, _)| db.is_some()))
+            .flatten();
         match chosen {
             Some((_, Some(peak))) => prop_assert!(gain * peak <= 1.0 + 1e-6, "{} at peak {}", gain, peak),
             Some(_) => {}

@@ -46,7 +46,7 @@ pub mod qobject {
         #[qproperty(QStringList, output_devices, cxx_name = "outputDevices", READ, NOTIFY)]
         #[qproperty(i32, output_device, cxx_name = "outputDevice", READ, WRITE = set_output_device, NOTIFY)]
         #[qproperty(bool, gapless, READ, WRITE = set_gapless, NOTIFY)]
-        /// An index into `ReplayGainMode::ALL`: off, track, album.
+        /// An index into `ReplayGainMode::ALL`: off, track, album, by order.
         #[qproperty(i32, replaygain_mode, cxx_name = "replayGainMode", READ, WRITE = set_replaygain_mode, NOTIFY)]
         /// The startup scan is thorough; otherwise quick.
         #[qproperty(bool, thorough_startup_scan, cxx_name = "thoroughStartupScan", READ, WRITE = set_thorough_startup_scan, NOTIFY)]
