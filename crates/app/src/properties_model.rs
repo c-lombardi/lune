@@ -7,7 +7,7 @@
 )]
 
 use std::panic::AssertUnwindSafe;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::mpsc::{self, Sender};
 
@@ -16,6 +16,7 @@ use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant
 use lune_core::{TagEntry, TrackProperties, file_type};
 
 use crate::connections::{self, Access};
+use crate::file_manager::{self, FileManager};
 use crate::format;
 use crate::list_model::{self, Role, text};
 use crate::property::set;
@@ -52,6 +53,8 @@ pub mod qobject {
         #[qproperty(bool, loading, READ, NOTIFY)]
         /// The rows are the track's: Copy as JSON has something to copy.
         #[qproperty(bool, found, READ, NOTIFY)]
+        /// Show in Folder has a file to show: the track is still there.
+        #[qproperty(bool, revealable, READ, NOTIFY)]
         /// Why there are no rows, or empty.
         #[qproperty(QString, message, READ, NOTIFY)]
         type PropertiesModel = super::PropertiesModelRust;
@@ -79,6 +82,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "copyJson"]
         fn copy_json(self: &PropertiesModel);
+
+        #[qinvokable]
+        #[cxx_name = "showInFolder"]
+        fn show_in_folder(self: &PropertiesModel);
 
         #[qsignal]
         fn shown(self: Pin<&mut PropertiesModel>);
@@ -133,9 +140,11 @@ pub struct PropertiesModelRust {
     title: QString,
     loading: bool,
     found: bool,
+    revealable: bool,
     message: QString,
     rows: Vec<Row>,
     json: String,
+    file: Option<PathBuf>,
     /// Counts `show` calls, so a slow read for an earlier one is dropped.
     generation: u64,
     /// Asks for track ids to be read, by generation; started by the first `show`.
@@ -153,6 +162,8 @@ struct Shown {
     message: String,
     rows: Vec<Row>,
     json: String,
+    /// What Show in Folder reveals; `None` while the track is unavailable.
+    file: Option<PathBuf>,
 }
 
 impl Shown {
@@ -174,6 +185,10 @@ impl Shown {
             message: String::new(),
             rows: rows(properties),
             json,
+            file: properties
+                .missing_ns
+                .is_none()
+                .then(|| PathBuf::from(&properties.path)),
         }
     }
 
@@ -262,9 +277,11 @@ impl qobject::PropertiesModel {
 
     fn display(mut self: Pin<&mut Self>, shown: Shown) {
         let found = !shown.rows.is_empty();
+        let revealable = shown.file.is_some();
         self.as_mut().begin_reset_model();
         self.as_mut().rust_mut().rows = shown.rows;
         self.as_mut().rust_mut().json = shown.json;
+        self.as_mut().rust_mut().file = shown.file;
         self.as_mut().end_reset_model();
         set!(self, title, title_changed, QString::from(&shown.title));
         set!(
@@ -274,11 +291,27 @@ impl qobject::PropertiesModel {
             QString::from(&shown.message)
         );
         set!(self, found, found_changed, found);
+        set!(self, revealable, revealable_changed, revealable);
     }
 
     fn copy_json(&self) {
         if !self.json.is_empty() {
             qobject::set_clipboard_text(&QString::from(&self.json));
+        }
+    }
+
+    fn show_in_folder(&self) {
+        let Some(file) = self.file.clone() else {
+            return;
+        };
+        let report = |err: std::io::Error| {
+            session::report_error(&format!("The file could not be shown in its folder: {err}"));
+        };
+        let spawned = std::thread::Builder::new()
+            .name("lune-reveal".into())
+            .spawn(move || file_manager::system().reveal(&file).unwrap_or_else(report));
+        if let Err(err) = spawned {
+            report(err);
         }
     }
 

@@ -1,5 +1,3 @@
-use proptest::prelude::*;
-
 use super::*;
 
 #[test]
@@ -98,31 +96,5 @@ fn cover_urls_are_encoded_only_where_they_are_uris() {
             cover_url(std::path::Path::new(path)).as_deref(),
             Some(expected)
         );
-    }
-}
-
-fn percent_decoded(encoded: &str) -> Vec<u8> {
-    let bytes = encoded.as_bytes();
-    let mut decoded = Vec::new();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap();
-            decoded.push(u8::from_str_radix(hex, 16).unwrap());
-            i += 3;
-        } else {
-            decoded.push(bytes[i]);
-            i += 1;
-        }
-    }
-    decoded
-}
-
-proptest! {
-    #[test]
-    fn an_encoded_path_holds_only_uri_characters_and_decodes_back(path in "\\PC*") {
-        let encoded = percent_encoded(&path);
-        prop_assert!(encoded.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~/%".contains(&b)));
-        prop_assert_eq!(percent_decoded(&encoded), path.as_bytes());
     }
 }

@@ -8,6 +8,8 @@ use souvlaki::{
     MediaControlEvent, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig, SeekDirection,
 };
 
+use crate::uri;
+
 /// How far a "seek" without an amount (a media key) moves.
 const SEEK_STEP: Duration = Duration::from_secs(5);
 
@@ -174,26 +176,10 @@ impl MediaControls for Souvlaki {
 pub fn cover_url(path: &std::path::Path) -> Option<String> {
     let path = path.to_str()?;
     if cfg!(target_os = "linux") {
-        Some(format!("file://{}", percent_encoded(path)))
+        Some(uri::file_uri(path.as_bytes()))
     } else {
         Some(format!("file://{path}"))
     }
-}
-
-/// `path` with every byte but `/` and RFC 3986's unreserved characters
-/// written as `%XX`.
-fn percent_encoded(path: &str) -> String {
-    use std::fmt::Write;
-    let mut encoded = String::with_capacity(path.len());
-    for &byte in path.as_bytes() {
-        if byte.is_ascii_alphanumeric() || b"-._~/".contains(&byte) {
-            encoded.push(char::from(byte));
-        } else {
-            // Writing to a String can't fail.
-            let _ = write!(encoded, "%{byte:02X}");
-        }
-    }
-    encoded
 }
 
 /// Windows' media controls belong to a window. This one is never shown, so

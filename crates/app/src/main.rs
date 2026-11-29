@@ -9,6 +9,7 @@ mod columns;
 mod connections;
 mod covers;
 mod desktop_entry;
+mod file_manager;
 mod filter_model;
 mod format;
 mod left_out_model;
@@ -33,6 +34,7 @@ mod sources_model;
 mod test_util;
 mod ticker;
 mod track_selection;
+mod uri;
 mod window_layout;
 
 use std::path::PathBuf;

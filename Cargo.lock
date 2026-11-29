@@ -1163,6 +1163,7 @@ dependencies = [
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
+ "dbus",
  "embed-resource",
  "lune-core",
  "lune-engine",

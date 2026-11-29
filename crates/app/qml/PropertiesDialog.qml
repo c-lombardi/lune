@@ -94,10 +94,19 @@ Dialog {
             }
         }
 
-        Button {
-            text: qsTr("Copy as JSON")
-            enabled: TrackProperties.found && !TrackProperties.loading
-            onClicked: TrackProperties.copyJson()
+        RowLayout {
+            spacing: 8
+
+            Button {
+                text: qsTr("Copy as JSON")
+                enabled: TrackProperties.found && !TrackProperties.loading
+                onClicked: TrackProperties.copyJson()
+            }
+            Button {
+                text: Qt.platform.os === "osx" ? qsTr("Show in Finder") : qsTr("Show in Folder")
+                enabled: TrackProperties.revealable
+                onClicked: TrackProperties.showInFolder()
+            }
         }
     }
 }

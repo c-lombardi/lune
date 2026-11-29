@@ -130,6 +130,18 @@ fn a_track_is_shown_by_its_file_name_with_its_json() {
         "{}",
         shown.json
     );
+    assert_eq!(shown.file.as_deref(), Some(Path::new("/music/a.flac")));
+}
+
+#[test]
+fn an_unavailable_track_has_no_file_to_show_in_its_folder() {
+    let missing = TrackProperties {
+        missing_ns: Some(3_000_000),
+        ..track(None)
+    };
+    let shown = Shown::of(&Ok(Some(missing)));
+    assert!(!shown.rows.is_empty());
+    assert_eq!(shown.file, None);
 }
 
 #[test]
@@ -138,7 +150,7 @@ fn a_gone_or_unreadable_track_says_which_and_shows_nothing_else() {
     let unreadable = Shown::of(&Err(lune_core::CoreError::NoHomeDir));
     assert_eq!(gone, Shown::message(GONE));
     assert_eq!(unreadable, Shown::message(UNREADABLE));
-    assert!(gone.rows.is_empty() && gone.json.is_empty());
+    assert!(gone.rows.is_empty() && gone.json.is_empty() && gone.file.is_none());
 }
 
 #[test]
