@@ -36,7 +36,6 @@ pub struct Settings {
     /// which leaves a short gap between them.
     pub gapless: bool,
     /// Which ReplayGain tag tracks play at, if any.
-    #[serde(deserialize_with = "crate::replaygain::deserialize_mode")]
     pub replaygain: ReplayGainMode,
     /// Added to a track's ReplayGain gain, in dB. Always within
     /// [`PREAMP_DB`](crate::PREAMP_DB); a value out of range in the file is

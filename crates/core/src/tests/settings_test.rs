@@ -196,14 +196,14 @@ fn an_unreadable_gapless_setting_gets_the_default() {
 }
 
 #[test]
-fn the_replaygain_mode_loads_from_its_name_or_the_on_off_it_once_was() {
+fn the_replaygain_mode_loads_from_its_name_and_an_unreadable_one_is_off() {
     let dir = TempDir::new();
     let cases = [
         ("replaygain = \"off\"", ReplayGainMode::Off),
         ("replaygain = \"track\"", ReplayGainMode::Track),
         ("replaygain = \"album\"", ReplayGainMode::Album),
         ("replaygain = \"by_order\"", ReplayGainMode::ByOrder),
-        ("replaygain = true", ReplayGainMode::Track),
+        ("replaygain = true", ReplayGainMode::Off),
         ("replaygain = false", ReplayGainMode::Off),
         ("replaygain = \"loudest\"", ReplayGainMode::Off),
         ("replaygain = 1", ReplayGainMode::Off),

@@ -4,7 +4,7 @@
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 use crate::Settings;
 use crate::tag_details::TagEntry;
@@ -77,24 +77,6 @@ pub enum PreferredGain {
     Album,
     /// Album gain in order, track gain shuffled.
     ByOrder,
-}
-
-/// Reads the setting as a mode, or as the on/off it was before modes: on
-/// played the track gain.
-pub(crate) fn deserialize_mode<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<ReplayGainMode, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Stored {
-        On(bool),
-        Mode(ReplayGainMode),
-    }
-    Ok(match Stored::deserialize(deserializer)? {
-        Stored::On(true) => ReplayGainMode::Track,
-        Stored::On(false) => ReplayGainMode::Off,
-        Stored::Mode(mode) => mode,
-    })
 }
 
 /// What the pre-amp for tracks with ReplayGain tags can be set to, in dB.
