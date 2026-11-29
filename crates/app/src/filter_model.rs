@@ -102,6 +102,12 @@ pub mod qobject {
         #[cxx_name = "searchCleared"]
         fn search_cleared(self: Pin<&mut FilterModel>);
 
+        /// The rows were rebuilt and the current row set. `reset` is false
+        /// when the list should keep its position (a rescan, or a play in
+        /// Recently Played).
+        #[qsignal]
+        fn refreshed(self: Pin<&mut FilterModel>, reset: bool);
+
         /// A click on column `column`'s heading. Columns go by
         /// `SortColumn::name`.
         #[qinvokable]
@@ -386,6 +392,7 @@ impl qobject::FilterModel {
         // current index, and this puts it back.
         self.as_mut().rust_mut().current_row = i32::try_from(row).unwrap_or(0);
         self.as_mut().current_row_changed();
+        self.as_mut().refreshed(reset);
         self.show_view(browsed.view, reset);
     }
 

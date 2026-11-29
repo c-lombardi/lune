@@ -32,6 +32,33 @@ ColumnLayout {
         }
     }
 
+    // A refresh keeps the list where it was; showing something new starts
+    // it at the selection.
+    Connections {
+        target: Filters
+        enabled: !filterPane.listsPlaylists
+        function onModelAboutToBeReset() {
+            filterList.keepPosition()
+        }
+        function onRefreshed(reset: bool) {
+            if (!reset)
+                filterList.restorePosition()
+        }
+    }
+
+    // Playlists only reset when they change. A playlist shown afterwards,
+    // such as a new one, still comes into view as the current row.
+    Connections {
+        target: Playlists
+        enabled: filterPane.listsPlaylists
+        function onModelAboutToBeReset() {
+            filterList.keepPosition()
+        }
+        function onModelReset() {
+            filterList.restorePosition()
+        }
+    }
+
     PlaylistMenu {
         id: playlistMenu
     }
@@ -93,6 +120,9 @@ ColumnLayout {
         model: filterPane.rows
         reuseItems: true
         currentIndex: filterPane.rows.currentRow
+        // The view follows its (invisible) highlight, which otherwise glides
+        // at 400 px/s: at startup it would crawl down to the saved row.
+        highlightMoveDuration: 0
         // Only the keys and clicks choose a row: the current index also moves
         // when the model resets or is swapped, which is no choice.
         keyNavigationEnabled: false
