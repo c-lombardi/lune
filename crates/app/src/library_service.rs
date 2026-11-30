@@ -50,8 +50,6 @@ const PROBE_DEADLINE: Duration = Duration::from_secs(5);
 /// or a disk spinning up, can take seconds.
 pub const STALL_DEADLINE: Duration = Duration::from_secs(30);
 
-const WATCH_STATUS: &str = "Setting up folder watching";
-
 /// How often scan progress is sent, at most.
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 
@@ -579,9 +577,11 @@ impl Coordinator {
         }
         let setting_up = self
             .watching
-            .values()
-            .any(|watching| matches!(watching, Watching::SettingUp(_)));
-        (self.notify)(Update::Status(setting_up.then(|| WATCH_STATUS.to_owned())));
+            .iter()
+            .find(|(_, watching)| matches!(watching, Watching::SettingUp(_)));
+        (self.notify)(Update::Status(
+            setting_up.map(|(folder, _)| watch_status(folder)),
+        ));
     }
 
     fn startup(&mut self, folders: Option<Vec<PathBuf>>) {
@@ -903,7 +903,7 @@ impl Coordinator {
         // large network share and can't be stopped midway, so it runs on a
         // thread of its own, and a folder removed meanwhile drops it once it
         // is done.
-        (self.notify)(Update::Status(Some(WATCH_STATUS.to_owned())));
+        (self.notify)(Update::Status(Some(watch_status(&folder))));
         self.setups += 1;
         let id = self.setups;
         let (watch, jobs) = (Arc::clone(&self.watch), self.jobs.clone());
@@ -1215,7 +1215,7 @@ impl ScanThread {
             }
         };
         notify(Update::Status(Some(format!(
-            "Scanning {name}: listing files"
+            "Scanning {name} (1/2): checking folders"
         ))));
         let mut last_sent: Option<(Instant, Discriminant<ScanProgress>)> = None;
         library.scan_to(
@@ -1358,12 +1358,17 @@ fn library_changed(report: &ScanReport) -> bool {
 fn progress_status(folder: &str, progress: ScanProgress) -> String {
     match progress {
         ScanProgress::Listing { files } => {
-            format!("Scanning {folder}: listing files, {files} found")
+            let s = if files == 1 { "" } else { "s" };
+            format!("Scanning {folder} (1/2): checking folders, {files} new or changed file{s}")
         }
         ScanProgress::Reading { done, total } => {
-            format!("Scanning {folder}: reading tags, {done} of {total}")
+            format!("Scanning {folder} (2/2): reading tags, {done} of {total}")
         }
     }
+}
+
+fn watch_status(folder: &Path) -> String {
+    format!("Preparing to watch {} for changes", folder.display())
 }
 
 /// How long to wait for a rescan due at `due`, or `None` if it is due now.

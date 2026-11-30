@@ -418,7 +418,7 @@ fn watched_changes_wait_and_a_job_the_user_starts_sends_them_together_at_once() 
     const CHANGES: usize = 3;
     // Longer than the test waits, so only the job can send them.
     let (h, new) = watching_a(WAIT * 2);
-    let started = format!("Scanning {}: listing files", new.display());
+    let started = format!("Scanning {} (1/2): checking folders", new.display());
     for n in 0..CHANGES {
         watched_change(&h, &new, n);
         h.wait_for(|u| match u {
@@ -478,6 +478,10 @@ fn wake_up(h: &Harness) {
 fn wake(h: &Harness) {
     wake_up(h);
     h.idle();
+}
+
+fn is_watch_status(status: &str) -> bool {
+    status.starts_with("Preparing to watch ")
 }
 
 fn is_scanning(u: &Update) -> bool {
@@ -540,7 +544,7 @@ fn scans_started_on_waking(h: &Harness) -> Vec<String> {
     wake_up(h);
     let mut started = Vec::new();
     h.wait_for(|u| match u {
-        Update::Status(Some(s)) if s.ends_with(": listing files") => {
+        Update::Status(Some(s)) if s.ends_with("): checking folders") => {
             started.push(s);
             None
         }
@@ -566,12 +570,12 @@ fn each_folder_is_rescanned_a_day_after_its_own_last_scan() {
     clock.advance(RESCAN_EVERY / 2);
     assert_eq!(
         scans_started_on_waking(&h),
-        [format!("Scanning {}: listing files", a.display())]
+        [format!("Scanning {} (1/2): checking folders", a.display())]
     );
     clock.advance(RESCAN_EVERY / 2);
     assert_eq!(
         scans_started_on_waking(&h),
-        [format!("Scanning {}: listing files", b.display())]
+        [format!("Scanning {} (1/2): checking folders", b.display())]
     );
 }
 
@@ -594,7 +598,7 @@ fn a_scan_inside_a_folder_leaves_its_rescan_due() {
     clock.advance(RESCAN_EVERY / 2);
     assert_eq!(
         scans_started_on_waking(&h),
-        [format!("Scanning {}: listing files", a.display())]
+        [format!("Scanning {} (1/2): checking folders", a.display())]
     );
 }
 
@@ -908,9 +912,7 @@ fn unavailable_tracks_are_removed_while_watching_is_still_being_set_up() {
         }
         _ => None,
     });
-    h.wait_for(|u| {
-        matches!(&u, Update::Status(Some(s)) if s == "Setting up folder watching").then_some(())
-    });
+    h.wait_for(|u| matches!(&u, Update::Status(Some(s)) if is_watch_status(s)).then_some(()));
 
     h.service.send(Job::ForgetAllMissing);
     let mut deleted = h.deleted();
@@ -941,7 +943,7 @@ fn removing_a_folder_does_not_wait_for_its_watch_setup() {
     let (dir, _, b) = two_configured_folders();
     prescanned(&dir, &["a", "b"]);
     let (h, release) = start_with_watching_held(dir);
-    h.wait_for(|u| matches!(&u, Update::Status(Some(s)) if s == WATCH_STATUS).then_some(()));
+    h.wait_for(|u| matches!(&u, Update::Status(Some(s)) if is_watch_status(s)).then_some(()));
     h.service.send(Job::RemoveFolder(b));
     assert_eq!(
         h.deleted().len(),
@@ -1021,22 +1023,26 @@ fn startup_deletes_thumbnails_of_covers_no_longer_in_the_library() {
 }
 
 #[test]
-fn progress_names_the_folder_and_the_phase() {
+fn progress_names_the_folder_and_the_step() {
     let at = |p| progress_status("/music", p);
     assert_eq!(
         at(ScanProgress::Listing { files: 0 }),
-        "Scanning /music: listing files, 0 found"
+        "Scanning /music (1/2): checking folders, 0 new or changed files"
     );
     assert_eq!(
         at(ScanProgress::Listing { files: 1 }),
-        "Scanning /music: listing files, 1 found"
+        "Scanning /music (1/2): checking folders, 1 new or changed file"
     );
     assert_eq!(
         at(ScanProgress::Reading {
             done: 1240,
             total: 5000
         }),
-        "Scanning /music: reading tags, 1240 of 5000"
+        "Scanning /music (2/2): reading tags, 1240 of 5000"
+    );
+    assert_eq!(
+        watch_status(Path::new("/music")),
+        "Preparing to watch /music for changes"
     );
 }
 
@@ -1046,12 +1052,12 @@ fn adding_a_folder_reports_setting_up_watching_before_scanning() {
     let a = dir.path().join("a");
     let h = Harness::start(dir);
     h.idle();
-    h.service.send(Job::AddFolder(a));
+    h.service.send(Job::AddFolder(a.clone()));
     let first = h.wait_for(|u| match u {
         Update::Status(Some(s)) => Some(s),
         _ => None,
     });
-    assert_eq!(first, "Setting up folder watching");
+    assert_eq!(first, watch_status(&a));
     h.wait_for(|u| is_scanning(&u).then_some(()));
     h.idle();
 }
@@ -1210,7 +1216,7 @@ fn a_folder_unavailable_at_startup_is_watched_once_it_is_scanned() {
     h.service.send(Job::RescanAll);
     h.wait_for(|u| match u {
         Update::Status(Some(status)) => {
-            assert_ne!(status, "Setting up folder watching");
+            assert!(!is_watch_status(&status), "{status}");
             None
         }
         Update::Status(None) => Some(()),
@@ -1270,7 +1276,7 @@ fn a_folder_that_cant_be_watched_is_tried_once_at_startup_and_again_by_the_next_
             h.wait_for(|u| match u {
                 Update::Status(Some(status)) => {
                     attempts += usize::from(setting_up && status.starts_with("Scanning"));
-                    setting_up = status == "Setting up folder watching";
+                    setting_up = is_watch_status(&status);
                     None
                 }
                 Update::Status(None) => Some(()),
@@ -1633,7 +1639,7 @@ fn two_configured_folders() -> (TempDir, PathBuf, PathBuf) {
 }
 
 fn scanning(status: &str, folder: &Path) -> bool {
-    status.starts_with(&format!("Scanning {}:", folder.display()))
+    status.starts_with(&format!("Scanning {} (", folder.display()))
 }
 
 #[test]
@@ -1693,7 +1699,7 @@ fn a_watched_change_waits_for_the_running_scan_instead_of_stopping_it() {
 
     let mut size = None;
     h.wait_for(|u| match u {
-        Update::Status(Some(s)) if scanning(&s, &a) && s.contains("listing files") => {
+        Update::Status(Some(s)) if scanning(&s, &a) && s.contains("checking folders") => {
             panic!("the scan of a was stopped and started over: {s}")
         }
         Update::Library(catalog) => {
@@ -1752,7 +1758,7 @@ fn rescan_now_sent_again_and_again_scans_each_folder_once() {
     drop(release);
     let mut started = Vec::new();
     h.wait_for(|u| match u {
-        Update::Status(Some(s)) if s.ends_with(": listing files") => {
+        Update::Status(Some(s)) if s.ends_with("): checking folders") => {
             started.push(s);
             None
         }
@@ -1761,7 +1767,7 @@ fn rescan_now_sent_again_and_again_scans_each_folder_once() {
     });
     assert_eq!(
         started,
-        [format!("Scanning {}: listing files", b.display())]
+        [format!("Scanning {} (1/2): checking folders", b.display())]
     );
 }
 
