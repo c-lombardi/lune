@@ -8,7 +8,7 @@ use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use lune_core::{CoreError, Library, ScanApplied, ScanMode, ScanWrite};
 
@@ -41,6 +41,7 @@ pub enum Write {
         folder: PathBuf,
         at: SystemTime,
         mode: ScanMode,
+        took: Duration,
     },
     /// Refuses the writes of this scan from now on, as its thread may still
     /// send them once its folder answers again; answered with
@@ -226,9 +227,14 @@ impl Writer {
                 let pruned = self.library.prune(&self.folders, roots.as_deref());
                 let _ = self.jobs.send(Job::Pruned(pruned));
             }
-            Write::RecordScan { folder, at, mode } => {
+            Write::RecordScan {
+                folder,
+                at,
+                mode,
+                took,
+            } => {
                 let recorded = if self.folders.contains(&folder) {
-                    self.library.record_folder_scan(&folder, at, mode)
+                    self.library.record_folder_scan(&folder, at, mode, took)
                 } else {
                     Ok(())
                 };

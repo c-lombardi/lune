@@ -201,6 +201,8 @@ fn a_v7_database_rereads_every_file_once_to_fill_in_bit_rates() {
          ALTER TABLE queue_state DROP COLUMN repeat;
          DROP TABLE track_tags;
          ALTER TABLE folder_scans DROP COLUMN thorough_ns;
+         ALTER TABLE folder_scans DROP COLUMN quick_took_ms;
+         ALTER TABLE folder_scans DROP COLUMN thorough_took_ms;
          {UNDO_V12}
          PRAGMA user_version = 7;"
     ))
@@ -241,6 +243,8 @@ fn a_v8_database_rereads_every_file_once() {
          ALTER TABLE queue_state DROP COLUMN repeat;
          DROP TABLE track_tags;
          ALTER TABLE folder_scans DROP COLUMN thorough_ns;
+         ALTER TABLE folder_scans DROP COLUMN quick_took_ms;
+         ALTER TABLE folder_scans DROP COLUMN thorough_took_ms;
          {UNDO_V12}
          PRAGMA user_version = 8;"
     ))
@@ -278,6 +282,8 @@ fn a_v9_database_rereads_every_file_once_to_fill_in_genres() {
          ALTER TABLE queue_state DROP COLUMN repeat;
          DROP TABLE track_tags;
          ALTER TABLE folder_scans DROP COLUMN thorough_ns;
+         ALTER TABLE folder_scans DROP COLUMN quick_took_ms;
+         ALTER TABLE folder_scans DROP COLUMN thorough_took_ms;
          {UNDO_V12}
          PRAGMA user_version = 9;"
     ))
@@ -310,6 +316,8 @@ fn a_v15_database_rereads_every_file_once_to_store_its_tags() {
     conn.execute_batch(
         "DROP TABLE track_tags;
          ALTER TABLE folder_scans DROP COLUMN thorough_ns;
+         ALTER TABLE folder_scans DROP COLUMN quick_took_ms;
+         ALTER TABLE folder_scans DROP COLUMN thorough_took_ms;
          ALTER TABLE tracks DROP COLUMN rg_track_gain;
          ALTER TABLE tracks DROP COLUMN rg_track_peak;
          ALTER TABLE tracks DROP COLUMN rg_album_gain;
@@ -345,7 +353,33 @@ fn a_v16_database_keeps_its_folder_scans_with_no_thorough_scan_recorded() {
         crate::scan::prune::folder_scans(&conn, &[std::path::PathBuf::from("/music")]).unwrap(),
         [Some(crate::FolderScan {
             scanned_ns: 5,
-            thorough_ns: None
+            thorough_ns: None,
+            quick_took_ms: None,
+            thorough_took_ms: None,
+        })]
+    );
+}
+
+#[test]
+fn a_v18_database_keeps_its_folder_scans_with_no_scan_times() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(&format!(
+        "BEGIN; {}; PRAGMA user_version = 18; COMMIT;",
+        MIGRATIONS[..18].join(";")
+    ))
+    .unwrap();
+    conn.execute_batch(
+        "INSERT INTO folder_scans (path, scanned_ns, thorough_ns) VALUES ('/music', 5, 5);",
+    )
+    .unwrap();
+    migrate(&conn).unwrap();
+    assert_eq!(
+        crate::scan::prune::folder_scans(&conn, &[std::path::PathBuf::from("/music")]).unwrap(),
+        [Some(crate::FolderScan {
+            scanned_ns: 5,
+            thorough_ns: Some(5),
+            quick_took_ms: None,
+            thorough_took_ms: None,
         })]
     );
 }

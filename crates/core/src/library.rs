@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use rusqlite::{Connection, TransactionBehavior};
 
@@ -87,8 +87,14 @@ impl Library {
 
     /// `folder` is the path as configured, not canonicalized; one that isn't
     /// UTF-8 is not recorded. [`Library::prune`] forgets removed folders.
-    pub fn record_folder_scan(&self, folder: &Path, at: SystemTime, mode: ScanMode) -> Result<()> {
-        prune::record_folder_scan(&self.conn, folder, at, mode)
+    pub fn record_folder_scan(
+        &self,
+        folder: &Path,
+        at: SystemTime,
+        mode: ScanMode,
+        took: Duration,
+    ) -> Result<()> {
+        prune::record_folder_scan(&self.conn, folder, at, mode, took)
     }
 
     /// `None` if never scanned.

@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use rusqlite::{Connection, OptionalExtension, named_params};
 
@@ -14,12 +14,16 @@ use crate::Result;
 use crate::db::unix_ns;
 use crate::lists;
 
-/// When a library folder was last scanned, in Unix nanoseconds.
+/// When a library folder was last scanned, in Unix nanoseconds, and how
+/// long its last scan of each mode took.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FolderScan {
     pub scanned_ns: i64,
     /// `None` if it never had a thorough scan.
     pub thorough_ns: Option<i64>,
+    /// `None` if it was never timed.
+    pub quick_took_ms: Option<i64>,
+    pub thorough_took_ms: Option<i64>,
 }
 
 /// Forgets the scans of folders not in `folders`, then removes the tracks
@@ -135,20 +139,33 @@ pub(crate) fn record_folder_scan(
     folder: &Path,
     at: SystemTime,
     mode: ScanMode,
+    took: Duration,
 ) -> Result<()> {
     let Some(folder) = folder.to_str() else {
         return Ok(());
     };
     let at = unix_ns(at);
-    let thorough = (mode == ScanMode::Thorough).then_some(at);
+    let took_ms = i64::try_from(took.as_millis()).unwrap_or(i64::MAX);
+    let (thorough, quick_took, thorough_took) = match mode {
+        ScanMode::Quick => (None, Some(took_ms), None),
+        ScanMode::Thorough => (Some(at), None, Some(took_ms)),
+    };
     conn.prepare_cached(
-        "INSERT INTO folder_scans (path, scanned_ns, thorough_ns)
-         VALUES (:path, :scanned_ns, :thorough_ns)
+        "INSERT INTO folder_scans (path, scanned_ns, thorough_ns, quick_took_ms, thorough_took_ms)
+         VALUES (:path, :scanned_ns, :thorough_ns, :quick_took_ms, :thorough_took_ms)
          ON CONFLICT (path) DO UPDATE SET
              scanned_ns = excluded.scanned_ns,
-             thorough_ns = COALESCE(excluded.thorough_ns, thorough_ns)",
+             thorough_ns = COALESCE(excluded.thorough_ns, thorough_ns),
+             quick_took_ms = COALESCE(excluded.quick_took_ms, quick_took_ms),
+             thorough_took_ms = COALESCE(excluded.thorough_took_ms, thorough_took_ms)",
     )?
-    .execute(named_params! { ":path": folder, ":scanned_ns": at, ":thorough_ns": thorough })?;
+    .execute(named_params! {
+        ":path": folder,
+        ":scanned_ns": at,
+        ":thorough_ns": thorough,
+        ":quick_took_ms": quick_took,
+        ":thorough_took_ms": thorough_took,
+    })?;
     Ok(())
 }
 
@@ -170,8 +187,10 @@ pub(crate) fn folder_scans(
     conn: &Connection,
     folders: &[PathBuf],
 ) -> Result<Vec<Option<FolderScan>>> {
-    let mut stmt =
-        conn.prepare_cached("SELECT scanned_ns, thorough_ns FROM folder_scans WHERE path = :path")?;
+    let mut stmt = conn.prepare_cached(
+        "SELECT scanned_ns, thorough_ns, quick_took_ms, thorough_took_ms
+         FROM folder_scans WHERE path = :path",
+    )?;
     let mut scans = Vec::with_capacity(folders.len());
     for folder in folders {
         scans.push(match folder.to_str() {
@@ -180,6 +199,8 @@ pub(crate) fn folder_scans(
                     Ok(FolderScan {
                         scanned_ns: row.get("scanned_ns")?,
                         thorough_ns: row.get("thorough_ns")?,
+                        quick_took_ms: row.get("quick_took_ms")?,
+                        thorough_took_ms: row.get("thorough_took_ms")?,
                     })
                 })
                 .optional()?,

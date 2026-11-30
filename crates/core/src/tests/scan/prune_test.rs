@@ -182,12 +182,12 @@ fn folder_scans_are_none_until_recorded_and_keep_the_latest() {
 
     let first = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let second = first + Duration::from_secs(1);
-    record_folder_scan(&conn, &a, first, ScanMode::Quick).unwrap();
+    record_folder_scan(&conn, &a, first, ScanMode::Quick, Duration::ZERO).unwrap();
     assert_eq!(
         scanned(&conn, &[b.clone(), a.clone()]).unwrap(),
         [None, Some(1_700_000_000_000_000_000)]
     );
-    record_folder_scan(&conn, &a, second, ScanMode::Quick).unwrap();
+    record_folder_scan(&conn, &a, second, ScanMode::Quick, Duration::ZERO).unwrap();
     assert_eq!(
         scanned(&conn, &[a]).unwrap(),
         [Some(1_700_000_001_000_000_000)]
@@ -199,7 +199,7 @@ fn a_folder_scan_before_the_epoch_round_trips() {
     let conn = db::open_in_memory().unwrap();
     let folder = PathBuf::from("/music");
     let at = UNIX_EPOCH - Duration::from_secs(5);
-    record_folder_scan(&conn, &folder, at, ScanMode::Quick).unwrap();
+    record_folder_scan(&conn, &folder, at, ScanMode::Quick, Duration::ZERO).unwrap();
     assert_eq!(scanned(&conn, &[folder]).unwrap(), [Some(-5_000_000_000)]);
 }
 
@@ -207,7 +207,7 @@ fn a_folder_scan_before_the_epoch_round_trips() {
 fn a_non_utf8_folder_scan_is_not_recorded() {
     let conn = db::open_in_memory().unwrap();
     let folder = PathBuf::from("/music").join(non_utf8_name());
-    record_folder_scan(&conn, &folder, UNIX_EPOCH, ScanMode::Quick).unwrap();
+    record_folder_scan(&conn, &folder, UNIX_EPOCH, ScanMode::Quick, Duration::ZERO).unwrap();
     assert_eq!(scanned(&conn, &[folder]).unwrap(), [None]);
 }
 
@@ -219,7 +219,7 @@ fn prune_forgets_the_scans_of_removed_folders_only() {
     let (keep, drop) = (dir.path().join("keep"), dir.path().join("drop"));
     let keeper = dir.path().join("keeper");
     for folder in [&keep, &drop, &keeper] {
-        record_folder_scan(&conn, folder, UNIX_EPOCH, ScanMode::Quick).unwrap();
+        record_folder_scan(&conn, folder, UNIX_EPOCH, ScanMode::Quick, Duration::ZERO).unwrap();
     }
     prune_resolving(&mut conn, std::slice::from_ref(&keep)).unwrap();
     assert_eq!(
@@ -236,7 +236,7 @@ fn prune_forgets_the_scan_of_a_removed_folder_while_another_is_unavailable() {
     let (keep, drop) = (dir.path().join("keep"), dir.path().join("drop"));
     let unmounted = dir.path().join("unmounted-drive");
     for folder in [&keep, &drop] {
-        record_folder_scan(&conn, folder, UNIX_EPOCH, ScanMode::Quick).unwrap();
+        record_folder_scan(&conn, folder, UNIX_EPOCH, ScanMode::Quick, Duration::ZERO).unwrap();
     }
     assert_eq!(
         prune_resolving(&mut conn, &[keep.clone(), unmounted]).unwrap(),
@@ -251,7 +251,7 @@ fn prune_forgets_the_scan_of_a_folder_covered_by_a_new_parent() {
     let mut conn = db::open_in_memory().unwrap();
     scan_two_folders(&mut conn, &dir);
     let keep = dir.path().join("keep");
-    record_folder_scan(&conn, &keep, UNIX_EPOCH, ScanMode::Quick).unwrap();
+    record_folder_scan(&conn, &keep, UNIX_EPOCH, ScanMode::Quick, Duration::ZERO).unwrap();
     prune_resolving(&mut conn, &[dir.path().to_path_buf()]).unwrap();
     assert_eq!(scanned(&conn, &[keep]).unwrap(), [None]);
 }
@@ -260,26 +260,17 @@ fn prune_forgets_the_scan_of_a_folder_covered_by_a_new_parent() {
 fn a_quick_scan_keeps_the_time_of_the_last_thorough_one() {
     let conn = db::open_in_memory().unwrap();
     let folder = PathBuf::from("/music");
-    let scan = |conn: &Connection| folder_scans(conn, std::slice::from_ref(&folder)).unwrap()[0];
+    let scan = |conn: &Connection| {
+        folder_scans(conn, std::slice::from_ref(&folder)).unwrap()[0]
+            .map(|scan| (scan.scanned_ns, scan.thorough_ns))
+    };
     let at = |secs| UNIX_EPOCH + Duration::from_secs(secs);
 
-    record_folder_scan(&conn, &folder, at(1), ScanMode::Quick).unwrap();
-    assert_eq!(
-        scan(&conn),
-        Some(FolderScan {
-            scanned_ns: 1_000_000_000,
-            thorough_ns: None
-        })
-    );
-    record_folder_scan(&conn, &folder, at(2), ScanMode::Thorough).unwrap();
-    record_folder_scan(&conn, &folder, at(3), ScanMode::Quick).unwrap();
-    assert_eq!(
-        scan(&conn),
-        Some(FolderScan {
-            scanned_ns: 3_000_000_000,
-            thorough_ns: Some(2_000_000_000)
-        })
-    );
+    record_folder_scan(&conn, &folder, at(1), ScanMode::Quick, Duration::ZERO).unwrap();
+    assert_eq!(scan(&conn), Some((1_000_000_000, None)));
+    record_folder_scan(&conn, &folder, at(2), ScanMode::Thorough, Duration::ZERO).unwrap();
+    record_folder_scan(&conn, &folder, at(3), ScanMode::Quick, Duration::ZERO).unwrap();
+    assert_eq!(scan(&conn), Some((3_000_000_000, Some(2_000_000_000))));
 }
 
 #[test]
@@ -398,4 +389,24 @@ fn a_forgotten_track_whose_file_returns_is_added_anew() {
     let (report, _) = scan_counting(&mut conn, &music, ScanMode::Thorough);
     assert_eq!((report.added, report.restored), (1, 0), "{report:?}");
     assert_eq!(present_titles(&conn), ["song"]);
+}
+
+#[test]
+fn a_folder_keeps_how_long_its_last_quick_and_thorough_scans_took() {
+    let conn = db::open_in_memory().unwrap();
+    let folder = PathBuf::from("/music");
+    let took = |conn: &Connection| {
+        let scan = folder_scans(conn, std::slice::from_ref(&folder)).unwrap()[0].unwrap();
+        (scan.quick_took_ms, scan.thorough_took_ms)
+    };
+    let record = |mode, ms| {
+        record_folder_scan(&conn, &folder, UNIX_EPOCH, mode, Duration::from_millis(ms)).unwrap();
+    };
+
+    record(ScanMode::Quick, 1_500);
+    assert_eq!(took(&conn), (Some(1_500), None));
+    record(ScanMode::Thorough, 90_000);
+    assert_eq!(took(&conn), (Some(1_500), Some(90_000)));
+    record(ScanMode::Quick, 2_000);
+    assert_eq!(took(&conn), (Some(2_000), Some(90_000)));
 }

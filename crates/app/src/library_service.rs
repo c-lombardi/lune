@@ -7,6 +7,7 @@
 //! receives [`Update`]s, and saves the folder list each [`Update::Folders`]
 //! carries. No Qt here, so it is tested directly.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt;
 use std::iter;
@@ -76,10 +77,13 @@ pub enum Job {
     Watched(WatchSetup),
     /// From a folder's probe.
     Probed(Probe),
-    /// From a scan's thread, when it ends.
+    /// From a scan's thread, when it ends, with how long it took from the
+    /// thread's start, leaving out waiting for the writer, unlike
+    /// [`ScanReport::total_time`].
     Scanned {
         id: u64,
         result: lune_core::Result<ScanReport>,
+        took: Duration,
     },
     /// From the writer.
     Pruned(lune_core::Result<Option<Vec<i64>>>),
@@ -496,7 +500,7 @@ impl Coordinator {
             Job::ForgetAllMissing => self.send_write(Write::ForgetMissing(None)),
             Job::Watched(setup) => self.watched(setup),
             Job::Probed(probe) => self.probed(probe),
-            Job::Scanned { id, result } => self.scanned(id, result),
+            Job::Scanned { id, result, took } => self.scanned(id, result, took),
             Job::Pruned(pruned) => {
                 self.waiting -= 1;
                 match pruned {
@@ -1045,6 +1049,7 @@ impl Coordinator {
             scan: scan.clone(),
             stop: Arc::clone(&stop),
             alive: Arc::clone(&alive),
+            writing: Cell::default(),
             writes: self.writes.clone(),
             resolve: Arc::clone(&self.resolve),
             notify: Arc::clone(&self.notify),
@@ -1053,9 +1058,11 @@ impl Coordinator {
         let spawned = std::thread::Builder::new()
             .name("lune-scan".into())
             .spawn(move || {
+                let started = Instant::now();
                 let result =
                     Library::open_read_only(&db_path).and_then(|library| thread.run(&library));
-                let _ = jobs.send(Job::Scanned { id, result });
+                let took = started.elapsed().saturating_sub(thread.writing.get());
+                let _ = jobs.send(Job::Scanned { id, result, took });
             });
         match spawned {
             Ok(_) => {
@@ -1104,7 +1111,7 @@ impl Coordinator {
         Some(scan)
     }
 
-    fn scanned(&mut self, id: u64, scanned: lune_core::Result<ScanReport>) {
+    fn scanned(&mut self, id: u64, scanned: lune_core::Result<ScanReport>, took: Duration) {
         if self.abandoned.remove(&id).is_some() {
             return;
         }
@@ -1129,10 +1136,17 @@ impl Coordinator {
             self.publish_left_out();
         }
         if scan.dir == scan.folder {
+            tracing::info!(
+                folder = %scan.folder.display(),
+                mode = ?scan.mode,
+                scan_time = ?took,
+                "folder scanned"
+            );
             self.send_write(Write::RecordScan {
                 folder: scan.folder,
                 at: (self.now)(),
                 mode: scan.mode,
+                took,
             });
         }
         if changed && scan.watched {
@@ -1177,6 +1191,8 @@ struct ScanThread {
     scan: Scan,
     stop: Arc<AtomicBool>,
     alive: Arc<Alive>,
+    /// Time from sending each write to the writer to its reply.
+    writing: Cell<Duration>,
     writes: Writes,
     resolve: Resolve,
     notify: Notify,
@@ -1222,6 +1238,7 @@ impl ScanThread {
             },
             |write| {
                 self.alive.writing();
+                let sent = Instant::now();
                 let (reply, replied) = mpsc::channel();
                 self.writes.send(Write::Scan {
                     scan: self.id,
@@ -1229,6 +1246,7 @@ impl ScanThread {
                     reply,
                 });
                 let applied = replied.recv().unwrap_or(Err(CoreError::Closed));
+                self.writing.set(self.writing.get() + sent.elapsed());
                 self.alive.beat();
                 applied
             },

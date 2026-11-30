@@ -639,7 +639,7 @@ fn the_startup_scan_rereads_a_file_rewritten_in_place_only_when_thorough() {
         if let Some(age) = age {
             Library::open(&Harness::db(&dir))
                 .unwrap()
-                .record_folder_scan(&a, clock.now(), ScanMode::Thorough)
+                .record_folder_scan(&a, clock.now(), ScanMode::Thorough, Duration::ZERO)
                 .unwrap();
             clock.advance(age);
         }
@@ -690,7 +690,7 @@ fn one_folder_due_a_thorough_scan(clock_now: SystemTime) -> (TempDir, PathBuf, P
         library.scan(folder, ScanMode::Thorough, |_| {}).unwrap();
     }
     library
-        .record_folder_scan(&b, clock_now, ScanMode::Thorough)
+        .record_folder_scan(&b, clock_now, ScanMode::Thorough, Duration::ZERO)
         .unwrap();
     Settings {
         library_folders: vec![a.clone(), b.clone()],
@@ -747,6 +747,52 @@ fn only_the_folders_due_a_thorough_scan_get_one_at_startup() {
 }
 
 #[test]
+fn a_folder_scan_records_how_long_it_took_for_its_mode() {
+    let clock = FakeClock::default();
+    let (dir, a, b) = one_folder_due_a_thorough_scan(clock.now());
+    let h = Harness::start_with_clock(dir, &clock);
+    h.idle();
+    let took: Vec<_> = Library::open(&Harness::db(&h.dir))
+        .unwrap()
+        .folder_scans(&[a, b])
+        .unwrap()
+        .into_iter()
+        .map(|scan| scan.map(|s| (s.quick_took_ms.is_some(), s.thorough_took_ms.is_some())))
+        .collect();
+    assert_eq!(
+        took,
+        [Some((false, true)), Some((true, true))],
+        "a's thorough scan and b's quick one are timed, and b keeps its earlier thorough time"
+    );
+}
+
+#[test]
+fn a_scan_of_a_directory_inside_a_folder_records_no_scan_of_the_folder() {
+    let clock = FakeClock::default();
+    let dir = two_folders();
+    let a = dir.path().join("a");
+    let h = Harness::start_with(dir, &clock, Duration::ZERO);
+    h.idle();
+    h.service.send(Job::AddFolder(a.clone()));
+    assert_eq!(h.library_size(), 2);
+    h.idle();
+    let folder_scan = |h: &Harness| {
+        Library::open(&Harness::db(&h.dir))
+            .unwrap()
+            .folder_scans(std::slice::from_ref(&a))
+            .unwrap()[0]
+    };
+    let before = folder_scan(&h);
+    assert!(before.is_some_and(|scan| scan.quick_took_ms.is_some()));
+
+    clock.advance(Duration::from_secs(60));
+    watched_change(&h, &a.join("New"), 0);
+    assert_eq!(h.library_size(), 3);
+    h.idle();
+    assert_eq!(folder_scan(&h), before);
+}
+
+#[test]
 fn a_job_runs_while_a_scan_runs_and_the_scan_goes_on() {
     let (dir, a, b) = one_folder_due_a_thorough_scan(SystemTime::now());
     let held = a.clone();
@@ -782,6 +828,8 @@ fn a_thorough_scan_is_due_when_there_was_none_or_it_is_old_or_its_time_is_wrong(
         let scan = FolderScan {
             scanned_ns: secs(1_000),
             thorough_ns,
+            quick_took_ms: None,
+            thorough_took_ms: None,
         };
         assert_eq!(thorough_due(Some(scan), now, every), due, "{thorough_ns:?}");
     }
@@ -1189,7 +1237,12 @@ fn a_folder_that_cant_be_watched_is_tried_once_at_startup_and_again_by_the_next_
         if thorough_on_record {
             Library::open(&Harness::db(&dir))
                 .unwrap()
-                .record_folder_scan(&locked, SystemTime::UNIX_EPOCH, ScanMode::Thorough)
+                .record_folder_scan(
+                    &locked,
+                    SystemTime::UNIX_EPOCH,
+                    ScanMode::Thorough,
+                    Duration::ZERO,
+                )
                 .unwrap();
         }
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();

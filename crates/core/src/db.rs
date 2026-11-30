@@ -279,6 +279,12 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE tracks ADD COLUMN rg_album_gain REAL;
     ALTER TABLE tracks ADD COLUMN rg_album_peak REAL;
     "#,
+    // v19: how long each library folder's last quick and thorough scans
+    // took, from their thread's start, leaving out waiting for the writer.
+    r#"
+    ALTER TABLE folder_scans ADD COLUMN quick_took_ms INTEGER;     -- NULL = never
+    ALTER TABLE folder_scans ADD COLUMN thorough_took_ms INTEGER;  -- NULL = never
+    "#,
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
