@@ -10,6 +10,7 @@
 
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use cxx_qt::{CxxQtType, Threading};
@@ -18,6 +19,7 @@ use lune_core::{Catalog, MissingTrack};
 
 use crate::library_service::{
     Folder, Job, LibraryService, PUBLISH_DELAY, StartupScan, Update, left_out_summary,
+    watch_folders,
 };
 use crate::preferences::with_store;
 use crate::property::set;
@@ -146,6 +148,7 @@ impl cxx_qt::Initialize for qobject::LibraryManager {
             startup_scan,
             PUBLISH_DELAY,
             SystemTime::now,
+            Arc::new(watch_folders),
             move |update| {
                 if let Update::Loaded(_, _, playlists) = &update {
                     opening.opened(playlists.is_some());

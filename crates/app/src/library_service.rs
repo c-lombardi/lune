@@ -5,6 +5,7 @@
 //! list each [`Update::Folders`] carries. No Qt here, so it is tested
 //! directly.
 
+use std::fmt;
 use std::mem::{self, Discriminant};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,8 +14,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lune_core::{
-    Catalog, FolderScan, FolderWatcher, LeftOut, LeftOutCounts, LeftOutReason, Library, ListId,
-    MissingTrack, Playlist, Queue, ScanMode, ScanProgress, ScanReport, Settings,
+    Catalog, CoreError, FolderScan, FolderWatcher, LeftOut, LeftOutCounts, LeftOutReason, Library,
+    ListId, MissingTrack, Playlist, Queue, ScanMode, ScanProgress, ScanReport, Settings,
     THOROUGH_SCAN_EVERY,
 };
 
@@ -29,6 +30,8 @@ pub const PUBLISH_DELAY: Duration = Duration::from_secs(3);
 /// How often every folder is rescanned (quickly), for changes the watcher
 /// can't see, such as ones made on a network share by another machine.
 pub const RESCAN_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+
+const WATCH_STATUS: &str = "Setting up folder watching";
 
 /// How often scan progress is sent, at most.
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
@@ -48,6 +51,38 @@ pub enum Job {
     /// Deletes these tracks if they are missing.
     ForgetMissing(Vec<i64>),
     ForgetAllMissing,
+    /// From the library thread's own watch setup.
+    Watched(WatchSetup),
+}
+
+pub type WatchResult = lune_core::Result<(FolderWatcher, Vec<(PathBuf, CoreError)>)>;
+
+/// Starts watching folders, sending their changes as [`Job::Rescan`]:
+/// [`watch_folders`] outside tests.
+pub type Watch = Arc<dyn Fn(&[PathBuf], Sender<Job>) -> WatchResult + Send + Sync>;
+
+pub fn watch_folders(folders: &[PathBuf], jobs: Sender<Job>) -> WatchResult {
+    FolderWatcher::start(folders, WATCH_DELAY, move |dirs| {
+        let _ = jobs.send(Job::Rescan(dirs));
+    })
+}
+
+/// Watching set up on a thread of its own, sent back to the library thread.
+pub struct WatchSetup {
+    generation: u64,
+    /// How many scans had started when it began.
+    scans: u64,
+    folders: Vec<PathBuf>,
+    result: WatchResult,
+}
+
+impl fmt::Debug for WatchSetup {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WatchSetup")
+            .field("generation", &self.generation)
+            .field("folders", &self.folders)
+            .finish_non_exhaustive()
+    }
 }
 
 pub struct SavedPlaylists {
@@ -116,6 +151,10 @@ impl LibraryService {
     /// rescanned [`RESCAN_EVERY`] after the last full scan, by the wall clock
     /// `now` (`SystemTime::now` outside tests). Watched changes are sent
     /// `publish_delay` after the first of them, unless a job sends them first.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "tests swap in the clock, the publish delay, and the watcher"
+    )]
     pub fn start(
         db_path: PathBuf,
         folders: Option<Vec<PathBuf>>,
@@ -123,6 +162,7 @@ impl LibraryService {
         startup_scan: StartupScan,
         publish_delay: Duration,
         now: impl Fn() -> SystemTime + Send + 'static,
+        watch: Watch,
         notify: impl Fn(Update) + Send + 'static,
     ) -> Self {
         let (jobs, rx) = mpsc::channel();
@@ -140,7 +180,10 @@ impl LibraryService {
                     startup_scan,
                     publish_delay,
                     now: Box::new(now),
+                    watch,
                     watchers: Vec::new(),
+                    watch_generation: 0,
+                    watch_setups: 0,
                     unwatched: Vec::new(),
                     scans: 0,
                     jobs: watcher_jobs,
@@ -179,7 +222,13 @@ struct Worker {
     startup_scan: StartupScan,
     publish_delay: Duration,
     now: Box<dyn Fn() -> SystemTime + Send>,
+    watch: Watch,
     watchers: Vec<FolderWatcher>,
+    /// Counts replacements of the watchers, so a setup still running for
+    /// replaced ones is dropped when it ends.
+    watch_generation: u64,
+    /// Setups of this generation still running.
+    watch_setups: usize,
     /// Folders that couldn't be watched, each with how many scans had
     /// started then. One is tried again before a scan of it that starts
     /// later, so not by the scan already due (at startup, or of a folder just
@@ -230,8 +279,10 @@ impl Worker {
             // their scans in turn.
             self.interrupt.store(false, Ordering::Relaxed);
             batch.extend(jobs.try_iter());
-            let watched_only =
-                self.unfinished.is_none() && batch.iter().all(|job| matches!(job, Job::Rescan(_)));
+            let watched_only = self.unfinished.is_none()
+                && batch
+                    .iter()
+                    .all(|job| matches!(job, Job::Rescan(_) | Job::Watched(_)));
             let mut changed = false;
             let mut forgot = false;
             let mut rescan: Vec<PathBuf> = Vec::new();
@@ -246,6 +297,7 @@ impl Worker {
                     Job::Rescan(dirs) => rescan.extend(dirs),
                     Job::ForgetMissing(ids) => forgot |= self.forget_missing(Some(&ids)),
                     Job::ForgetAllMissing => forgot |= self.forget_missing(None),
+                    Job::Watched(setup) => self.watched(setup),
                 }
             }
             // Thorough: a watched change may be a file rewritten in place,
@@ -269,10 +321,12 @@ impl Worker {
     }
 
     /// Says the thread is idle, unless a stopped scan is still to go on or
-    /// the library it changed is still to be sent.
+    /// the library it changed is still to be sent; or that watching is still
+    /// being set up.
     fn status_idle(&self) {
         if self.unfinished.is_none() && self.publish_due.is_none() {
-            (self.notify)(Update::Status(None));
+            let status = (self.watch_setups > 0).then(|| WATCH_STATUS.to_owned());
+            (self.notify)(Update::Status(status));
         }
     }
 
@@ -478,42 +532,72 @@ impl Worker {
         // Replace, don't stack: drop the old watchers first.
         self.watchers.clear();
         self.unwatched.clear();
+        self.watch_generation += 1;
+        self.watch_setups = 0;
         if !self.folders.is_empty() {
             self.start_watching(self.folders.clone());
         }
     }
 
     fn start_watching(&mut self, folders: Vec<PathBuf>) {
-        // Watching walks every directory, which takes a while on a network
-        // share, so say so before the scan's own status.
-        (self.notify)(Update::Status(Some(
-            "Setting up folder watching".to_owned(),
-        )));
-        let jobs = self.jobs.clone();
-        match FolderWatcher::start(&folders, WATCH_DELAY, move |dirs| {
-            let _ = jobs.send(Job::Rescan(dirs));
-        }) {
-            Ok((watcher, failed)) => {
-                if failed.len() < folders.len() {
-                    self.watchers.push(watcher);
-                }
-                for (folder, err) in failed {
-                    tracing::warn!(%err, folder = %folder.display(), "not watching folder");
-                    self.unwatched.push((folder, self.scans));
-                }
-            }
+        // Watching walks every directory, which takes minutes on a large
+        // network share, so it runs on a thread of its own: scans and jobs
+        // such as removing unavailable tracks don't wait for it.
+        (self.notify)(Update::Status(Some(WATCH_STATUS.to_owned())));
+        let (watch, jobs) = (Arc::clone(&self.watch), self.jobs.clone());
+        let (generation, scans) = (self.watch_generation, self.scans);
+        let watching = folders.clone();
+        let spawned = std::thread::Builder::new()
+            .name("lune-watch-setup".into())
+            .spawn(move || {
+                let result = watch(&watching, jobs.clone());
+                let _ = jobs.send(Job::Watched(WatchSetup {
+                    generation,
+                    scans,
+                    folders: watching,
+                    result,
+                }));
+            });
+        match spawned {
+            Ok(_) => self.watch_setups += 1,
             Err(err) => {
-                tracing::warn!(%err, "not watching the library folders");
-                let scans = self.scans;
+                tracing::warn!(%err, "could not start watching the library folders");
                 self.unwatched
                     .extend(folders.into_iter().map(|folder| (folder, scans)));
             }
         }
     }
 
-    /// Watches the folders among `dirs` that couldn't be watched before and
-    /// are there now (a drive mounted since), before they are scanned, so
-    /// no change after the scan is missed.
+    fn watched(&mut self, setup: WatchSetup) {
+        // Dropping the watcher of replaced ones stops it.
+        if setup.generation != self.watch_generation {
+            return;
+        }
+        self.watch_setups = self.watch_setups.saturating_sub(1);
+        match setup.result {
+            Ok((watcher, failed)) => {
+                if failed.len() < setup.folders.len() {
+                    self.watchers.push(watcher);
+                }
+                for (folder, err) in failed {
+                    tracing::warn!(%err, folder = %folder.display(), "not watching folder");
+                    self.unwatched.push((folder, setup.scans));
+                }
+            }
+            Err(err) => {
+                tracing::warn!(%err, "not watching the library folders");
+                self.unwatched.extend(
+                    setup
+                        .folders
+                        .into_iter()
+                        .map(|folder| (folder, setup.scans)),
+                );
+            }
+        }
+    }
+
+    /// Starts watching the folders among `dirs` that couldn't be watched
+    /// before and are there now (a drive mounted since), as they are scanned.
     fn retry_watching(&mut self, dirs: &[PathBuf]) {
         let scans = self.scans;
         let (retry, still): (Vec<_>, Vec<_>) = mem::take(&mut self.unwatched)

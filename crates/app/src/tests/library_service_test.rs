@@ -39,6 +39,15 @@ impl Harness {
     }
 
     fn start_with(dir: TempDir, clock: &FakeClock, publish_delay: Duration) -> Self {
+        Self::start_watching_with(dir, clock, publish_delay, Arc::new(watch_folders))
+    }
+
+    fn start_watching_with(
+        dir: TempDir,
+        clock: &FakeClock,
+        publish_delay: Duration,
+        watch: Watch,
+    ) -> Self {
         let (tx, updates) = mpsc::channel();
         let clock = clock.clone();
         let store = Store::load(Self::config(&dir));
@@ -49,6 +58,7 @@ impl Harness {
             StartupScan::from_settings(store.settings()),
             publish_delay,
             move || clock.now(),
+            watch,
             move |u| {
                 let _ = tx.send(u);
             },
@@ -724,6 +734,39 @@ fn unavailable_tracks_can_be_forgotten_one_at_a_time_or_all_at_once() {
 }
 
 #[test]
+fn unavailable_tracks_are_removed_while_watching_is_still_being_set_up() {
+    let (dir, _, _) = two_configured_folders();
+    prescanned(&dir, &["a", "b"]);
+    dir.remove_dir("a/Artist");
+    let (release, released) = mpsc::channel::<()>();
+    let released = Mutex::new(released);
+    let held: Watch = Arc::new(move |folders, jobs| {
+        let _ = released.lock().unwrap().recv();
+        watch_folders(folders, jobs)
+    });
+    let h = Harness::start_watching_with(dir, &FakeClock::default(), PUBLISH_DELAY, held);
+    let mut missing = h.wait_for(|u| match u {
+        Update::Missing(tracks) if !tracks.is_empty() => {
+            Some(tracks.iter().map(|t| t.id).collect::<Vec<_>>())
+        }
+        _ => None,
+    });
+    h.wait_for(|u| {
+        matches!(&u, Update::Status(Some(s)) if s == "Setting up folder watching").then_some(())
+    });
+
+    h.service.send(Job::ForgetAllMissing);
+    let mut deleted = h.deleted();
+    missing.sort_unstable();
+    deleted.sort_unstable();
+    assert_eq!(deleted, missing);
+    assert!(missing_ids(&h).is_empty());
+
+    drop(release);
+    h.idle();
+}
+
+#[test]
 fn the_missing_tracks_are_sent_after_loading() {
     let h = Harness::start(TempDir::new());
     h.loaded_size();
@@ -999,11 +1042,15 @@ fn a_folder_that_cant_be_watched_is_tried_once_at_startup_and_again_by_the_next_
         .save(&Harness::config(&dir))
         .unwrap();
         let h = Harness::start(dir);
+        // Counted when a scan follows: a setup still running once the scan
+        // is done is shown again.
         let watch_attempts = || {
             let mut attempts = 0;
+            let mut setting_up = false;
             h.wait_for(|u| match u {
                 Update::Status(Some(status)) => {
-                    attempts += usize::from(status == "Setting up folder watching");
+                    attempts += usize::from(setting_up && status.starts_with("Scanning"));
+                    setting_up = status == "Setting up folder watching";
                     None
                 }
                 Update::Status(None) => Some(()),
@@ -1369,6 +1416,7 @@ fn start_holding(
         StartupScan::from_settings(store.settings()),
         PUBLISH_DELAY,
         SystemTime::now,
+        Arc::new(watch_folders),
         move |u| {
             let held = matches!(&u, Update::Status(Some(status)) if hold(status));
             let _ = tx.send(u);
