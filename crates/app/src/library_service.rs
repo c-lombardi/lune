@@ -184,6 +184,8 @@ impl LibraryService {
                     watchers: Vec::new(),
                     watch_generation: 0,
                     watch_setups: 0,
+                    stale_setups: 0,
+                    watch_waiting: false,
                     unwatched: Vec::new(),
                     scans: 0,
                     jobs: watcher_jobs,
@@ -229,6 +231,12 @@ struct Worker {
     watch_generation: u64,
     /// Setups of this generation still running.
     watch_setups: usize,
+    /// Setups of replaced generations still running. Each walks the folders
+    /// and holds its watches until it ends, so this generation's setup waits
+    /// for them: only one set of watches is built at a time.
+    stale_setups: usize,
+    /// Whether this generation's setup waits for the stale ones.
+    watch_waiting: bool,
     /// Folders that couldn't be watched, each with how many scans had
     /// started then. One is tried again before a scan of it that starts
     /// later, so not by the scan already due (at startup, or of a folder just
@@ -325,7 +333,8 @@ impl Worker {
     /// being set up.
     fn status_idle(&self) {
         if self.unfinished.is_none() && self.publish_due.is_none() {
-            let status = (self.watch_setups > 0).then(|| WATCH_STATUS.to_owned());
+            let status =
+                (self.watch_setups > 0 || self.watch_waiting).then(|| WATCH_STATUS.to_owned());
             (self.notify)(Update::Status(status));
         }
     }
@@ -533,8 +542,11 @@ impl Worker {
         self.watchers.clear();
         self.unwatched.clear();
         self.watch_generation += 1;
-        self.watch_setups = 0;
-        if !self.folders.is_empty() {
+        self.stale_setups += mem::take(&mut self.watch_setups);
+        self.watch_waiting = self.stale_setups > 0 && !self.folders.is_empty();
+        if self.watch_waiting {
+            (self.notify)(Update::Status(Some(WATCH_STATUS.to_owned())));
+        } else if !self.folders.is_empty() {
             self.start_watching(self.folders.clone());
         }
     }
@@ -571,6 +583,10 @@ impl Worker {
     fn watched(&mut self, setup: WatchSetup) {
         // Dropping the watcher of replaced ones stops it.
         if setup.generation != self.watch_generation {
+            self.stale_setups = self.stale_setups.saturating_sub(1);
+            if self.stale_setups == 0 && mem::take(&mut self.watch_waiting) {
+                self.start_watching(self.folders.clone());
+            }
             return;
         }
         self.watch_setups = self.watch_setups.saturating_sub(1);

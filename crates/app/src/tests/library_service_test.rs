@@ -767,6 +767,43 @@ fn unavailable_tracks_are_removed_while_watching_is_still_being_set_up() {
 }
 
 #[test]
+fn a_watch_setup_for_new_folders_waits_for_the_one_it_replaces() {
+    let (dir, a, b) = two_configured_folders();
+    let (release, gate) = mpsc::channel::<()>();
+    let gate = Mutex::new(gate);
+    let released = Arc::new(AtomicBool::new(false));
+    let (calls, called) = mpsc::channel();
+    let held: Watch = {
+        let released = Arc::clone(&released);
+        Arc::new(move |folders, jobs| {
+            let _ = calls.send((folders.to_vec(), released.load(Ordering::SeqCst)));
+            let _ = gate.lock().unwrap().recv();
+            watch_folders(folders, jobs)
+        })
+    };
+    let h = Harness::start_watching_with(dir, &FakeClock::default(), PUBLISH_DELAY, held);
+    let first = called.recv_timeout(WAIT).unwrap();
+    assert_eq!(first, (vec![a.clone(), b.clone()], false));
+
+    h.service.send(Job::RemoveFolder(b));
+    h.wait_for(|u| matches!(&u, Update::Folders(folders) if folders.len() == 1).then_some(()));
+    // The second is sent once the removal is done, after any new setup has
+    // started.
+    let mut statuses = 0;
+    h.wait_for(|u| {
+        statuses +=
+            usize::from(matches!(&u, Update::Status(Some(s)) if s == "Setting up folder watching"));
+        (statuses == 2).then_some(())
+    });
+    released.store(true, Ordering::SeqCst);
+    drop(release);
+
+    let second = called.recv_timeout(WAIT).unwrap();
+    assert_eq!(second, (vec![a], true), "started before the first ended");
+    h.idle();
+}
+
+#[test]
 fn the_missing_tracks_are_sent_after_loading() {
     let h = Harness::start(TempDir::new());
     h.loaded_size();
