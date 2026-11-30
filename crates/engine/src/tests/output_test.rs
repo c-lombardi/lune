@@ -320,3 +320,41 @@ fn the_linux_build_includes_the_pulseaudio_host_whose_streams_move() {
     assert!(moves_streams(cpal::HostId::PulseAudio));
     assert!(!moves_streams(cpal::HostId::Alsa));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_pulseaudio_stream_buffers_a_fraction_of_a_second_within_what_the_device_allows() {
+    use cpal::{BufferSize, HostId, SupportedBufferSize};
+    let range = |min, max| SupportedBufferSize::Range { min, max };
+    let pulse = |supported, rate| buffer_size(HostId::PulseAudio, &supported, rate);
+    assert_eq!(pulse(range(1, 1 << 20), 48_000), BufferSize::Fixed(2400));
+    assert_eq!(pulse(range(1, 1 << 20), 44_100), BufferSize::Fixed(2205));
+    assert_eq!(
+        pulse(SupportedBufferSize::Unknown, 48_000),
+        BufferSize::Fixed(2400)
+    );
+    assert_eq!(pulse(range(4096, 1 << 20), 48_000), BufferSize::Fixed(4096));
+    assert_eq!(pulse(range(1, 1024), 48_000), BufferSize::Fixed(1024));
+    assert_eq!(
+        pulse(range(1, 1 << 20), u32::MAX),
+        BufferSize::Fixed(1 << 20)
+    );
+    assert_eq!(
+        buffer_size(HostId::Alsa, &range(1, 1 << 20), 48_000),
+        BufferSize::Default
+    );
+}
+
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn other_hosts_pick_their_own_buffer() {
+    let host = cpal::default_host().id();
+    let supported = cpal::SupportedBufferSize::Range {
+        min: 1,
+        max: 1 << 20,
+    };
+    assert_eq!(
+        buffer_size(host, &supported, 48_000),
+        cpal::BufferSize::Default
+    );
+}

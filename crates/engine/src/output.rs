@@ -18,7 +18,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample};
 
 use crate::render::{Renderer, Shared};
-use crate::units::frames_to_duration;
+use crate::units::{duration_to_frames, frames_to_duration};
 use crate::{EngineError, Result};
 
 /// Largest callback buffer converted in one pass for non-f32 devices.
@@ -35,6 +35,10 @@ const RESTART_ATTEMPTS: u32 = 3;
 /// How often an output checks whether the preferred device it watches is
 /// connected.
 const PREFERRED_CHECK: Duration = Duration::from_secs(5);
+/// How much audio a PulseAudio stream asks for at a time; it holds twice
+/// this. Left to the server, it holds about 2 seconds, so a pause, seek, or
+/// volume change is heard that late.
+const PULSE_REQUEST: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum OutputKind {
@@ -208,7 +212,7 @@ fn run_device(
         preferred,
         find,
         || host.default_output_device(),
-        |device| build_device_stream(device, &mut make_renderer),
+        |device| build_device_stream(device, host.id(), &mut make_renderer),
     );
     let (stream, mut watch) = match opened {
         Ok(((stream, spec), watch)) => {
@@ -423,14 +427,35 @@ fn open_device<D, T>(
     open(&device).map(|opened| (opened, watch))
 }
 
+/// The buffer to ask `host` for: the host's own choice, except on
+/// PulseAudio, whose server would buffer seconds.
+fn buffer_size(
+    host: cpal::HostId,
+    supported: &cpal::SupportedBufferSize,
+    rate: u32,
+) -> cpal::BufferSize {
+    #[cfg(target_os = "linux")]
+    if host == cpal::HostId::PulseAudio {
+        let frames = u32::try_from(duration_to_frames(PULSE_REQUEST, rate)).unwrap_or(u32::MAX);
+        return cpal::BufferSize::Fixed(match supported {
+            cpal::SupportedBufferSize::Range { min, max } => frames.clamp(*min, (*max).max(*min)),
+            cpal::SupportedBufferSize::Unknown => frames,
+        });
+    }
+    let _ = (host, supported, rate);
+    cpal::BufferSize::Default
+}
+
 fn build_device_stream(
     device: &cpal::Device,
+    host: cpal::HostId,
     make_renderer: impl FnOnce(OutputSpec) -> Renderer,
 ) -> Result<(cpal::Stream, OutputSpec)> {
     let supported = device
         .default_output_config()
         .map_err(EngineError::output("reading the default output format"))?;
-    let config = supported.config();
+    let mut config = supported.config();
+    config.buffer_size = buffer_size(host, supported.buffer_size(), config.sample_rate);
     let spec = OutputSpec {
         rate: config.sample_rate,
         channels: usize::from(config.channels),
@@ -441,6 +466,7 @@ fn build_device_stream(
         rate = spec.rate,
         channels = spec.channels,
         format = ?supported.sample_format(),
+        buffer = ?config.buffer_size,
         "opening output device"
     );
     let stream = match supported.sample_format() {
