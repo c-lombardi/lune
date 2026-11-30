@@ -237,17 +237,20 @@ AppDialog {
 
             SectionDivider {}
 
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                opacity: 0.7
-                text: qsTr("Some tracks are much louder than others, so you keep turning the volume up and down. ReplayGain does that for you. It only works on tracks that have loudness info saved in them, which a tagging program can add. Lune reads that info, but can't add it.")
-            }
-
             RowLayout {
                 Layout.fillWidth: true
                 Label {
                     text: qsTr("ReplayGain")
+                    HoverHandler {
+                        id: replayGainHover
+                    }
+                    PlainToolTip {
+                        visible: replayGainHover.hovered
+                        x: 0
+                        y: -height - 4
+                        width: Math.min(implicitWidth, 360)
+                        text: qsTr("Some tracks are much louder than others, so you keep turning the volume up and down. ReplayGain does that for you. It only works on tracks that have loudness info saved in them, which a tagging program can add. Lune reads that info, but can't add it.")
+                    }
                 }
                 ComboBox {
                     id: replayGainMode
