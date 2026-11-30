@@ -16,6 +16,12 @@ AppDialog {
 
     signal showLeftOutRequested()
 
+    component SectionDivider: Divider {
+        Layout.fillWidth: true
+        Layout.topMargin: 8
+        Layout.bottomMargin: 8
+    }
+
     AddFolderDialog {
         id: folderDialog
     }
@@ -153,8 +159,9 @@ AppDialog {
                 }
             }
 
+            SectionDivider {}
+
             Label {
-                Layout.topMargin: 12
                 text: qsTr("Scan at Launch")
                 font.bold: true
             }
@@ -206,8 +213,9 @@ AppDialog {
                 }
             }
 
+            SectionDivider {}
+
             Label {
-                Layout.topMargin: 12
                 text: qsTr("Audio Output")
                 font.bold: true
             }
@@ -224,6 +232,8 @@ AppDialog {
                 checked: Preferences.gapless
                 onToggled: Preferences.gapless = checked
             }
+
+            SectionDivider {}
 
             Label {
                 Layout.fillWidth: true
@@ -325,8 +335,9 @@ AppDialog {
                 }
             }
 
+            SectionDivider {}
+
             Label {
-                Layout.topMargin: 12
                 text: qsTr("Scrolling")
                 font.bold: true
             }
