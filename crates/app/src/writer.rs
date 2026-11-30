@@ -89,6 +89,11 @@ impl Writes {
         ready.notify_all();
     }
 
+    pub fn is_closed(&self) -> bool {
+        let (lanes, _) = &*self.0;
+        lanes.lock().unwrap_or_else(PoisonError::into_inner).closed
+    }
+
     /// Waits until the urgent writes sent before it are done (see
     /// [`Write::Flush`]), or the writes are closed.
     pub fn flush(&self) {
@@ -130,12 +135,15 @@ impl Writes {
 /// Writes what `writes` receives to `library` on a thread of its own,
 /// answering on `jobs`.
 pub fn spawn(library: Library, writes: Writes, jobs: Sender<Job>) {
-    let received = writes.clone();
+    let closed = CloseOnExit {
+        writes: writes.clone(),
+        jobs: jobs.clone(),
+    };
     let spawned = std::thread::Builder::new()
         .name("lune-writer".into())
         .spawn(move || {
-            let writes = received;
-            let _closed = CloseOnExit(writes.clone());
+            let writes = closed.writes.clone();
+            let _closed = closed;
             let mut writer = Writer {
                 saver: Saver::new(&library),
                 library,
@@ -147,19 +155,24 @@ pub fn spawn(library: Library, writes: Writes, jobs: Sender<Job>) {
                 writer.write(write, &writes);
             }
         });
+    // A thread that can't start drops its closure, and `closed` with it.
     if let Err(err) = spawned {
         tracing::error!(%err, "could not start the library writer");
-        writes.close();
     }
 }
 
-/// Closes the writes when the writer ends, even by panicking, so no one
-/// waits for an answer that can't come.
-struct CloseOnExit(Writes);
+/// Closes the writes and sends [`Job::WriterClosed`] when the writer ends,
+/// even by panicking, or doesn't start, so no one waits for an answer that
+/// can't come.
+struct CloseOnExit {
+    writes: Writes,
+    jobs: Sender<Job>,
+}
 
 impl Drop for CloseOnExit {
     fn drop(&mut self) {
-        self.0.close();
+        self.writes.close();
+        let _ = self.jobs.send(Job::WriterClosed);
     }
 }
 

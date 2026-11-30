@@ -108,13 +108,18 @@ fn a_flush_returns_once_the_saves_sent_before_it_are_written() {
 }
 
 #[test]
-fn a_flush_returns_once_the_writer_has_ended_even_by_panicking() {
+fn a_writer_that_ends_by_panicking_says_so_and_releases_a_flush() {
     let writes = Writes::default();
+    let (jobs, sent) = mpsc::channel();
     let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _closed = CloseOnExit(writes.clone());
+        let _closed = CloseOnExit {
+            writes: writes.clone(),
+            jobs,
+        };
         panic!("the writer failed");
     }));
     assert!(ended.is_err());
+    assert!(matches!(sent.try_recv(), Ok(Job::WriterClosed)));
     let (flushed, returned) = mpsc::channel();
     std::thread::spawn(move || {
         writes.flush();

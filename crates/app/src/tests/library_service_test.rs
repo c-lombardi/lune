@@ -219,6 +219,25 @@ fn adding_a_folder_lists_it_and_scans_it() {
 }
 
 #[test]
+fn once_the_writer_ends_the_error_is_shown_and_the_library_still_goes_idle() {
+    let dir = two_folders();
+    let a = dir.path().join("a");
+    let h = Harness::start(dir);
+    h.idle();
+    h.service.writes().close();
+    h.wait_for(|u| matches!(u, Update::Error(_)).then_some(()));
+
+    h.service.send(Job::ForgetAllMissing);
+    h.service.send(Job::AddFolder(a.clone()));
+    assert_eq!(h.folders(), [(a, None)]);
+    h.wait_for(|u| match u {
+        u if is_scanning(&u) => panic!("scanned with no writer to save it"),
+        Update::Status(None) => Some(()),
+        _ => None,
+    });
+}
+
+#[test]
 fn adding_a_folder_twice_changes_nothing_the_second_time() {
     let dir = two_folders();
     let a = dir.path().join("a");

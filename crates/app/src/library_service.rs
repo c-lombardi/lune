@@ -64,6 +64,8 @@ pub enum Job {
     Pruned(lune_core::Result<Option<Vec<i64>>>),
     Forgot(lune_core::Result<Vec<i64>>),
     Recorded(lune_core::Result<()>),
+    /// The writer ended, or didn't start: nothing is saved from then on.
+    WriterClosed,
 }
 
 pub type WatchResult = lune_core::Result<FolderWatcher>;
@@ -396,12 +398,26 @@ impl Coordinator {
                     Err(err) => tracing::warn!(%err, "could not record the scan"),
                 }
             }
+            Job::WriterClosed => self.writer_closed(),
         }
+    }
+
+    /// Stops scanning, and stops waiting for the writes the writer dropped.
+    fn writer_closed(&mut self) {
+        self.waiting = 0;
+        self.scanner = None;
+        self.queue.clear();
+        if let Some(running) = &self.running {
+            running.stop.store(true, Ordering::Relaxed);
+        }
+        self.error(
+            "The library can no longer be saved. Restart Lune to save changes again.".to_owned(),
+        );
     }
 
     /// Sends a write the writer answers with a job.
     fn send_write(&mut self, write: Write) {
-        if self.library.is_some() {
+        if self.library.is_some() && !self.writes.is_closed() {
             self.waiting += 1;
             self.writes.send(write);
         }
@@ -694,6 +710,9 @@ impl Coordinator {
     /// a queued one that covers it or that it covers. A directory covering
     /// a thorough one is scanned thoroughly.
     fn enqueue(&mut self, dir: &Path, mode: ScanMode, watched: bool) {
+        if self.scanner.is_none() {
+            return;
+        }
         let Some((folder, dir)) = existing_ancestor(dir, &self.folders) else {
             return;
         };
