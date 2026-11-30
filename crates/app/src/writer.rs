@@ -38,7 +38,8 @@ pub enum Write {
     /// [`Job::Forgot`].
     ForgetMissing(Option<Vec<i64>>),
     Save(Save),
-    /// Answered once the writes sent before it are done.
+    /// Answered once the urgent writes sent before it, such as the saves,
+    /// are done; bulk ones may still wait.
     Flush(Sender<()>),
 }
 
@@ -88,8 +89,8 @@ impl Writes {
         ready.notify_all();
     }
 
-    /// Waits until the writes sent before it are done, or the writes are
-    /// closed.
+    /// Waits until the urgent writes sent before it are done (see
+    /// [`Write::Flush`]), or the writes are closed.
     pub fn flush(&self) {
         let (done, finished) = mpsc::channel();
         self.send(Write::Flush(done));
