@@ -149,7 +149,7 @@ AppDialog {
                 }
                 Button {
                     text: qsTr("Rescan Now")
-                    enabled: Library.folders.length > 0 && !Library.busy
+                    enabled: Library.folders.length > 0
                     onClicked: Library.rescan()
                 }
                 Label {
