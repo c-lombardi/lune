@@ -16,8 +16,10 @@ AppDialog {
 
     signal showLeftOutRequested()
 
+    // A tint of the text color: palette.mid barely shows on macOS.
     component SectionDivider: Divider {
         Layout.fillWidth: true
+        color: Theme.tint(palette, 0.45)
         Layout.topMargin: 8
         Layout.bottomMargin: 8
     }
