@@ -579,7 +579,7 @@ impl Coordinator {
         }
         // By resolved path, as a folder that is a link can lead into another
         // folder, whose files stay listed.
-        let roots: Vec<PathBuf> = self.folders.iter().map(|f| resolved(f)).collect();
+        let roots = lune_core::folder_roots(&self.folders);
         let kept: Vec<LeftOut> = self
             .left_out
             .iter()
@@ -902,22 +902,15 @@ fn run_scan(
 /// are removed by scanning its parent. `None` when `dir` is in none of them.
 pub fn existing_ancestor(dir: &Path, folders: &[PathBuf]) -> Option<(PathBuf, PathBuf)> {
     folders.iter().find_map(|folder| {
-        let canonical = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.clone());
-        let root = [folder, &canonical]
+        let root = lune_core::folder_roots(std::slice::from_ref(folder))
             .into_iter()
             .find(|root| dir.starts_with(root))?;
         let found = dir
             .ancestors()
-            .take_while(|a| a.starts_with(root))
+            .take_while(|a| a.starts_with(&root))
             .find(|a| a.is_dir())?;
         Some((folder.clone(), found.to_path_buf()))
     })
-}
-
-/// `folder` with links resolved, as scans report paths, or as it is if it
-/// can't be (e.g. an unmounted drive).
-fn resolved(folder: &Path) -> PathBuf {
-    std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf())
 }
 
 /// Replaces what `left_out` has under the report's root with what the scan

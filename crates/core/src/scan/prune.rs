@@ -108,14 +108,13 @@ pub fn tracks_outside<'a>(
 fn roots(folders: &[PathBuf]) -> Option<Vec<PathBuf>> {
     let mut roots = Vec::with_capacity(folders.len() * 2);
     for folder in folders {
-        match std::fs::canonicalize(folder) {
-            Ok(canonical) => roots.push(canonical),
+        match resolved_roots(folder) {
+            Ok(both) => roots.extend(both),
             Err(err) => {
                 tracing::warn!(%err, folder = %folder.display(), "folder unavailable; nothing pruned");
                 return None;
             }
         }
-        roots.push(folder.clone());
     }
     Some(roots)
 }
@@ -125,9 +124,16 @@ fn roots(folders: &[PathBuf]) -> Option<Vec<PathBuf>> {
 pub fn folder_roots(folders: &[PathBuf]) -> Vec<PathBuf> {
     folders
         .iter()
-        .flat_map(|folder| [Some(folder.clone()), std::fs::canonicalize(folder).ok()])
-        .flatten()
+        .flat_map(|folder| {
+            resolved_roots(folder)
+                .map(Vec::from)
+                .unwrap_or_else(|_| vec![folder.clone()])
+        })
         .collect()
+}
+
+fn resolved_roots(folder: &Path) -> std::io::Result<[PathBuf; 2]> {
+    Ok([folder.to_path_buf(), std::fs::canonicalize(folder)?])
 }
 
 pub(super) fn inside(path: &Path, roots: &[PathBuf]) -> bool {
