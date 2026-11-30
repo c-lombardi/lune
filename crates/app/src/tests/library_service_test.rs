@@ -491,6 +491,67 @@ fn a_rescan_all_postpones_the_periodic_rescan() {
     });
 }
 
+/// The scans that start, by status, until the thread is idle, after a job
+/// that only wakes it.
+fn scans_started_on_waking(h: &Harness) -> Vec<String> {
+    h.service.send(Job::Rescan(Vec::new()));
+    let mut started = Vec::new();
+    h.wait_for(|u| match u {
+        Update::Status(Some(s)) if s.ends_with(": listing files") => {
+            started.push(s);
+            None
+        }
+        Update::Status(None) => Some(()),
+        _ => None,
+    });
+    started
+}
+
+#[test]
+fn each_folder_is_rescanned_a_day_after_its_own_last_scan() {
+    let dir = two_folders();
+    let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+    let clock = FakeClock::default();
+    let h = Harness::start_with_clock(dir, &clock);
+    h.idle();
+    h.service.send(Job::AddFolder(a.clone()));
+    h.idle();
+    clock.advance(RESCAN_EVERY / 2);
+    h.service.send(Job::AddFolder(b.clone()));
+    h.idle();
+
+    clock.advance(RESCAN_EVERY / 2);
+    assert_eq!(
+        scans_started_on_waking(&h),
+        [format!("Scanning {}: listing files", a.display())]
+    );
+    clock.advance(RESCAN_EVERY / 2);
+    assert_eq!(
+        scans_started_on_waking(&h),
+        [format!("Scanning {}: listing files", b.display())]
+    );
+}
+
+#[test]
+fn a_scan_inside_a_folder_leaves_its_rescan_due() {
+    let dir = two_folders();
+    let a = dir.path().join("a");
+    let clock = FakeClock::default();
+    let h = Harness::start_with_clock(dir, &clock);
+    h.idle();
+    h.service.send(Job::AddFolder(a.clone()));
+    h.idle();
+    clock.advance(RESCAN_EVERY / 2);
+    h.service.send(Job::Rescan(vec![a.join("Artist")]));
+    h.idle();
+
+    clock.advance(RESCAN_EVERY / 2);
+    assert_eq!(
+        scans_started_on_waking(&h),
+        [format!("Scanning {}: listing files", a.display())]
+    );
+}
+
 #[test]
 fn the_rescan_wait_is_capped_and_ends_at_the_due_time() {
     let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);

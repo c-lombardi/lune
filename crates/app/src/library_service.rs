@@ -31,8 +31,9 @@ const WATCH_DELAY: Duration = Duration::from_secs(2);
 /// instead of reloading the whole library each time.
 pub const PUBLISH_DELAY: Duration = Duration::from_secs(3);
 
-/// How often every folder is rescanned (quickly), for changes the watcher
-/// can't see, such as ones made on a network share by another machine.
+/// How long after its last scan of the whole folder a folder is rescanned
+/// (quickly), for changes the watcher can't see, such as ones made on a
+/// network share by another machine.
 pub const RESCAN_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
 const WATCH_STATUS: &str = "Setting up folder watching";
@@ -164,9 +165,9 @@ impl LibraryService {
     /// The library is pruned to `folders` at startup, or kept as is for
     /// `None` ([`Store::startup_folders`](crate::preferences::Store::startup_folders)).
     /// `thumbnail_dir`, if any, is cleared of stale covers after the startup
-    /// scan, which `startup_scan` picks the mode of. Every folder is
-    /// rescanned [`RESCAN_EVERY`] after the last full scan, by the wall clock
-    /// `now` (`SystemTime::now` outside tests). Watched changes are sent
+    /// scan, which `startup_scan` picks the mode of. Each folder is
+    /// rescanned [`RESCAN_EVERY`] after its last scan of the whole folder,
+    /// by the wall clock `now` (`SystemTime::now` outside tests). Watched changes are sent
     /// `publish_delay` after the first of them, unless a job sends them first.
     /// `notify` is called on the library thread, and with scan progress on
     /// the scan thread.
@@ -196,6 +197,7 @@ impl LibraryService {
             publish_delay,
             now: Box::new(now),
             watch,
+            rescans: HashMap::new(),
             watching: HashMap::new(),
             setups: 0,
             queue: Vec::new(),
@@ -267,6 +269,9 @@ struct Coordinator {
     publish_delay: Duration,
     now: Box<dyn Fn() -> SystemTime + Send>,
     watch: Watch,
+    /// When each folder is due its periodic rescan: [`RESCAN_EVERY`] after
+    /// its last scan of the whole folder.
+    rescans: HashMap<PathBuf, SystemTime>,
     watching: HashMap<PathBuf, Watching>,
     setups: u64,
     /// What to scan after the running scan, with none inside another.
@@ -287,21 +292,22 @@ struct Coordinator {
 impl Coordinator {
     fn run(mut self, folders: Option<Vec<PathBuf>>, jobs: Receiver<Job>) {
         self.startup(folders);
-        let mut rescan_due = (self.now)() + RESCAN_EVERY;
         loop {
             if self.publish_due.is_some_and(|due| due <= Instant::now()) {
                 self.publish_library();
                 self.status_idle();
             }
-            let Some(wait) = rescan_wait(rescan_due, (self.now)()) else {
-                rescan_due = (self.now)() + RESCAN_EVERY;
-                for folder in self.folders.clone() {
-                    self.enqueue(&folder, ScanMode::Quick, false);
-                }
+            if self.queue_due_rescans() {
                 self.dispatch();
                 self.status_idle();
-                continue;
-            };
+            }
+            let now = (self.now)();
+            let wait = self
+                .rescans
+                .values()
+                .filter_map(|&at| rescan_wait(at, now))
+                .min()
+                .unwrap_or(MAX_WAIT);
             let wait = match self.publish_due {
                 Some(due) => wait.min(due.saturating_duration_since(Instant::now())),
                 None => wait,
@@ -311,13 +317,27 @@ impl Coordinator {
                 Err(RecvTimeoutError::Timeout) => continue,
                 Err(RecvTimeoutError::Disconnected) => return,
             };
-            if matches!(job, Job::RescanAll) {
-                rescan_due = (self.now)() + RESCAN_EVERY;
-            }
             self.handle(job);
+            self.queue_due_rescans();
             self.dispatch();
             self.status_idle();
         }
+    }
+
+    /// Queues the folders due their periodic rescan. Returns whether any were.
+    fn queue_due_rescans(&mut self) -> bool {
+        let now = (self.now)();
+        let due: Vec<PathBuf> = self
+            .rescans
+            .iter()
+            .filter(|&(_, &at)| rescan_wait(at, now).is_none())
+            .map(|(folder, _)| folder.clone())
+            .collect();
+        for folder in &due {
+            self.rescans.insert(folder.clone(), now + RESCAN_EVERY);
+            self.enqueue(folder, ScanMode::Quick, false);
+        }
+        !due.is_empty()
     }
 
     fn handle(&mut self, job: Job) {
@@ -464,7 +484,9 @@ impl Coordinator {
             (self.notify)(Update::Status(None));
             return;
         }
+        let due = (self.now)() + RESCAN_EVERY;
         for folder in self.folders.clone() {
+            self.rescans.insert(folder.clone(), due);
             self.start_watching(folder);
         }
         for (folder, mode) in self.startup_modes() {
@@ -527,6 +549,8 @@ impl Coordinator {
         self.forget_removed();
         self.publish_folders();
         self.writes.send(Write::Folders(self.folders.clone()));
+        self.rescans
+            .insert(folder.clone(), (self.now)() + RESCAN_EVERY);
         self.start_watching(folder.clone());
         // A folder that replaced folders inside it rescans them too; that's
         // incremental, so it's cheap.
@@ -561,6 +585,7 @@ impl Coordinator {
     /// Stops watching, queueing, and scanning folders no longer listed.
     fn forget_removed(&mut self) {
         let folders = &self.folders;
+        self.rescans.retain(|folder, _| folders.contains(folder));
         self.watching.retain(|folder, _| folders.contains(folder));
         self.queue.retain(|scan| folders.contains(&scan.folder));
         if let Some(running) = &self.running
@@ -729,6 +754,10 @@ impl Coordinator {
         // Stopped, or not, its folder was removed, and its tracks pruned.
         if !self.folders.contains(&scan.folder) {
             return;
+        }
+        if scan.dir == scan.folder {
+            self.rescans
+                .insert(scan.folder.clone(), (self.now)() + RESCAN_EVERY);
         }
         let report = match scanned {
             Ok(report) => report,
