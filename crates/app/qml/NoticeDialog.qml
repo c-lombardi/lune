@@ -6,9 +6,7 @@ AppDialog {
     id: notice
     required property string text
 
-    parent: Overlay.overlay
-    anchors.centerIn: parent
-    width: Math.min(440, parent.width - 40)
+    preferredWidth: 440
     modal: true
     standardButtons: Dialog.Ok
     onClosed: destroy()

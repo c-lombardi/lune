@@ -8,9 +8,7 @@ AppDialog {
     required property string text
     required property string acceptText
 
-    parent: Overlay.overlay
-    anchors.centerIn: parent
-    width: Math.min(440, parent.width - 40)
+    preferredWidth: 440
     modal: true
     standardButtons: Dialog.Ok | Dialog.Cancel
     Component.onCompleted: standardButton(Dialog.Ok).text = acceptText

@@ -164,8 +164,7 @@ ApplicationWindow {
 
     ShortcutsDialog {
         id: shortcutList
-        anchors.centerIn: parent
-        width: Math.min(480, window.width - 40)
+        preferredWidth: 480
         shortcuts: [
             [playPauseKey.nativeText, qsTr("Play or pause")],
             [seekBackKey.nativeText, qsTr("Back 5 seconds")],
@@ -202,35 +201,30 @@ ApplicationWindow {
 
     AboutDialog {
         id: about
-        anchors.centerIn: parent
-        width: Math.min(400, window.width - 40)
+        preferredWidth: 400
     }
 
     PreferencesDialog {
         id: settings
-        anchors.centerIn: parent
-        width: Math.min(560, window.width - 40)
+        preferredWidth: 560
         onShowLeftOutRequested: leftOutList.open()
     }
 
     UnavailableDialog {
         id: unavailableList
-        anchors.centerIn: parent
-        width: Math.min(720, window.width - 40)
-        height: Math.min(560, window.height - 40)
+        preferredWidth: 720
+        preferredHeight: 560
     }
 
     LeftOutDialog {
         id: leftOutList
-        anchors.centerIn: parent
-        width: Math.min(720, window.width - 40)
-        height: Math.min(560, window.height - 40)
+        preferredWidth: 720
+        preferredHeight: 560
     }
 
     PropertiesDialog {
-        anchors.centerIn: parent
-        width: Math.min(720, window.width - 40)
-        height: Math.min(640, window.height - 40)
+        preferredWidth: 720
+        preferredHeight: 640
     }
 
     ColumnLayout {

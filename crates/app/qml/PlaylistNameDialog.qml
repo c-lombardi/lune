@@ -8,9 +8,7 @@ AppDialog {
     property alias name: field.text
     signal chosen(string name)
 
-    parent: Overlay.overlay
-    anchors.centerIn: parent
-    width: Math.min(360, parent.width - 40)
+    preferredWidth: 360
     modal: true
     standardButtons: Dialog.Ok | Dialog.Cancel
 
