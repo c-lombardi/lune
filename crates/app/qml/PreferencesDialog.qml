@@ -74,7 +74,8 @@ AppDialog {
 
             Frame {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 200
+                // Grows with the folders up to 200 px, then scrolls.
+                Layout.preferredHeight: folderList.count === 0 ? 2 * Theme.rowHeight : Math.min(folderList.contentHeight, 200)
                 padding: 0
 
                 ScrollingList {
