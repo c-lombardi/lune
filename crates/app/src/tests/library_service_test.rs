@@ -39,7 +39,7 @@ impl Harness {
     }
 
     fn start_with(dir: TempDir, clock: &FakeClock, publish_delay: Duration) -> Self {
-        Self::start_watching_with(dir, clock, publish_delay, Arc::new(watch_folders))
+        Self::start_watching_with(dir, clock, publish_delay, Arc::new(watch_folder))
     }
 
     fn start_watching_with(
@@ -640,7 +640,7 @@ fn only_the_folders_due_a_thorough_scan_get_one_at_startup() {
 }
 
 #[test]
-fn a_startup_scan_stopped_for_a_job_resumes_each_folder_as_it_was_due() {
+fn a_job_runs_while_a_scan_runs_and_the_scan_goes_on() {
     let (dir, a, b) = one_folder_due_a_thorough_scan(SystemTime::now());
     let held = a.clone();
     let (h, release) = start_holding(dir, move |status| {
@@ -650,18 +650,12 @@ fn a_startup_scan_stopped_for_a_job_resumes_each_folder_as_it_was_due() {
         matches!(&u, Update::Status(Some(s)) if scanning(s, &a) && s.contains("reading tags"))
             .then_some(())
     });
-    // Any job but a watched change stops the running scan.
-    h.service.send(Job::ForgetAllMissing);
+    h.service.send(Job::RemoveFolder(b));
+    assert_eq!(h.deleted().len(), 1, "b's track, while a's scan waits");
     drop(release);
     h.idle();
-    assert_eq!(reread(&h), [a.join("Artist/1.wav")], "b is scanned quickly");
-    let [a_thorough, b_thorough] = thorough_ns(&h, &[a, b])[..] else {
-        unreachable!()
-    };
-    assert!(
-        a_thorough.is_some() && b_thorough < a_thorough,
-        "{a_thorough:?} {b_thorough:?}"
-    );
+    assert_eq!(reread(&h), [a.join("Artist/1.wav")]);
+    assert!(thorough_ns(&h, &[a])[0].is_some());
 }
 
 #[test]
@@ -740,9 +734,9 @@ fn unavailable_tracks_are_removed_while_watching_is_still_being_set_up() {
     dir.remove_dir("a/Artist");
     let (release, released) = mpsc::channel::<()>();
     let released = Mutex::new(released);
-    let held: Watch = Arc::new(move |folders, jobs| {
+    let held: Watch = Arc::new(move |folder: &Path, jobs| {
         let _ = released.lock().unwrap().recv();
-        watch_folders(folders, jobs)
+        watch_folder(folder, jobs)
     });
     let h = Harness::start_watching_with(dir, &FakeClock::default(), PUBLISH_DELAY, held);
     let mut missing = h.wait_for(|u| match u {
@@ -766,41 +760,53 @@ fn unavailable_tracks_are_removed_while_watching_is_still_being_set_up() {
     h.idle();
 }
 
-#[test]
-fn a_watch_setup_for_new_folders_waits_for_the_one_it_replaces() {
-    let (dir, a, b) = two_configured_folders();
-    let (release, gate) = mpsc::channel::<()>();
-    let gate = Mutex::new(gate);
-    let released = Arc::new(AtomicBool::new(false));
-    let (calls, called) = mpsc::channel();
-    let held: Watch = {
-        let released = Arc::clone(&released);
-        Arc::new(move |folders, jobs| {
-            let _ = calls.send((folders.to_vec(), released.load(Ordering::SeqCst)));
-            let _ = gate.lock().unwrap().recv();
-            watch_folders(folders, jobs)
-        })
-    };
-    let h = Harness::start_watching_with(dir, &FakeClock::default(), PUBLISH_DELAY, held);
-    let first = called.recv_timeout(WAIT).unwrap();
-    assert_eq!(first, (vec![a.clone(), b.clone()], false));
-
-    h.service.send(Job::RemoveFolder(b));
-    h.wait_for(|u| matches!(&u, Update::Folders(folders) if folders.len() == 1).then_some(()));
-    // The second is sent once the removal is done, after any new setup has
-    // started.
-    let mut statuses = 0;
-    h.wait_for(|u| {
-        statuses +=
-            usize::from(matches!(&u, Update::Status(Some(s)) if s == "Setting up folder watching"));
-        (statuses == 2).then_some(())
+/// Starts the service on `dir` with every folder's watch setup held until
+/// the returned sender drops.
+fn start_with_watching_held(dir: TempDir) -> (Harness, Sender<()>) {
+    let (release, released) = mpsc::channel::<()>();
+    let released = Mutex::new(released);
+    let held: Watch = Arc::new(move |folder: &Path, jobs| {
+        let _ = released.lock().unwrap().recv();
+        watch_folder(folder, jobs)
     });
-    released.store(true, Ordering::SeqCst);
-    drop(release);
+    let h = Harness::start_watching_with(dir, &FakeClock::default(), PUBLISH_DELAY, held);
+    (h, release)
+}
 
-    let second = called.recv_timeout(WAIT).unwrap();
-    assert_eq!(second, (vec![a], true), "started before the first ended");
+#[test]
+fn removing_a_folder_does_not_wait_for_its_watch_setup() {
+    let (dir, _, b) = two_configured_folders();
+    prescanned(&dir, &["a", "b"]);
+    let (h, release) = start_with_watching_held(dir);
+    h.wait_for(|u| matches!(&u, Update::Status(Some(s)) if s == WATCH_STATUS).then_some(()));
+    h.service.send(Job::RemoveFolder(b));
+    assert_eq!(
+        h.deleted().len(),
+        1,
+        "b's track, with the setups still held"
+    );
+    drop(release);
     h.idle();
+
+    h.dir.wav("a/new.wav");
+    assert_eq!(h.library_size(), 4, "a is watched");
+}
+
+#[test]
+fn a_folder_is_scanned_quickly_once_its_watch_is_ready() {
+    let dir = two_folders();
+    Settings {
+        library_folders: vec![dir.path().join("a")],
+        ..Settings::default()
+    }
+    .save(&Harness::config(&dir))
+    .unwrap();
+    let (h, release) = start_with_watching_held(dir);
+    assert_eq!(h.library_size(), 2);
+    // Too late for the startup scan, too early for the watch.
+    h.dir.wav("a/Artist/late.wav");
+    drop(release);
+    assert_eq!(h.library_size(), 3);
 }
 
 #[test]
@@ -822,11 +828,11 @@ fn the_nearest_existing_directory_inside_a_folder_is_rescanned() {
     let folders = [music.clone()];
     assert_eq!(
         existing_ancestor(&music.join("Artist"), &folders),
-        Some(music.join("Artist"))
+        Some((music.clone(), music.join("Artist")))
     );
     assert_eq!(
         existing_ancestor(&music.join("Artist/Gone/Deeper"), &folders),
-        Some(music.join("Artist"))
+        Some((music.clone(), music.join("Artist")))
     );
     assert_eq!(
         existing_ancestor(&dir.path().join("elsewhere"), &folders),
@@ -966,6 +972,11 @@ fn a_rescan_all_updates_every_folder_and_survives_a_restart() {
     clock.advance(Duration::from_secs(50));
     h.service.send(Job::RescanAll);
     let scanned = [(a.clone(), Some(at(150))), (b.clone(), Some(at(150)))];
+    // Each folder's time is sent as its scan ends.
+    assert_eq!(
+        h.folders(),
+        [(a.clone(), Some(at(150))), (b.clone(), Some(at(100)))]
+    );
     assert_eq!(h.folders(), scanned);
     h.idle();
 
@@ -1298,7 +1309,7 @@ fn a_quick_scan_keeps_what_a_full_scan_left_out() {
     }
     let music = std::fs::canonicalize(dir.path().join("music")).unwrap();
     let mut library = Library::open_in_memory().unwrap();
-    let mut scan = |mode| library.scan_until(&music, mode, |_| {}, || false).unwrap();
+    let mut scan = |mode| library.scan(&music, mode, |_| {}).unwrap();
     let mut left_out = Arc::default();
     assert!(merge_left_out(&mut left_out, scan(ScanMode::Thorough)));
     let found: Vec<(PathBuf, bool)> = left_out
@@ -1396,51 +1407,12 @@ fn removing_a_folder_that_links_into_another_keeps_what_the_other_left_out() {
     assert_eq!(left_out[0].path, linked, "{left_out:?}");
 }
 
-// Creating the link needs `std::os::unix`.
-#[cfg(unix)]
-#[test]
-fn what_a_scan_stopped_while_reading_tags_listed_stays_listed_after_it_resumes() {
-    let dir = TempDir::new();
-    let song = dir.wav("a/songs/1.wav");
-    dir.wav("a/songs/2.wav");
-    dir.write("a/links/notes.txt", b"");
-    std::os::unix::fs::symlink(&song, dir.path().join("a/links/link.wav")).unwrap();
-    dir.wav("b/3.wav");
-    // Settled, so the quick scan that resumes skips what the stopped one finished.
-    for rel in ["a", "a/links", "a/songs"] {
-        dir.age(rel);
-    }
-    let (a, b) = (dir.path().join("a"), dir.path().join("b"));
-    let link = LeftOut {
-        path: std::fs::canonicalize(&a).unwrap().join("links/link.wav"),
-        reason: LeftOutReason::Link,
-    };
-    let held = a.clone();
-    let (h, release) = start_holding(dir, move |status| {
-        scanning(status, &held) && status.contains("reading tags")
-    });
-    h.idle();
-    h.service.send(Job::AddFolder(a.clone()));
-    h.wait_for(|u| {
-        matches!(&u, Update::Status(Some(s)) if scanning(s, &a) && s.contains("reading tags"))
-            .then_some(())
-    });
-    // Any job but a watched change stops the running scan.
-    h.service.send(Job::AddFolder(b));
-    drop(release);
-    assert_eq!(left_out_of(&h, 1), std::slice::from_ref(&link));
-    h.wait_for(|u| match u {
-        Update::LeftOut(files) => panic!("changed after the scan resumed: {files:?}"),
-        Update::Library(catalog) => (catalog.len() == 3).then_some(()),
-        _ => None,
-    });
-}
-
-/// Starts the service on `dir`, holding the library thread at the first
+/// Starts the service on `dir`, holding the thread that sends the first
 /// status that `hold` accepts until the returned sender sends (or drops).
+/// Nothing is watched, so no scan follows a watch setup.
 fn start_holding(
     dir: TempDir,
-    hold: impl Fn(&str) -> bool + Send + 'static,
+    hold: impl Fn(&str) -> bool + Send + Sync + 'static,
 ) -> (Harness, Sender<()>) {
     let (tx, updates) = mpsc::channel();
     let (release, released) = mpsc::channel::<()>();
@@ -1453,7 +1425,7 @@ fn start_holding(
         StartupScan::from_settings(store.settings()),
         PUBLISH_DELAY,
         SystemTime::now,
-        Arc::new(watch_folders),
+        Arc::new(|_: &Path, _| Err(CoreError::Watch("not watched in this test".into()))),
         move |u| {
             let held = matches!(&u, Update::Status(Some(status)) if hold(status));
             let _ = tx.send(u);
@@ -1556,11 +1528,11 @@ fn a_watched_change_waits_for_the_running_scan_instead_of_stopping_it() {
 }
 
 #[test]
-fn tracks_a_stopped_scan_marked_missing_show_up_as_missing() {
+fn tracks_a_scan_marks_missing_show_up_after_a_job_sent_during_it() {
     let (dir, a, _) = two_configured_folders();
     prescanned(&dir, &["a", "b"]);
     dir.remove_dir("a/Artist");
-    // Its only file to read fails, so the stopped scan adds nothing.
+    // Its only file to read fails, so the scan adds nothing.
     dir.write("a/unreadable.wav", b"not audio");
     let held = a.clone();
     let (h, release) = start_holding(dir, move |status| {
@@ -1581,4 +1553,35 @@ fn tracks_a_stopped_scan_marked_missing_show_up_as_missing() {
         _ => None,
     });
     assert_eq!(size, 1, "only b's track");
+}
+
+#[test]
+fn rescan_now_sent_again_and_again_scans_each_folder_once() {
+    let (dir, a, b) = two_configured_folders();
+    let held = a.clone();
+    let (h, release) = start_holding(dir, move |status| {
+        scanning(status, &held) && status.contains("reading tags")
+    });
+    h.wait_for(|u| {
+        matches!(&u, Update::Status(Some(s)) if scanning(s, &a) && s.contains("reading tags"))
+            .then_some(())
+    });
+    // a's thorough startup scan is running and b's is queued.
+    for _ in 0..10 {
+        h.service.send(Job::RescanAll);
+    }
+    drop(release);
+    let mut started = Vec::new();
+    h.wait_for(|u| match u {
+        Update::Status(Some(s)) if s.ends_with(": listing files") => {
+            started.push(s);
+            None
+        }
+        Update::Status(None) => Some(()),
+        _ => None,
+    });
+    assert_eq!(
+        started,
+        [format!("Scanning {}: listing files", b.display())]
+    );
 }

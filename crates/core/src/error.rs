@@ -72,6 +72,9 @@ pub enum CoreError {
 
     #[error("could not determine the user's home directory")]
     NoHomeDir,
+
+    #[error("the library stopped taking writes")]
+    Closed,
 }
 
 /// `err` and each error under it, so a log line names the actual problem

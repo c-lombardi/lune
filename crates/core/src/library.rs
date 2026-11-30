@@ -8,7 +8,9 @@ use crate::art;
 use crate::lists::{self, ListId, Playlist};
 use crate::query::{self, AlbumRow, LibraryStats, ListTrack, MissingTrack, TrackProperties};
 use crate::queue::{self, Queue, QueueCursor, QueueSnapshot};
-use crate::scan::{self, FolderScan, ScanMode, ScanProgress, ScanReport, prune};
+use crate::scan::{
+    self, FolderScan, ScanApplied, ScanMode, ScanProgress, ScanReport, ScanWrite, prune,
+};
 use crate::{Result, db};
 
 pub struct Library {
@@ -24,17 +26,11 @@ impl Library {
     }
 
     /// Opens the library database at `path` that [`Library::open`] has
-    /// already created and migrated, without creating or migrating it.
-    pub fn open_existing(path: &Path) -> Result<Self> {
-        Ok(Self {
-            conn: db::open_existing(path, db::Access::ReadWrite)?,
-        })
-    }
-
-    /// [`Library::open_existing`], read-only: every write fails.
+    /// already created and migrated, as it is and read-only: every write
+    /// fails.
     pub fn open_read_only(path: &Path) -> Result<Self> {
         Ok(Self {
-            conn: db::open_existing(path, db::Access::ReadOnly)?,
+            conn: db::open_read_only(path)?,
         })
     }
 
@@ -57,23 +53,23 @@ impl Library {
         scan::scan(&mut self.conn, root, mode, &mut progress)
     }
 
-    /// [`Library::scan`] that stops soon after `stop` returns true; see
-    /// [`ScanReport::stopped`].
-    pub fn scan_until(
-        &mut self,
+    /// [`Library::scan`] that only reads this library, which may be
+    /// read-only, and hands what it saves to `write` in order, for
+    /// [`Library::apply_scan_write`] on the library that writes. It stops
+    /// soon after `stop` returns true; see [`ScanReport::stopped`].
+    pub fn scan_to(
+        &self,
         root: &Path,
         mode: ScanMode,
         mut progress: impl FnMut(ScanProgress),
         stop: impl Fn() -> bool,
+        mut write: impl FnMut(ScanWrite) -> Result<ScanApplied>,
     ) -> Result<ScanReport> {
-        scan::scan_until(
-            &mut self.conn,
-            root,
-            mode,
-            crate::tags::read_track_meta,
-            &mut progress,
-            &stop,
-        )
+        scan::scan_to(&self.conn, root, mode, &mut progress, &stop, &mut write)
+    }
+
+    pub fn apply_scan_write(&mut self, write: ScanWrite) -> Result<ScanApplied> {
+        scan::apply(&mut self.conn, write)
     }
 
     /// Removes tracks under none of `folders` (see [`crate::Settings`]), and

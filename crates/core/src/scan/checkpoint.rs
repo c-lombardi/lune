@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, Transaction, named_params};
 
 use super::write::FoundFile;
-use super::{Stored, path_prefix_range};
+use super::{StoredTrack, path_prefix_range};
 use crate::Result;
 
 /// The stored directory mtimes for `root` and everything under it. The
@@ -17,7 +17,7 @@ use crate::Result;
 pub(super) fn stored_dirs(
     conn: &Connection,
     root: &Path,
-    known: &HashMap<String, Stored>,
+    known: &HashMap<String, StoredTrack>,
 ) -> Result<HashMap<String, i64>> {
     let Some(root) = root.to_str() else {
         return Ok(HashMap::new());
@@ -43,9 +43,21 @@ pub(super) fn stored_dirs(
     Ok(dirs)
 }
 
-fn save_dir(tx: &Transaction<'_>, dir: &str, mtime_ns: i64) -> Result<()> {
-    tx.prepare_cached("INSERT OR REPLACE INTO dirs (path, mtime_ns) VALUES (:path, :mtime_ns)")?
-        .execute(named_params! { ":path": dir, ":mtime_ns": mtime_ns })?;
+/// Deletes the rows of `forget`, then stores `dirs`.
+pub(super) fn save_dirs(
+    tx: &Transaction<'_>,
+    forget: &[String],
+    dirs: &[(String, i64)],
+) -> Result<()> {
+    let mut delete = tx.prepare_cached("DELETE FROM dirs WHERE path = :path")?;
+    for dir in forget {
+        delete.execute(named_params! { ":path": dir })?;
+    }
+    let mut save = tx
+        .prepare_cached("INSERT OR REPLACE INTO dirs (path, mtime_ns) VALUES (:path, :mtime_ns)")?;
+    for (dir, mtime_ns) in dirs {
+        save.execute(named_params! { ":path": dir, ":mtime_ns": mtime_ns })?;
+    }
     Ok(())
 }
 
@@ -78,35 +90,37 @@ impl Checkpoints {
         checkpoints
     }
 
-    /// Replaces the stored rows of the directories under the walked root
-    /// (`stored`) with the ones the walk `listed`, keeping the `skipped` ones.
-    pub(super) fn save_listed(
+    /// The stored rows of the directories under the walked root (`stored`)
+    /// to forget, all but the `skipped` ones, and the rows to store for the
+    /// ones the walk `listed`.
+    pub(super) fn listed(
         &mut self,
-        tx: &Transaction<'_>,
         stored: &HashMap<String, i64>,
         skipped: &HashSet<PathBuf>,
         listed: Vec<(String, i64)>,
-    ) -> Result<()> {
+    ) -> (Vec<String>, Vec<(String, i64)>) {
         // Forgetting a directory only costs listing it again, so stale rows go
         // now; the listed ones come back as they are finished.
-        let mut forget = tx.prepare_cached("DELETE FROM dirs WHERE path = :path")?;
-        for dir in stored.keys() {
-            if !skipped.contains(Path::new(dir)) {
-                forget.execute(named_params! { ":path": dir })?;
-            }
-        }
+        let forget = stored
+            .keys()
+            .filter(|dir| !skipped.contains(Path::new(dir)))
+            .cloned()
+            .collect();
         // Every directory reached gets a row now, as a quick scan finds the
         // subdirectories of a skipped one by their rows. Unfinished ones are
         // stored as 0 (list again) until their files are saved.
-        for (dir, mtime) in listed {
-            if self.pending.contains_key(&dir) {
-                save_dir(tx, &dir, 0)?;
-                self.listed.insert(dir, mtime);
-            } else {
-                save_dir(tx, &dir, mtime)?;
-            }
-        }
-        Ok(())
+        let rows = listed
+            .into_iter()
+            .map(|(dir, mtime)| {
+                if self.pending.contains_key(&dir) {
+                    self.listed.insert(dir.clone(), mtime);
+                    (dir, 0)
+                } else {
+                    (dir, mtime)
+                }
+            })
+            .collect();
+        (forget, rows)
     }
 
     /// Keeps the directory of `path`, whose tags failed, from being skipped
@@ -115,24 +129,18 @@ impl Checkpoints {
         self.failed.extend(parent_str(path).map(str::to_owned));
     }
 
-    /// Counts `path` as saved, and saves its directory's mtime if that was
-    /// the directory's last file.
-    pub(super) fn read(&mut self, tx: &Transaction<'_>, path: &str) -> Result<()> {
-        let Some(dir) = parent_str(path) else {
-            return Ok(());
-        };
-        let Some(left) = self.pending.get_mut(dir) else {
-            return Ok(());
-        };
+    /// Counts `path` as saved. Returns its directory's row to store if that
+    /// was the directory's last file.
+    pub(super) fn read(&mut self, path: &str) -> Option<(String, i64)> {
+        let dir = parent_str(path)?;
+        let left = self.pending.get_mut(dir)?;
         *left -= 1;
         if *left > 0 {
-            return Ok(());
+            return None;
         }
         self.pending.remove(dir);
-        let Some(mtime) = self.listed.remove(dir) else {
-            return Ok(());
-        };
+        let mtime = self.listed.remove(dir)?;
         let mtime = if self.failed.remove(dir) { 0 } else { mtime };
-        save_dir(tx, dir, mtime)
+        Some((dir.to_owned(), mtime))
     }
 }

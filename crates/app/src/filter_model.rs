@@ -19,7 +19,7 @@ use lune_core::{
     View, after_heading_click, menu_choice, sort_state,
 };
 
-use crate::connections::{self, Access};
+use crate::connections;
 use crate::list_model::{self, Role, text};
 use crate::property::set;
 use crate::session::{self, Change};
@@ -498,7 +498,7 @@ fn start_search(qt_thread: CxxQtThread<qobject::FilterModel>) -> Option<Sender<(
     let spawned = std::thread::Builder::new()
         .name("lune-search".into())
         .spawn(move || {
-            let Some(library) = connections::open(Access::ReadOnly, "Search is unavailable") else {
+            let Some(library) = connections::open("Search is unavailable") else {
                 return;
             };
             while let Ok(first) = rx.recv() {

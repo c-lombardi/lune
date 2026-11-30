@@ -1,10 +1,12 @@
-//! The library thread: loads the library and saved queue, keeps the DB in
-//! line with the configured folders (prune and scan at startup, then file
-//! watching and a periodic rescan), and adds or removes folders. It owns its
-//! own DB connection; the UI only receives [`Update`]s, and saves the folder
-//! list each [`Update::Folders`] carries. No Qt here, so it is tested
-//! directly.
+//! The library thread: loads the library and saved queue, then keeps the DB
+//! in line with the configured folders, reacting to the folder list, the
+//! watchers, and the clock. It never scans or writes itself: each folder is
+//! watched on its own ([`Watching`]), one scan thread scans what it queues,
+//! one at a time, and the [writer](crate::writer) saves. The UI only
+//! receives [`Update`]s, and saves the folder list each [`Update::Folders`]
+//! carries. No Qt here, so it is tested directly.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::mem::{self, Discriminant};
 use std::path::{Path, PathBuf};
@@ -18,6 +20,8 @@ use lune_core::{
     ListId, MissingTrack, Playlist, Queue, ScanMode, ScanProgress, ScanReport, Settings,
     THOROUGH_SCAN_EVERY,
 };
+
+use crate::writer::{self, Write, Writes};
 
 /// How long changes must settle before a watched folder is rescanned.
 const WATCH_DELAY: Duration = Duration::from_secs(2);
@@ -51,36 +55,49 @@ pub enum Job {
     /// Deletes these tracks if they are missing.
     ForgetMissing(Vec<i64>),
     ForgetAllMissing,
-    /// From the library thread's own watch setup.
+    /// From a folder's watch setup.
     Watched(WatchSetup),
+    /// From the scan thread, when a scan ends.
+    Scanned(lune_core::Result<ScanReport>),
+    /// From the writer.
+    Pruned(lune_core::Result<Option<Vec<i64>>>),
+    Forgot(lune_core::Result<Vec<i64>>),
+    Recorded(lune_core::Result<()>),
 }
 
-pub type WatchResult = lune_core::Result<(FolderWatcher, Vec<(PathBuf, CoreError)>)>;
+pub type WatchResult = lune_core::Result<FolderWatcher>;
 
-/// Starts watching folders, sending their changes as [`Job::Rescan`]:
-/// [`watch_folders`] outside tests.
-pub type Watch = Arc<dyn Fn(&[PathBuf], Sender<Job>) -> WatchResult + Send + Sync>;
+/// Starts watching a folder, sending its changes as [`Job::Rescan`]:
+/// [`watch_folder`] outside tests.
+pub type Watch = Arc<dyn Fn(&Path, Sender<Job>) -> WatchResult + Send + Sync>;
 
-pub fn watch_folders(folders: &[PathBuf], jobs: Sender<Job>) -> WatchResult {
-    FolderWatcher::start(folders, WATCH_DELAY, move |dirs| {
-        let _ = jobs.send(Job::Rescan(dirs));
-    })
+pub fn watch_folder(folder: &Path, jobs: Sender<Job>) -> WatchResult {
+    let (watcher, mut failed) = FolderWatcher::start(
+        std::slice::from_ref(&folder.to_path_buf()),
+        WATCH_DELAY,
+        move |dirs| {
+            let _ = jobs.send(Job::Rescan(dirs));
+        },
+    )?;
+    match failed.pop() {
+        Some((_, err)) => Err(err),
+        None => Ok(watcher),
+    }
 }
 
-/// Watching set up on a thread of its own, sent back to the library thread.
+/// A folder's watching set up on a thread of its own, sent back to the
+/// library thread.
 pub struct WatchSetup {
-    generation: u64,
-    /// How many scans had started when it began.
-    scans: u64,
-    folders: Vec<PathBuf>,
+    folder: PathBuf,
+    id: u64,
     result: WatchResult,
 }
 
 impl fmt::Debug for WatchSetup {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("WatchSetup")
-            .field("generation", &self.generation)
-            .field("folders", &self.folders)
+            .field("folder", &self.folder)
+            .field("id", &self.id)
             .finish_non_exhaustive()
     }
 }
@@ -136,11 +153,11 @@ impl StartupScan {
     }
 }
 
+type Notify = Arc<dyn Fn(Update) + Send + Sync>;
+
 pub struct LibraryService {
     jobs: Sender<Job>,
-    /// Set with each job the user asked for, so a running scan stops for it
-    /// and goes on afterwards.
-    interrupt: Arc<AtomicBool>,
+    writes: Writes,
 }
 
 impl LibraryService {
@@ -151,6 +168,8 @@ impl LibraryService {
     /// rescanned [`RESCAN_EVERY`] after the last full scan, by the wall clock
     /// `now` (`SystemTime::now` outside tests). Watched changes are sent
     /// `publish_delay` after the first of them, unless a job sends them first.
+    /// `notify` is called on the library thread, and with scan progress on
+    /// the scan thread.
     #[expect(
         clippy::too_many_arguments,
         reason = "tests swap in the clock, the publish delay, and the watcher"
@@ -163,61 +182,84 @@ impl LibraryService {
         publish_delay: Duration,
         now: impl Fn() -> SystemTime + Send + 'static,
         watch: Watch,
-        notify: impl Fn(Update) + Send + 'static,
+        notify: impl Fn(Update) + Send + Sync + 'static,
     ) -> Self {
         let (jobs, rx) = mpsc::channel();
-        let watcher_jobs = jobs.clone();
-        let interrupt = Arc::new(AtomicBool::new(false));
-        let worker_interrupt = Arc::clone(&interrupt);
+        let writes = Writes::default();
+        let coordinator = Coordinator {
+            library: None,
+            scanner: None,
+            db_path,
+            folders: Vec::new(),
+            thumbnail_dir,
+            startup_scan,
+            publish_delay,
+            now: Box::new(now),
+            watch,
+            watching: HashMap::new(),
+            setups: 0,
+            queue: Vec::new(),
+            running: None,
+            waiting: 0,
+            thumbnails_pruned: false,
+            jobs: jobs.clone(),
+            writes: writes.clone(),
+            notify: Arc::new(notify),
+            left_out: Arc::default(),
+            publish_due: None,
+        };
         let spawned = std::thread::Builder::new()
             .name("lune-library".into())
-            .spawn(move || {
-                let worker = Worker {
-                    library: None,
-                    db_path,
-                    folders: Vec::new(),
-                    thumbnail_dir,
-                    startup_scan,
-                    publish_delay,
-                    now: Box::new(now),
-                    watch,
-                    watchers: Vec::new(),
-                    watch_generation: 0,
-                    watch_setups: 0,
-                    stale_setups: 0,
-                    watch_waiting: false,
-                    unwatched: Vec::new(),
-                    scans: 0,
-                    jobs: watcher_jobs,
-                    notify: Box::new(notify),
-                    left_out: Arc::default(),
-                    interrupt: worker_interrupt,
-                    unfinished: None,
-                    publish_due: None,
-                };
-                worker.run(folders, rx);
-            });
+            .spawn(move || coordinator.run(folders, rx));
         if let Err(err) = spawned {
             tracing::error!(%err, "could not start the library thread");
+            writes.close();
         }
-        Self { jobs, interrupt }
+        Self { jobs, writes }
     }
 
     pub fn send(&self, job: Job) {
-        // The watcher's rescans wait their turn, so changes on disk can't
-        // keep a scan from finishing.
-        let interrupts = !matches!(job, Job::Rescan(_));
         let _ = self.jobs.send(job);
-        // Set after sending: set before, the worker could clear it while
-        // this job isn't in the channel yet, and the scan wouldn't stop.
-        if interrupts {
-            self.interrupt.store(true, Ordering::Relaxed);
-        }
+    }
+
+    /// Where the library's writes go, for the saves of the queue and the
+    /// playlists.
+    pub fn writes(&self) -> Writes {
+        self.writes.clone()
     }
 }
 
-struct Worker {
+/// A folder's watch, set up once per folder.
+enum Watching {
+    /// Set up on a thread of its own, which sends a [`WatchSetup`] with
+    /// this id. A setup whose id isn't its folder's is dropped.
+    SettingUp(u64),
+    /// Watching stops when it is dropped.
+    Watched { _watcher: FolderWatcher },
+    /// Tried again before the folder's next scan, if it is there then.
+    Unwatched,
+}
+
+/// A directory to scan, inside the library folder `folder`.
+#[derive(Debug, Clone)]
+struct Scan {
+    dir: PathBuf,
+    folder: PathBuf,
+    mode: ScanMode,
+    /// Asked for only by the watchers, so a change it finds is sent
+    /// `publish_delay` later, with the next ones.
+    watched: bool,
+}
+
+struct Running {
+    scan: Scan,
+    stop: Arc<AtomicBool>,
+}
+
+struct Coordinator {
+    /// Read-only: the writer writes.
     library: Option<Library>,
+    scanner: Option<Sender<(Scan, Arc<AtomicBool>)>>,
     db_path: PathBuf,
     folders: Vec<PathBuf>,
     thumbnail_dir: Option<PathBuf>,
@@ -225,36 +267,24 @@ struct Worker {
     publish_delay: Duration,
     now: Box<dyn Fn() -> SystemTime + Send>,
     watch: Watch,
-    watchers: Vec<FolderWatcher>,
-    /// Counts replacements of the watchers, so a setup still running for
-    /// replaced ones is dropped when it ends.
-    watch_generation: u64,
-    /// Setups of this generation still running.
-    watch_setups: usize,
-    /// Setups of replaced generations still running. Each walks the folders
-    /// and holds its watches until it ends, so this generation's setup waits
-    /// for them: only one set of watches is built at a time.
-    stale_setups: usize,
-    /// Whether this generation's setup waits for the stale ones.
-    watch_waiting: bool,
-    /// Folders that couldn't be watched, each with how many scans had
-    /// started then. One is tried again before a scan of it that starts
-    /// later, so not by the scan already due (at startup, or of a folder just
-    /// added), which would walk it twice for nothing.
-    unwatched: Vec<(PathBuf, u64)>,
-    scans: u64,
+    watching: HashMap<PathBuf, Watching>,
+    setups: u64,
+    /// What to scan after the running scan, with none inside another.
+    queue: Vec<Scan>,
+    running: Option<Running>,
+    /// Writes sent whose answer hasn't come back.
+    waiting: usize,
+    thumbnails_pruned: bool,
     jobs: Sender<Job>,
-    notify: Box<dyn Fn(Update) + Send>,
+    writes: Writes,
+    notify: Notify,
     /// What the scans saw but didn't add, as [`Update::LeftOut`] sends it.
     left_out: Arc<Vec<LeftOut>>,
-    interrupt: Arc<AtomicBool>,
-    /// What a scan stopped for a job left to do, resumed once jobs are done.
-    unfinished: Option<Vec<(PathBuf, ScanMode)>>,
     /// When watched changes not sent yet are sent.
     publish_due: Option<Instant>,
 }
 
-impl Worker {
+impl Coordinator {
     fn run(mut self, folders: Option<Vec<PathBuf>>, jobs: Receiver<Job>) {
         self.startup(folders);
         let mut rescan_due = (self.now)() + RESCAN_EVERY;
@@ -265,78 +295,118 @@ impl Worker {
             }
             let Some(wait) = rescan_wait(rescan_due, (self.now)()) else {
                 rescan_due = (self.now)() + RESCAN_EVERY;
-                let folders = self.folders.clone();
-                if self.scan(folders, ScanMode::Quick) {
-                    self.publish_library();
+                for folder in self.folders.clone() {
+                    self.enqueue(&folder, ScanMode::Quick, false);
                 }
+                self.dispatch();
                 self.status_idle();
                 continue;
             };
-            let wait = match (&self.unfinished, self.publish_due) {
-                (Some(_), _) => Duration::ZERO,
-                (None, Some(due)) => wait.min(due.saturating_duration_since(Instant::now())),
-                (None, None) => wait,
+            let wait = match self.publish_due {
+                Some(due) => wait.min(due.saturating_duration_since(Instant::now())),
+                None => wait,
             };
-            let mut batch = match jobs.recv_timeout(wait) {
-                Ok(job) => vec![job],
-                Err(RecvTimeoutError::Timeout) if self.unfinished.is_some() => Vec::new(),
+            let job = match jobs.recv_timeout(wait) {
+                Ok(job) => job,
                 Err(RecvTimeoutError::Timeout) => continue,
                 Err(RecvTimeoutError::Disconnected) => return,
             };
-            // Cleared before the jobs run, so a job sent meanwhile stops
-            // their scans in turn.
-            self.interrupt.store(false, Ordering::Relaxed);
-            batch.extend(jobs.try_iter());
-            let watched_only = self.unfinished.is_none()
-                && batch
-                    .iter()
-                    .all(|job| matches!(job, Job::Rescan(_) | Job::Watched(_)));
-            let mut changed = false;
-            let mut forgot = false;
-            let mut rescan: Vec<PathBuf> = Vec::new();
-            for job in batch {
-                match job {
-                    Job::AddFolder(folder) => changed |= self.add_folder(folder),
-                    Job::RemoveFolder(folder) => changed |= self.remove_folder(&folder),
-                    Job::RescanAll => {
-                        rescan.extend(self.folders.clone());
-                        rescan_due = (self.now)() + RESCAN_EVERY;
-                    }
-                    Job::Rescan(dirs) => rescan.extend(dirs),
-                    Job::ForgetMissing(ids) => forgot |= self.forget_missing(Some(&ids)),
-                    Job::ForgetAllMissing => forgot |= self.forget_missing(None),
-                    Job::Watched(setup) => self.watched(setup),
-                }
+            if matches!(job, Job::RescanAll) {
+                rescan_due = (self.now)() + RESCAN_EVERY;
             }
-            // Thorough: a watched change may be a file rewritten in place,
-            // which leaves its directory's mtime alone.
-            let mut dirs: Vec<_> = rescan
-                .into_iter()
-                .map(|dir| (dir, ScanMode::Thorough))
-                .collect();
-            dirs.extend(self.unfinished.take().into_iter().flatten());
-            changed |= self.scan_each(dirs);
-            if changed && watched_only {
-                self.publish_due
-                    .get_or_insert_with(|| Instant::now() + self.publish_delay);
-            } else if changed || (!watched_only && self.publish_due.is_some()) {
-                self.publish_library();
-            } else if forgot {
-                self.publish_missing();
-            }
+            self.handle(job);
+            self.dispatch();
             self.status_idle();
         }
     }
 
-    /// Says the thread is idle, unless a stopped scan is still to go on or
-    /// the library it changed is still to be sent; or that watching is still
-    /// being set up.
-    fn status_idle(&self) {
-        if self.unfinished.is_none() && self.publish_due.is_none() {
-            let status =
-                (self.watch_setups > 0 || self.watch_waiting).then(|| WATCH_STATUS.to_owned());
-            (self.notify)(Update::Status(status));
+    fn handle(&mut self, job: Job) {
+        match job {
+            Job::AddFolder(folder) => self.add_folder(folder),
+            Job::RemoveFolder(folder) => self.remove_folder(&folder),
+            Job::RescanAll => {
+                for folder in self.folders.clone() {
+                    if !self.running_thorough(&folder) {
+                        self.enqueue(&folder, ScanMode::Thorough, false);
+                    }
+                }
+            }
+            // Thorough: a watched change may be a file rewritten in place,
+            // which leaves its directory's mtime alone.
+            Job::Rescan(dirs) => {
+                for dir in dirs {
+                    self.enqueue(&dir, ScanMode::Thorough, true);
+                }
+            }
+            Job::ForgetMissing(ids) => self.send_write(Write::ForgetMissing(Some(ids))),
+            Job::ForgetAllMissing => self.send_write(Write::ForgetMissing(None)),
+            Job::Watched(setup) => self.watched(setup),
+            Job::Scanned(scanned) => self.scanned(scanned),
+            Job::Pruned(pruned) => {
+                self.waiting -= 1;
+                match pruned {
+                    Ok(removed) => {
+                        if self.deleted(removed.unwrap_or_default()) || self.publish_due.is_some() {
+                            self.publish_library();
+                        }
+                    }
+                    Err(err) => self.error(format!("Could not update the library: {err}")),
+                }
+            }
+            Job::Forgot(forgot) => {
+                self.waiting -= 1;
+                match forgot {
+                    Ok(deleted) => {
+                        let deleted = self.deleted(deleted);
+                        if self.publish_due.is_some() {
+                            self.publish_library();
+                        } else if deleted {
+                            self.publish_missing();
+                        }
+                    }
+                    Err(err) => {
+                        self.error(format!("Could not remove the unavailable tracks: {err}"));
+                    }
+                }
+            }
+            Job::Recorded(recorded) => {
+                self.waiting -= 1;
+                match recorded {
+                    Ok(()) => self.publish_folders(),
+                    Err(err) => tracing::warn!(%err, "could not record the scan"),
+                }
+            }
         }
+    }
+
+    /// Sends a write the writer answers with a job.
+    fn send_write(&mut self, write: Write) {
+        if self.library.is_some() {
+            self.waiting += 1;
+            self.writes.send(write);
+        }
+    }
+
+    /// Says the thread is idle once nothing is scanning, queued, waiting
+    /// for the writer, or still to be sent; or that watching is still being
+    /// set up.
+    fn status_idle(&mut self) {
+        if self.running.is_some()
+            || !self.queue.is_empty()
+            || self.waiting > 0
+            || self.publish_due.is_some()
+        {
+            return;
+        }
+        if !self.thumbnails_pruned {
+            self.thumbnails_pruned = true;
+            self.prune_thumbnails();
+        }
+        let setting_up = self
+            .watching
+            .values()
+            .any(|watching| matches!(watching, Watching::SettingUp(_)));
+        (self.notify)(Update::Status(setting_up.then(|| WATCH_STATUS.to_owned())));
     }
 
     fn startup(&mut self, folders: Option<Vec<PathBuf>>) {
@@ -347,21 +417,31 @@ impl Worker {
                 playlists: library.playlists()?,
                 unused_id: library.unused_list_id()?,
             };
-            Ok((library, catalog, queue, playlists))
+            let reader = Library::open_read_only(&self.db_path)?;
+            let scanner = Library::open_read_only(&self.db_path)?;
+            Ok((library, reader, scanner, catalog, queue, playlists))
         });
         match opened {
-            Ok((library, catalog, queue, playlists)) => {
+            Ok((library, reader, scanner, catalog, queue, playlists)) => {
                 tracing::info!(
                     tracks = catalog.len(),
                     queued = queue.len(),
                     playlists = playlists.playlists.len(),
                     "library loaded"
                 );
-                self.library = Some(library);
+                writer::spawn(library, self.writes.clone(), self.jobs.clone());
+                self.scanner = spawn_scanner(
+                    scanner,
+                    self.writes.clone(),
+                    self.jobs.clone(),
+                    Arc::clone(&self.notify),
+                );
+                self.library = Some(reader);
                 (self.notify)(Update::Loaded(catalog, queue, Some(playlists)));
                 self.publish_missing();
             }
             Err(err) => {
+                self.writes.close();
                 self.error(format!(
                     "Could not open the library at {}: {err}. To start a new library, quit Lune and move that file away.",
                     self.db_path.display()
@@ -374,22 +454,23 @@ impl Worker {
             }
         }
 
-        let mut changed = false;
         if let Some(folders) = folders {
             self.folders = folders;
-            changed |= self.prune();
+            self.writes.send(Write::Folders(self.folders.clone()));
+            self.send_write(Write::Prune);
         }
         self.publish_folders();
         if self.library.is_none() {
             (self.notify)(Update::Status(None));
             return;
         }
-        self.watch();
-        changed |= self.scan_each(self.startup_modes());
-        if changed {
-            self.publish_library();
+        for folder in self.folders.clone() {
+            self.start_watching(folder);
         }
-        self.prune_thumbnails();
+        for (folder, mode) in self.startup_modes() {
+            self.enqueue(&folder, mode, false);
+        }
+        self.dispatch();
         self.status_idle();
     }
 
@@ -439,20 +520,22 @@ impl Worker {
         }
     }
 
-    fn add_folder(&mut self, folder: PathBuf) -> bool {
+    fn add_folder(&mut self, folder: PathBuf) {
         if !lune_core::add_folder(&mut self.folders, folder.clone()) {
-            return false;
+            return;
         }
+        self.forget_removed();
         self.publish_folders();
-        self.watch();
+        self.writes.send(Write::Folders(self.folders.clone()));
+        self.start_watching(folder.clone());
         // A folder that replaced folders inside it rescans them too; that's
         // incremental, so it's cheap.
-        self.scan(vec![folder], ScanMode::Quick)
+        self.enqueue(&folder, ScanMode::Quick, false);
     }
 
-    fn remove_folder(&mut self, folder: &Path) -> bool {
+    fn remove_folder(&mut self, folder: &Path) {
         if !lune_core::remove_folder(&mut self.folders, folder) {
-            return false;
+            return;
         }
         // By resolved path, as a folder that is a link can lead into another
         // folder, whose files stay listed.
@@ -468,26 +551,22 @@ impl Worker {
             self.publish_left_out();
         }
         self.publish_folders();
-        self.watch();
-        self.prune()
+        self.forget_removed();
+        // After the scan writes already sent, so none of them adds back
+        // what the prune removes.
+        self.writes.send(Write::Folders(self.folders.clone()));
+        self.send_write(Write::Prune);
     }
 
-    /// Deletes the missing tracks among `ids`, or all for `None`. Returns
-    /// whether any were.
-    fn forget_missing(&mut self, ids: Option<&[i64]>) -> bool {
-        let Some(library) = &mut self.library else {
-            return false;
-        };
-        let forgot = match ids {
-            Some(ids) => library.forget_missing(ids),
-            None => library.forget_all_missing(),
-        };
-        match forgot {
-            Ok(deleted) => self.deleted(deleted),
-            Err(err) => {
-                self.error(format!("Could not remove the unavailable tracks: {err}"));
-                false
-            }
+    /// Stops watching, queueing, and scanning folders no longer listed.
+    fn forget_removed(&mut self) {
+        let folders = &self.folders;
+        self.watching.retain(|folder, _| folders.contains(folder));
+        self.queue.retain(|scan| folders.contains(&scan.folder));
+        if let Some(running) = &self.running
+            && !folders.contains(&running.scan.folder)
+        {
+            running.stop.store(true, Ordering::Relaxed);
         }
     }
 
@@ -515,19 +594,6 @@ impl Worker {
         (self.notify)(Update::LeftOut(Arc::clone(&self.left_out)));
     }
 
-    fn prune(&mut self) -> bool {
-        let Some(library) = &mut self.library else {
-            return false;
-        };
-        match library.prune(&self.folders) {
-            Ok(removed) => self.deleted(removed.unwrap_or_default()),
-            Err(err) => {
-                self.error(format!("Could not update the library: {err}"));
-                false
-            }
-        }
-    }
-
     /// Sends `ids`, if any, as [`Update::Deleted`]. Returns whether there were.
     fn deleted(&self, ids: Vec<i64>) -> bool {
         if ids.is_empty() {
@@ -537,196 +603,159 @@ impl Worker {
         true
     }
 
-    fn watch(&mut self) {
-        // Replace, don't stack: drop the old watchers first.
-        self.watchers.clear();
-        self.unwatched.clear();
-        self.watch_generation += 1;
-        self.stale_setups += mem::take(&mut self.watch_setups);
-        self.watch_waiting = self.stale_setups > 0 && !self.folders.is_empty();
-        if self.watch_waiting {
-            (self.notify)(Update::Status(Some(WATCH_STATUS.to_owned())));
-        } else if !self.folders.is_empty() {
-            self.start_watching(self.folders.clone());
-        }
-    }
-
-    fn start_watching(&mut self, folders: Vec<PathBuf>) {
-        // Watching walks every directory, which takes minutes on a large
-        // network share, so it runs on a thread of its own: scans and jobs
-        // such as removing unavailable tracks don't wait for it.
+    fn start_watching(&mut self, folder: PathBuf) {
+        // Watching walks every directory on Linux, which takes minutes on a
+        // large network share and can't be stopped midway, so it runs on a
+        // thread of its own, and a folder removed meanwhile drops it once it
+        // is done.
         (self.notify)(Update::Status(Some(WATCH_STATUS.to_owned())));
+        self.setups += 1;
+        let id = self.setups;
         let (watch, jobs) = (Arc::clone(&self.watch), self.jobs.clone());
-        let (generation, scans) = (self.watch_generation, self.scans);
-        let watching = folders.clone();
+        let watched = folder.clone();
         let spawned = std::thread::Builder::new()
             .name("lune-watch-setup".into())
             .spawn(move || {
-                let result = watch(&watching, jobs.clone());
+                let result = watch(&watched, jobs.clone());
                 let _ = jobs.send(Job::Watched(WatchSetup {
-                    generation,
-                    scans,
-                    folders: watching,
+                    folder: watched,
+                    id,
                     result,
                 }));
             });
-        match spawned {
-            Ok(_) => self.watch_setups += 1,
+        let watching = match spawned {
+            Ok(_) => Watching::SettingUp(id),
             Err(err) => {
-                tracing::warn!(%err, "could not start watching the library folders");
-                self.unwatched
-                    .extend(folders.into_iter().map(|folder| (folder, scans)));
+                tracing::warn!(%err, folder = %folder.display(), "could not start watching");
+                Watching::Unwatched
             }
-        }
+        };
+        self.watching.insert(folder, watching);
     }
 
     fn watched(&mut self, setup: WatchSetup) {
-        // Dropping the watcher of replaced ones stops it.
-        if setup.generation != self.watch_generation {
-            self.stale_setups = self.stale_setups.saturating_sub(1);
-            if self.stale_setups == 0 && mem::take(&mut self.watch_waiting) {
-                self.start_watching(self.folders.clone());
-            }
+        let current = matches!(
+            self.watching.get(&setup.folder),
+            Some(Watching::SettingUp(id)) if *id == setup.id
+        );
+        // Dropping the watcher of a removed folder stops it.
+        if !current {
             return;
         }
-        self.watch_setups = self.watch_setups.saturating_sub(1);
         match setup.result {
-            Ok((watcher, failed)) => {
-                if failed.len() < setup.folders.len() {
-                    self.watchers.push(watcher);
-                }
-                for (folder, err) in failed {
-                    tracing::warn!(%err, folder = %folder.display(), "not watching folder");
-                    self.unwatched.push((folder, setup.scans));
-                }
+            Ok(watcher) => {
+                self.watching.insert(
+                    setup.folder.clone(),
+                    Watching::Watched { _watcher: watcher },
+                );
+                // A change in a directory scanned before its watch was added
+                // was seen by neither.
+                self.enqueue(&setup.folder, ScanMode::Quick, true);
             }
             Err(err) => {
-                tracing::warn!(%err, "not watching the library folders");
-                self.unwatched.extend(
-                    setup
-                        .folders
-                        .into_iter()
-                        .map(|folder| (folder, setup.scans)),
-                );
+                tracing::warn!(%err, folder = %setup.folder.display(), "not watching folder");
+                self.watching.insert(setup.folder, Watching::Unwatched);
             }
         }
     }
 
-    /// Starts watching the folders among `dirs` that couldn't be watched
-    /// before and are there now (a drive mounted since), as they are scanned.
-    fn retry_watching(&mut self, dirs: &[PathBuf]) {
-        let scans = self.scans;
-        let (retry, still): (Vec<_>, Vec<_>) = mem::take(&mut self.unwatched)
-            .into_iter()
-            .partition(|(folder, failed_at)| {
-                *failed_at < scans && dirs.contains(folder) && folder.is_dir()
-            });
-        self.unwatched = still;
-        if !retry.is_empty() {
-            self.start_watching(retry.into_iter().map(|(folder, _)| folder).collect());
-        }
+    fn running_thorough(&self, folder: &Path) -> bool {
+        self.running.as_ref().is_some_and(|running| {
+            running.scan.dir == folder && running.scan.mode == ScanMode::Thorough
+        })
     }
 
-    fn scan(&mut self, dirs: Vec<PathBuf>, mode: ScanMode) -> bool {
-        self.scan_each(dirs.into_iter().map(|dir| (dir, mode)).collect())
-    }
-
-    /// Scans each of `dirs` (limited to a configured folder) as its mode
-    /// says, all as one scan. Returns whether the library changed. Stopped
-    /// for a job, it leaves the rest to `unfinished`.
-    fn scan_each(&mut self, dirs: Vec<(PathBuf, ScanMode)>) -> bool {
-        let dirs: Vec<(PathBuf, ScanMode)> = dirs
-            .into_iter()
-            .filter_map(|(dir, mode)| Some((existing_ancestor(&dir, &self.folders)?, mode)))
-            .collect();
-        let collapsed =
-            lune_core::collapse_nested(dirs.iter().map(|(dir, _)| dir.clone()).collect());
-        self.retry_watching(&collapsed);
-        self.scans += 1;
-        // A directory covering a thorough one is scanned thoroughly.
-        let dirs: Vec<(PathBuf, ScanMode)> = collapsed
-            .into_iter()
-            .map(|kept| {
-                let thorough = dirs
-                    .iter()
-                    .any(|(dir, mode)| *mode == ScanMode::Thorough && dir.starts_with(&kept));
-                let mode = if thorough {
-                    ScanMode::Thorough
-                } else {
-                    ScanMode::Quick
-                };
-                (kept, mode)
-            })
-            .collect();
-        let mut changed = false;
-        let mut recorded = false;
-        let mut left_out_changed = false;
-        let mut dirs = dirs.into_iter();
-        while let Some((dir, mode)) = dirs.next() {
-            let Some(library) = &mut self.library else {
-                return false;
-            };
-            let name = dir.display().to_string();
-            let notify = &self.notify;
-            let interrupt = &self.interrupt;
-            notify(Update::Status(Some(format!(
-                "Scanning {name}: listing files"
-            ))));
-            let mut last_sent: Option<(Instant, Discriminant<ScanProgress>)> = None;
-            let stop = || interrupt.load(Ordering::Relaxed);
-            let scanned = library.scan_until(
-                &dir,
-                mode,
-                |progress| {
-                    let now = Instant::now();
-                    let phase = mem::discriminant(&progress);
-                    // A new phase is sent at once, so the total to read shows up.
-                    if last_sent.is_some_and(|(sent, last_phase)| {
-                        last_phase == phase && now.duration_since(sent) < PROGRESS_EVERY
-                    }) {
-                        return;
-                    }
-                    last_sent = Some((now, phase));
-                    notify(Update::Status(Some(progress_status(&name, progress))));
-                },
-                stop,
-            );
-            match scanned {
-                Ok(report) if report.stopped => {
-                    changed |= library_changed(&report);
-                    // Directories it finished are skipped by a quick scan
-                    // resuming it, so their links and names count from here.
-                    if report.listed {
-                        left_out_changed |= merge_left_out(&mut self.left_out, report);
-                    }
-                    let rest = std::iter::once((dir, mode)).chain(dirs.by_ref());
-                    self.unfinished.get_or_insert_default().extend(rest);
-                    break;
-                }
-                Ok(report) => {
-                    changed |= library_changed(&report);
-                    left_out_changed |= merge_left_out(&mut self.left_out, report);
-                    if self.folders.contains(&dir) {
-                        match library.record_folder_scan(&dir, (self.now)(), mode) {
-                            Ok(()) => recorded = true,
-                            Err(err) => {
-                                tracing::warn!(%err, dir = %dir.display(), "could not record the scan")
-                            }
-                        }
-                    }
-                }
-                // A folder that is gone (e.g. an unmounted drive) keeps its
-                // tracks until it is removed from the list.
-                Err(err) => tracing::warn!(%err, dir = %dir.display(), "could not scan"),
+    /// Queues a scan of `dir` (limited to a configured folder), merged with
+    /// a queued one that covers it or that it covers. A directory covering
+    /// a thorough one is scanned thoroughly.
+    fn enqueue(&mut self, dir: &Path, mode: ScanMode, watched: bool) {
+        let Some((folder, dir)) = existing_ancestor(dir, &self.folders) else {
+            return;
+        };
+        if let Some(queued) = self.queue.iter_mut().find(|q| dir.starts_with(&q.dir)) {
+            if mode == ScanMode::Thorough {
+                queued.mode = mode;
             }
+            queued.watched &= watched;
+            return;
         }
-        if recorded {
-            self.publish_folders();
+        let mut scan = Scan {
+            dir,
+            folder,
+            mode,
+            watched,
+        };
+        self.queue.retain(|queued| {
+            let covered = queued.dir.starts_with(&scan.dir);
+            if covered {
+                if queued.mode == ScanMode::Thorough {
+                    scan.mode = ScanMode::Thorough;
+                }
+                scan.watched &= queued.watched;
+            }
+            !covered
+        });
+        self.queue.push(scan);
+    }
+
+    /// Starts the next queued scan unless one is running.
+    fn dispatch(&mut self) {
+        if self.running.is_some() || self.queue.is_empty() {
+            return;
         }
-        if left_out_changed {
+        let Some(scanner) = self.scanner.clone() else {
+            return;
+        };
+        let scan = self.queue.remove(0);
+        if matches!(self.watching.get(&scan.folder), Some(Watching::Unwatched))
+            && scan.folder.is_dir()
+        {
+            self.start_watching(scan.folder.clone());
+        }
+        (self.notify)(Update::Status(Some(format!(
+            "Scanning {}: listing files",
+            scan.dir.display()
+        ))));
+        let stop = Arc::new(AtomicBool::new(false));
+        if scanner.send((scan.clone(), Arc::clone(&stop))).is_ok() {
+            self.running = Some(Running { scan, stop });
+        }
+    }
+
+    fn scanned(&mut self, scanned: lune_core::Result<ScanReport>) {
+        let Some(Running { scan, .. }) = self.running.take() else {
+            return;
+        };
+        // Stopped, or not, its folder was removed, and its tracks pruned.
+        if !self.folders.contains(&scan.folder) {
+            return;
+        }
+        let report = match scanned {
+            Ok(report) => report,
+            // A folder that is gone (e.g. an unmounted drive) keeps its
+            // tracks until it is removed from the list.
+            Err(err) => {
+                tracing::warn!(%err, dir = %scan.dir.display(), "could not scan");
+                return;
+            }
+        };
+        let changed = library_changed(&report);
+        if merge_left_out(&mut self.left_out, report) {
             self.publish_left_out();
         }
-        changed
+        if scan.dir == scan.folder {
+            self.send_write(Write::RecordScan {
+                folder: scan.folder,
+                at: (self.now)(),
+                mode: scan.mode,
+            });
+        }
+        if changed && scan.watched {
+            self.publish_due
+                .get_or_insert_with(|| Instant::now() + self.publish_delay);
+        } else if changed || (!scan.watched && self.publish_due.is_some()) {
+            self.publish_library();
+        }
     }
 
     fn publish_library(&mut self) {
@@ -757,22 +786,84 @@ impl Worker {
     }
 }
 
-/// The nearest existing directory at or above `dir` that is still inside one
-/// of `folders`, so a deleted folder's tracks are removed by scanning its
-/// parent. `None` when `dir` is in none of them.
-pub fn existing_ancestor(dir: &Path, folders: &[PathBuf]) -> Option<PathBuf> {
-    let canonical: Vec<PathBuf> = folders
-        .iter()
-        .map(|f| std::fs::canonicalize(f).unwrap_or_else(|_| f.clone()))
-        .collect();
-    let root = folders
-        .iter()
-        .chain(&canonical)
-        .find(|root| dir.starts_with(root))?;
-    dir.ancestors()
-        .take_while(|a| a.starts_with(root))
-        .find(|a| a.is_dir())
-        .map(Path::to_path_buf)
+/// Runs each scan it receives on a thread of its own, one at a time, sending
+/// its writes to `writes` and its end as [`Job::Scanned`].
+fn spawn_scanner(
+    library: Library,
+    writes: Writes,
+    jobs: Sender<Job>,
+    notify: Notify,
+) -> Option<Sender<(Scan, Arc<AtomicBool>)>> {
+    let (scans, received) = mpsc::channel::<(Scan, Arc<AtomicBool>)>();
+    let spawned = std::thread::Builder::new()
+        .name("lune-scan".into())
+        .spawn(move || {
+            for (scan, stop) in received {
+                let scanned = run_scan(&library, &scan, &stop, &writes, &*notify);
+                let _ = jobs.send(Job::Scanned(scanned));
+            }
+        });
+    match spawned {
+        Ok(_) => Some(scans),
+        Err(err) => {
+            tracing::error!(%err, "could not start the scan thread");
+            None
+        }
+    }
+}
+
+fn run_scan(
+    library: &Library,
+    scan: &Scan,
+    stop: &AtomicBool,
+    writes: &Writes,
+    notify: &(dyn Fn(Update) + Send + Sync),
+) -> lune_core::Result<ScanReport> {
+    let name = scan.dir.display().to_string();
+    let mut last_sent: Option<(Instant, Discriminant<ScanProgress>)> = None;
+    library.scan_to(
+        &scan.dir,
+        scan.mode,
+        |progress| {
+            let now = Instant::now();
+            let phase = mem::discriminant(&progress);
+            // A new phase is sent at once, so the total to read shows up.
+            if last_sent.is_some_and(|(sent, last_phase)| {
+                last_phase == phase && now.duration_since(sent) < PROGRESS_EVERY
+            }) {
+                return;
+            }
+            last_sent = Some((now, phase));
+            notify(Update::Status(Some(progress_status(&name, progress))));
+        },
+        || stop.load(Ordering::Relaxed),
+        |write| {
+            let (reply, replied) = mpsc::channel();
+            writes.send(Write::Scan {
+                folder: scan.folder.clone(),
+                write,
+                reply,
+            });
+            replied.recv().unwrap_or(Err(CoreError::Closed))
+        },
+    )
+}
+
+/// The folder of `folders` that `dir` is in, and the nearest existing
+/// directory at or above `dir` still inside it, so a deleted folder's tracks
+/// are removed by scanning its parent. `None` when `dir` is in none of them.
+pub fn existing_ancestor(dir: &Path, folders: &[PathBuf]) -> Option<(PathBuf, PathBuf)> {
+    folders.iter().find_map(|folder| {
+        let canonical = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.clone());
+        let root = [folder, &canonical]
+            .into_iter()
+            .find(|root| dir.starts_with(root))?;
+        let found = dir
+            .ancestors()
+            .take_while(|a| a.starts_with(root))
+            .find(|a| a.is_dir())?;
+        Some((folder.clone(), found.to_path_buf()))
+    })
 }
 
 /// `folder` with links resolved, as scans report paths, or as it is if it

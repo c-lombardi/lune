@@ -38,6 +38,7 @@ mod ticker;
 mod track_selection;
 mod uri;
 mod window_layout;
+mod writer;
 
 use std::path::PathBuf;
 use std::sync::OnceLock;

@@ -12,7 +12,7 @@ use cxx_qt::casting::Upcast;
 use cxx_qt::{CxxQtThread, Threading};
 use cxx_qt_lib::{QString, QUrl, QVariant};
 
-use crate::connections::{self, Access};
+use crate::connections;
 use crate::list_model::{self, QAbstractListModel};
 
 /// Longest side, in pixels: album covers are 160 logical pixels, and this
@@ -200,7 +200,7 @@ pub fn covers() -> &'static Arc<Covers> {
     COVERS.get_or_init(|| {
         let dir = crate::config().thumbnail_dir.clone();
         Covers::start(WORKERS, move || {
-            let library = connections::open(Access::ReadOnly, "Covers are unavailable");
+            let library = connections::open("Covers are unavailable");
             let dir = dir.clone();
             move |art_id| {
                 library

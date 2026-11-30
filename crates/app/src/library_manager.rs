@@ -18,8 +18,7 @@ use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QUrl, QVariant
 use lune_core::{Catalog, MissingTrack};
 
 use crate::library_service::{
-    Folder, Job, LibraryService, PUBLISH_DELAY, StartupScan, Update, left_out_summary,
-    watch_folders,
+    Folder, Job, LibraryService, PUBLISH_DELAY, StartupScan, Update, left_out_summary, watch_folder,
 };
 use crate::preferences::with_store;
 use crate::property::set;
@@ -148,7 +147,7 @@ impl cxx_qt::Initialize for qobject::LibraryManager {
             startup_scan,
             PUBLISH_DELAY,
             SystemTime::now,
-            Arc::new(watch_folders),
+            Arc::new(watch_folder),
             move |update| {
                 if let Update::Loaded(_, _, playlists) = &update {
                     opening.opened(playlists.is_some());
@@ -157,6 +156,7 @@ impl cxx_qt::Initialize for qobject::LibraryManager {
                 let _ = qt_thread.queue(move |manager| manager.apply(update));
             },
         );
+        session::set_writes(service.writes());
         self.as_mut().rust_mut().service = Some(service);
         let qt_thread = self.qt_thread();
         session::subscribe_errors(move |message| {

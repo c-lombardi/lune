@@ -1,8 +1,9 @@
 //! Scanning a library folder: [`walk`](mod@walk) lists it, the stored
 //! tracks are compared with what it found, [`checkpoint`] keeps the
 //! directory mtimes that let a quick scan skip unchanged directories, and
-//! [`write`](mod@write) reads the tags of new and changed files and saves
-//! them.
+//! [`write`](mod@write) reads the tags of new and changed files. What a scan
+//! saves is a series of [`ScanWrite`]s, which [`apply`] saves, on the
+//! scanning connection or another.
 
 mod checkpoint;
 pub(crate) mod prune;
@@ -63,58 +64,161 @@ pub(crate) fn scan_until(
     progress: &mut dyn FnMut(ScanProgress),
     stop: &dyn Fn() -> bool,
 ) -> Result<ScanReport> {
-    let started = Instant::now();
-    let now = SystemTime::now();
-    let root = resolve_root(root)?;
-    let mut report = ScanReport {
-        root: root.clone(),
-        ..ScanReport::default()
-    };
+    let stored = Stored::read(conn, root)?;
+    stored.scan(mode, reader, progress, stop, &mut |write| {
+        apply(conn, write)
+    })
+}
 
-    let known = existing_tracks(conn, &root)?;
-    let stored_dirs = checkpoint::stored_dirs(conn, &root, &known)?;
-    let walked = walk(&root, &stored_dirs, mode, now, &mut report, progress, stop);
-    report.walk_time = started.elapsed();
-    // A walk cut short didn't see every file, so it can't tell which are missing.
-    if walked.stopped {
-        report.stopped = true;
-        report.total_time = started.elapsed();
-        report.log("scan stopped while listing");
-        return Ok(report);
-    }
-    report.listed = true;
+/// [`scan_until`] that reads `conn`, which may be read-only, and hands its
+/// writes to `write` in order, for [`apply`] on the connection that writes.
+pub(crate) fn scan_to(
+    conn: &Connection,
+    root: &Path,
+    mode: ScanMode,
+    progress: &mut dyn FnMut(ScanProgress),
+    stop: &dyn Fn() -> bool,
+    write: &mut dyn FnMut(ScanWrite) -> Result<ScanApplied>,
+) -> Result<ScanReport> {
+    Stored::read(conn, root)?.scan(mode, read_track_meta, progress, stop, write)
+}
 
-    let Walked {
-        files,
-        unreadable,
-        skipped,
-        listed,
-        ..
-    } = walked;
-    let changes = compare(files, known, &unreadable, &skipped, &mut report);
-    let mut checkpoints = Checkpoints::new(&changes.to_read);
+/// What a scan saves, in the order it must be saved.
+pub struct ScanWrite(Write);
 
+enum Write {
+    /// What the walk found: marks and dates tracks, and replaces the
+    /// directory rows under the root.
+    Listed {
+        marks: Marks,
+        missing_ns: i64,
+        forget_dirs: Vec<String>,
+        dirs: Vec<(String, i64)>,
+    },
+    /// Tracks whose tags were read, known files that turned out unplayable,
+    /// and the directories they finished.
+    Read {
+        tracks: Vec<(FoundFile, TrackMeta)>,
+        unplayable: Vec<String>,
+        dirs: Vec<(String, i64)>,
+    },
+}
+
+/// What a [`ScanWrite`] changed.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct ScanApplied {
+    added: usize,
+    updated: usize,
+    dated: usize,
+    restored: usize,
+    missing: usize,
+    removed: usize,
+}
+
+/// Saves `write` in one transaction.
+pub(crate) fn apply(conn: &mut Connection, write: ScanWrite) -> Result<ScanApplied> {
     let tx = conn.transaction()?;
     let mut touched = Touched::default();
-    mark_tracks(&tx, &changes, now, &mut touched, &mut report)?;
-    checkpoints.save_listed(&tx, &stored_dirs, &skipped, listed)?;
-    report.dirs_skipped = skipped;
+    let mut applied = ScanApplied::default();
+    match write.0 {
+        Write::Listed {
+            marks,
+            missing_ns,
+            forget_dirs,
+            dirs,
+        } => {
+            mark_tracks(&tx, &marks, missing_ns, &mut touched, &mut applied)?;
+            checkpoint::save_dirs(&tx, &forget_dirs, &dirs)?;
+        }
+        Write::Read {
+            tracks,
+            unplayable,
+            dirs,
+        } => {
+            write::save_read(&tx, &tracks, &unplayable, &mut touched, &mut applied)?;
+            checkpoint::save_dirs(&tx, &[], &dirs)?;
+        }
+    }
     refresh_albums(&tx, &touched)?;
     tx.commit()?;
+    Ok(applied)
+}
 
-    read_and_write(
-        conn,
-        changes.to_read,
-        &reader,
-        &mut checkpoints,
-        &mut report,
-        progress,
-        stop,
-    )?;
+/// The rows under a scan's root as it starts.
+struct Stored {
+    root: PathBuf,
+    tracks: HashMap<String, StoredTrack>,
+    dirs: HashMap<String, i64>,
+}
 
-    report.total_time = started.elapsed();
-    report.log("scan finished");
-    Ok(report)
+impl Stored {
+    fn read(conn: &Connection, root: &Path) -> Result<Self> {
+        let root = resolve_root(root)?;
+        let tracks = existing_tracks(conn, &root)?;
+        let dirs = checkpoint::stored_dirs(conn, &root, &tracks)?;
+        Ok(Self { root, tracks, dirs })
+    }
+
+    fn scan(
+        self,
+        mode: ScanMode,
+        reader: impl Fn(&Path) -> Result<TrackMeta> + Sync,
+        progress: &mut dyn FnMut(ScanProgress),
+        stop: &dyn Fn() -> bool,
+        write: &mut dyn FnMut(ScanWrite) -> Result<ScanApplied>,
+    ) -> Result<ScanReport> {
+        let started = Instant::now();
+        let now = SystemTime::now();
+        let Self { root, tracks, dirs } = self;
+        let mut report = ScanReport {
+            root: root.clone(),
+            ..ScanReport::default()
+        };
+
+        let walked = walk(&root, &dirs, mode, now, &mut report, progress, stop);
+        report.walk_time = started.elapsed();
+        // A walk cut short didn't see every file, so it can't tell which are missing.
+        if walked.stopped {
+            report.stopped = true;
+            report.total_time = started.elapsed();
+            report.log("scan stopped while listing");
+            return Ok(report);
+        }
+        report.listed = true;
+
+        let Walked {
+            files,
+            unreadable,
+            skipped,
+            listed,
+            ..
+        } = walked;
+        let Changes { to_read, marks } = compare(files, tracks, &unreadable, &skipped, &mut report);
+        let mut checkpoints = Checkpoints::new(&to_read);
+        let (forget_dirs, listed) = checkpoints.listed(&dirs, &skipped, listed);
+        report.dirs_skipped = skipped;
+        let applied = write(ScanWrite(Write::Listed {
+            marks,
+            missing_ns: unix_ns(now),
+            forget_dirs,
+            dirs: listed,
+        }))?;
+        report.count(applied);
+
+        read_and_write(
+            to_read,
+            &reader,
+            &mut checkpoints,
+            &mut report,
+            progress,
+            stop,
+            write,
+        )?;
+
+        report.total_time = started.elapsed();
+        report.log("scan finished");
+        Ok(report)
+    }
 }
 
 fn resolve_root(root: &Path) -> Result<PathBuf> {
@@ -133,6 +237,12 @@ fn resolve_root(root: &Path) -> Result<PathBuf> {
 struct Changes {
     /// New, changed, or stale files, whose tags are read.
     to_read: Vec<FoundFile>,
+    marks: Marks,
+}
+
+/// Stored tracks that change without their tags being read.
+#[derive(Default)]
+struct Marks {
     /// Unchanged tracks stored without a date added, with the date to give them.
     undated: Vec<(String, i64)>,
     /// Missing tracks found again, unchanged.
@@ -143,7 +253,7 @@ struct Changes {
 
 fn compare(
     files: Vec<FoundFile>,
-    mut known: HashMap<String, Stored>,
+    mut known: HashMap<String, StoredTrack>,
     unreadable: &Unreadable,
     skipped: &HashSet<PathBuf>,
     report: &mut ScanReport,
@@ -158,12 +268,13 @@ fn compare(
                     && stored.size == file.size =>
             {
                 if stored.missing_ns.is_some() {
-                    changes.restored.push(file.path.clone());
+                    changes.marks.restored.push(file.path.clone());
                 } else {
                     report.unchanged += 1;
                 }
                 if !stored.dated {
                     changes
+                        .marks
                         .undated
                         .extend(file.added_ns.map(|added| (file.path, added)));
                 }
@@ -186,7 +297,7 @@ fn compare(
             report.unchanged += 1;
             found += 1;
         } else {
-            changes.missing.push(path);
+            changes.marks.missing.push(path);
         }
     }
     report.files_found = found;
@@ -196,19 +307,19 @@ fn compare(
 /// Dates the undated tracks and marks the restored and missing ones.
 fn mark_tracks(
     tx: &Transaction<'_>,
-    changes: &Changes,
-    now: SystemTime,
+    marks: &Marks,
+    missing_ns: i64,
     touched: &mut Touched,
-    report: &mut ScanReport,
+    applied: &mut ScanApplied,
 ) -> Result<()> {
-    for (path, added_ns) in &changes.undated {
-        report.dated += tx
+    for (path, added_ns) in &marks.undated {
+        applied.dated += tx
             .prepare_cached(
                 "UPDATE tracks SET added_ns = :added_ns WHERE path = :path AND added_ns IS NULL",
             )?
             .execute(named_params! { ":path": path, ":added_ns": added_ns })?;
     }
-    for path in &changes.restored {
+    for path in &marks.restored {
         let album: Option<i64> = tx
             .prepare_cached(
                 "UPDATE tracks SET missing_ns = NULL WHERE path = :path RETURNING album_id",
@@ -217,30 +328,29 @@ fn mark_tracks(
             .optional()?;
         if let Some(album_id) = album {
             touched.albums.insert(album_id);
-            report.restored += 1;
+            applied.restored += 1;
         }
     }
-    for path in &changes.missing {
+    for path in &marks.missing {
         let album: Option<i64> = tx
             .prepare_cached(
                 "UPDATE tracks SET missing_ns = :missing_ns WHERE path = :path RETURNING album_id",
             )?
             .query_row(
-                named_params! { ":path": path, ":missing_ns": unix_ns(now) },
+                named_params! { ":path": path, ":missing_ns": missing_ns },
                 |row| row.get("album_id"),
             )
             .optional()?;
         if let Some(album_id) = album {
             touched.albums.insert(album_id);
-            report.missing += 1;
+            applied.missing += 1;
         }
     }
     Ok(())
 }
 
-/// The stored tracks under `root`. A rescan of one directory (the watcher's
-/// common case) reads only its rows, through the index on `path`.
-struct Stored {
+/// A stored track under the scan's root.
+struct StoredTrack {
     mtime_ns: i64,
     size: i64,
     dated: bool,
@@ -249,7 +359,9 @@ struct Stored {
     stale: bool,
 }
 
-fn existing_tracks(conn: &Connection, root: &Path) -> Result<HashMap<String, Stored>> {
+/// The stored tracks under `root`. A rescan of one directory (the watcher's
+/// common case) reads only its rows, through the index on `path`.
+fn existing_tracks(conn: &Connection, root: &Path) -> Result<HashMap<String, StoredTrack>> {
     let (from, to) = match root.to_str().map(path_prefix_range) {
         Some(range) => range,
         // No stored path is under a non-UTF-8 root; read them all and let the
@@ -265,7 +377,7 @@ fn existing_tracks(conn: &Connection, root: &Path) -> Result<HashMap<String, Sto
     let rows = stmt.query_map(params, |row| {
         Ok((
             row.get::<_, String>("path")?,
-            Stored {
+            StoredTrack {
                 mtime_ns: row.get("mtime_ns")?,
                 size: row.get("size")?,
                 dated: row.get("dated")?,

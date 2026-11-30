@@ -45,8 +45,8 @@ pub use replaygain::{
     clamp_db, gain_source,
 };
 pub use scan::{
-    FolderScan, LeftOut, LeftOutCounts, LeftOutReason, ScanMode, ScanProgress, ScanReport,
-    tracks_outside,
+    FolderScan, LeftOut, LeftOutCounts, LeftOutReason, ScanApplied, ScanMode, ScanProgress,
+    ScanReport, ScanWrite, tracks_outside,
 };
 pub use settings::{
     DEFAULT_SCROLL_SPEED, SCROLL_SPEEDS, Settings, THOROUGH_SCAN_EVERY, add_folder,

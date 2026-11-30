@@ -1,6 +1,7 @@
-//! The app's library connections besides the library thread's. That thread
-//! opens the library first, creating and migrating it; the others wait for
-//! it, then open the library as it is, so no two connections migrate.
+//! The app's read-only library connections besides the library thread's.
+//! That thread opens the library first, creating and migrating it; the
+//! others wait for it, then open the library as it is, so no two connections
+//! migrate.
 
 use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
 
@@ -8,25 +9,14 @@ use lune_core::Library;
 
 use crate::session;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Access {
-    ReadWrite,
-    ReadOnly,
-}
-
 /// Opens the library for a worker once the library thread has opened it.
 /// `None` if either couldn't: the library thread's failure is already shown,
 /// and the worker's is shown here, after `unavailable` (what the user loses).
-pub fn open(access: Access, unavailable: &str) -> Option<Library> {
+pub fn open(unavailable: &str) -> Option<Library> {
     if !gate().wait() {
         return None;
     }
-    let path = &crate::config().db_path;
-    let opened = match access {
-        Access::ReadWrite => Library::open_existing(path),
-        Access::ReadOnly => Library::open_read_only(path),
-    };
-    opened
+    Library::open_read_only(&crate::config().db_path)
         .map_err(|err| session::report_error(&format!("{unavailable}: {err}")))
         .ok()
 }

@@ -313,24 +313,16 @@ pub fn open_in_memory() -> Result<Connection> {
     Ok(conn)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Access {
-    ReadWrite,
-    ReadOnly,
-}
-
-/// Opens a database [`open`] has already created and migrated, as it is: it
-/// is neither created, switched to WAL (which lasts in the file), nor
-/// migrated, and a schema other than the latest is an error.
-pub(crate) fn open_existing(path: &Path, access: Access) -> Result<Connection> {
-    let access = match access {
-        Access::ReadWrite => OpenFlags::SQLITE_OPEN_READ_WRITE,
-        Access::ReadOnly => OpenFlags::SQLITE_OPEN_READ_ONLY,
-    };
+/// Opens a database [`open`] has already created and migrated, as it is
+/// and read-only: it is neither created, switched to WAL (which lasts in the
+/// file), nor migrated, and a schema other than the latest is an error.
+pub(crate) fn open_read_only(path: &Path) -> Result<Connection> {
     // `Connection::open`'s flags, without SQLITE_OPEN_CREATE.
     let conn = Connection::open_with_flags(
         path,
-        access | OpenFlags::SQLITE_OPEN_URI | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_URI
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
     set_busy_timeout(&conn)?;
     set_pragmas(&conn)?;

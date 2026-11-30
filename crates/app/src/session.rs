@@ -8,19 +8,18 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashSet};
 use std::pin::Pin;
 use std::rc::Rc;
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
-use std::thread::JoinHandle;
 use std::time::SystemTime;
 
 use cxx_qt::{CxxQtThread, Threading};
 use lune_core::{
-    BrowseState, Catalog, GainSource, LeftOut, ListId, MissingTrack, Playlist, Queue, QueueItem,
-    SlotId, SortColumn, Unity, View, WindowState,
+    BrowseState, Catalog, GainSource, LeftOut, Library, ListId, MissingTrack, Playlist, Queue,
+    QueueItem, SlotId, SortColumn, Unity, View, WindowState,
 };
 use lune_engine::{EntryId, PlayQueue, QueueEntry};
 
-use crate::connections::{self, Access};
+use crate::writer::{Write, Writes};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
@@ -521,7 +520,7 @@ impl PlayQueue for EngineQueue {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Save {
     /// The queue's contents changed.
     Queue,
@@ -536,81 +535,79 @@ pub enum Save {
     Playlists(Vec<Playlist>),
 }
 
-struct Saver {
-    requests: Sender<Save>,
-    thread: JoinHandle<()>,
+/// What the library writer keeps between saves.
+pub struct Saver {
+    /// What is stored, so a save rewrites only what changed.
+    saved_playlists: Vec<Playlist>,
+    failures: QueueSaveFailures,
 }
 
-fn saver() -> &'static Mutex<Option<Saver>> {
-    static SAVER: OnceLock<Mutex<Option<Saver>>> = OnceLock::new();
-    SAVER.get_or_init(|| {
-        let (requests, rx) = mpsc::channel::<Save>();
-        let spawned = std::thread::Builder::new()
-            .name("lune-queue-saver".into())
-            .spawn(move || {
-                let Some(mut library) =
-                    connections::open(Access::ReadWrite, "The queue and playlists can't be saved")
-                else {
-                    return;
-                };
-                // What is stored, so a save rewrites only what changed.
-                let mut saved_playlists = library.playlists().unwrap_or_else(|err| {
-                    tracing::warn!(%err, "the first playlist save rewrites them all");
-                    Vec::new()
-                });
-                let mut failures = QueueSaveFailures::default();
-                while let Ok(first) = rx.recv() {
-                    let batch: Vec<Save> = std::iter::once(first).chain(rx.try_iter()).collect();
-                    for save in &batch {
-                        if let Save::Play(track_id, at) = *save
-                            && let Err(err) = library.record_play(track_id, at)
-                        {
-                            tracing::error!(%err, "could not record a play");
-                        }
-                    }
-                    let playlists = batch.iter().rev().find_map(|save| match save {
-                        Save::Playlists(playlists) => Some(playlists),
-                        _ => None,
-                    });
-                    if let Some(playlists) = playlists {
-                        match library.save_playlists(&saved_playlists, playlists) {
-                            Ok(()) => saved_playlists = playlists.clone(),
-                            Err(err) => {
-                                report_error(&format!("The playlists could not be saved: {err}"));
-                            }
-                        }
-                    }
-                    // The most a save in the batch asks for covers the others.
-                    let Some(save) = [Save::Queue, Save::Cursor, Save::TrackChanged]
-                        .into_iter()
-                        .find(|save| batch.contains(save))
-                    else {
-                        continue;
-                    };
-                    let result = if save == Save::Queue {
-                        save_from_queue(queue(), Queue::snapshot, |snapshot| {
-                            library.save_queue(snapshot)
-                        })
-                    } else {
-                        save_from_queue(queue(), Queue::cursor_state, |cursor| {
-                            library.save_queue_cursor(cursor)
-                        })
-                    };
-                    match result {
-                        Ok(()) => failures.saved(),
-                        Err(err) if failures.is_quiet(&save, err.is_busy()) => {
-                            tracing::warn!(%err, "could not save the queue position");
-                        }
-                        Err(err) => report_error(&format!("The queue could not be saved: {err}")),
-                    }
+impl Saver {
+    pub fn new(library: &Library) -> Self {
+        let saved_playlists = library.playlists().unwrap_or_else(|err| {
+            tracing::warn!(%err, "the first playlist save rewrites them all");
+            Vec::new()
+        });
+        Self {
+            saved_playlists,
+            failures: QueueSaveFailures::default(),
+        }
+    }
+
+    pub fn write(&mut self, library: &mut Library, batch: &[Save]) {
+        for save in batch {
+            if let Save::Play(track_id, at) = *save
+                && let Err(err) = library.record_play(track_id, at)
+            {
+                tracing::error!(%err, "could not record a play");
+            }
+        }
+        let playlists = batch.iter().rev().find_map(|save| match save {
+            Save::Playlists(playlists) => Some(playlists),
+            _ => None,
+        });
+        if let Some(playlists) = playlists {
+            match library.save_playlists(&self.saved_playlists, playlists) {
+                Ok(()) => self.saved_playlists = playlists.clone(),
+                Err(err) => {
+                    report_error(&format!("The playlists could not be saved: {err}"));
                 }
-            });
-        let saver = spawned
-            .map_err(|err| tracing::error!(%err, "could not start the queue saver"))
-            .ok()
-            .map(|thread| Saver { requests, thread });
-        Mutex::new(saver)
-    })
+            }
+        }
+        // The most a save in the batch asks for covers the others.
+        let Some(save) = [Save::Queue, Save::Cursor, Save::TrackChanged]
+            .into_iter()
+            .find(|save| batch.contains(save))
+        else {
+            return;
+        };
+        let result = if save == Save::Queue {
+            save_from_queue(queue(), Queue::snapshot, |snapshot| {
+                library.save_queue(snapshot)
+            })
+        } else {
+            save_from_queue(queue(), Queue::cursor_state, |cursor| {
+                library.save_queue_cursor(cursor)
+            })
+        };
+        match result {
+            Ok(()) => self.failures.saved(),
+            Err(err) if self.failures.is_quiet(&save, err.is_busy()) => {
+                tracing::warn!(%err, "could not save the queue position");
+            }
+            Err(err) => report_error(&format!("The queue could not be saved: {err}")),
+        }
+    }
+}
+
+fn writes() -> &'static Mutex<Option<Writes>> {
+    static WRITES: OnceLock<Mutex<Option<Writes>>> = OnceLock::new();
+    WRITES.get_or_init(Mutex::default)
+}
+
+/// Where [`save`] sends the saves: the library writer's.
+pub fn set_writes(to: Writes) {
+    *writes().lock().unwrap_or_else(PoisonError::into_inner) = Some(to);
 }
 
 /// Which failed queue saves are only logged: a busy [`Save::TrackChanged`]
@@ -647,24 +644,28 @@ fn save_from_queue<T>(
     write(&copied)
 }
 
-/// Saves the queue, a play, or the playlists on a background thread; bursts
+/// Saves the queue, a play, or the playlists on the library writer; bursts
 /// of queue or playlist saves are coalesced into one.
 pub fn save(what: Save) {
-    let saver = saver().lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(saver) = saver.as_ref() {
-        let _ = saver.requests.send(what);
+    if let Some(writes) = writes()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+    {
+        writes.send(Write::Save(what));
     }
 }
 
 /// Waits for pending saves; call before exiting.
 pub fn finish_saving() {
-    let saver = saver()
+    let writes = writes()
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .take();
-    if let Some(Saver { requests, thread }) = saver {
-        drop(requests);
-        let _ = thread.join();
+    if let Some(writes) = writes {
+        let (done, finished) = mpsc::channel();
+        writes.send(Write::Flush(done));
+        let _ = finished.recv();
     }
 }
 

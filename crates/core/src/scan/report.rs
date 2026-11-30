@@ -116,6 +116,15 @@ impl LeftOutCounts {
 }
 
 impl ScanReport {
+    pub(super) fn count(&mut self, applied: super::ScanApplied) {
+        self.added += applied.added;
+        self.updated += applied.updated;
+        self.dated += applied.dated;
+        self.restored += applied.restored;
+        self.missing += applied.missing;
+        self.removed += applied.removed;
+    }
+
     pub(super) fn left_out(&mut self, path: PathBuf, reason: LeftOutReason) {
         self.left_out.push(LeftOut { path, reason });
     }

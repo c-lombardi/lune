@@ -1589,6 +1589,38 @@ fn a_scan_stopped_while_reading_has_listed_everything() {
     assert!(!report.stopped && report.listed, "{report:?}");
 }
 
+#[test]
+fn a_scan_read_on_one_connection_and_saved_on_another_saves_as_one_in_place() {
+    let dir = TempDir::new();
+    for rel in ["music/a/1.wav", "music/a/2.wav", "music/b/3.wav"] {
+        dir.write(rel, &wav_bytes(4410));
+    }
+    let music = dir.path().join("music");
+    let path = dir.path().join("library.sqlite3");
+    let mut writer = db::open(&path).unwrap();
+    let reader = db::open_read_only(&path).unwrap();
+    let mut in_place = db::open_in_memory().unwrap();
+    for mode in [ScanMode::Thorough, ScanMode::Quick] {
+        let report = scan_to(
+            &reader,
+            &music,
+            mode,
+            &mut |_| {},
+            &|| false,
+            &mut |write| apply(&mut writer, write),
+        )
+        .unwrap();
+        let expected = scan(&mut in_place, &music, mode, &mut |_| {}).unwrap();
+        assert_eq!(
+            (report.added, report.unchanged),
+            (expected.added, expected.unchanged),
+            "{mode:?}"
+        );
+        assert_eq!(present_titles(&reader), present_titles(&in_place));
+        assert_eq!(stored_dir_rows(&reader), stored_dir_rows(&in_place));
+    }
+}
+
 proptest::proptest! {
     #![proptest_config(proptest::prelude::ProptestConfig::with_cases(48))]
 

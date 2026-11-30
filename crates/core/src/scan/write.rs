@@ -5,10 +5,11 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::sync_channel;
 
-use rusqlite::{Connection, OptionalExtension, Transaction, named_params};
+use rusqlite::{OptionalExtension, Transaction, named_params};
 
 use super::checkpoint::Checkpoints;
 use super::report::{LeftOutReason, ScanProgress, ScanReport};
+use super::{ScanApplied, ScanWrite, Write};
 use crate::error::guarded;
 use crate::normalize;
 use crate::query::ALBUM_TRACK_ORDER;
@@ -35,15 +36,15 @@ pub(crate) struct FoundFile {
     pub(crate) known: bool,
 }
 
-/// Reads the tags of `files` and saves them in batches.
+/// Reads the tags of `files` and hands them to `write` in batches.
 pub(super) fn read_and_write(
-    conn: &mut Connection,
     files: Vec<FoundFile>,
     reader: &(impl Fn(&Path) -> Result<TrackMeta> + Sync),
     checkpoints: &mut Checkpoints,
     report: &mut ScanReport,
     progress: &mut dyn FnMut(ScanProgress),
     stop: &dyn Fn() -> bool,
+    write: &mut dyn FnMut(ScanWrite) -> Result<ScanApplied>,
 ) -> Result<()> {
     let total = files.len();
     if total == 0 {
@@ -66,15 +67,15 @@ pub(super) fn read_and_write(
             }
         });
 
-        let mut batch = Vec::with_capacity(BATCH_SIZE);
-        for (done, item) in receiver.into_iter().enumerate() {
-            batch.push(item);
+        let mut batch = Batch::default();
+        for (done, (file, meta)) in receiver.into_iter().enumerate() {
+            batch.add(file, meta, checkpoints, report);
             progress(ScanProgress::Reading {
                 done: done + 1,
                 total,
             });
-            if batch.len() >= BATCH_SIZE {
-                write_batch(conn, &mut batch, checkpoints, report)?;
+            if batch.files >= BATCH_SIZE {
+                batch.send(write, report)?;
             }
             // Dropping the receiver stops the reader. What it read is saved.
             if stop() {
@@ -82,64 +83,102 @@ pub(super) fn read_and_write(
                 break;
             }
         }
-        write_batch(conn, &mut batch, checkpoints, report)
+        batch.send(write, report)
     })
 }
 
-/// Saves `batch` with the albums it changed and the directories it finished,
-/// so stopping after any batch leaves the DB consistent.
-fn write_batch(
-    conn: &mut Connection,
-    batch: &mut Vec<(FoundFile, Result<TrackMeta>)>,
-    checkpoints: &mut Checkpoints,
-    report: &mut ScanReport,
-) -> Result<()> {
-    if batch.is_empty() {
-        return Ok(());
-    }
-    let tx = conn.transaction()?;
-    let mut touched = Touched::default();
-    for (file, meta) in batch.drain(..) {
+/// Files read since the last write, with the directories they finished, so
+/// stopping after any batch leaves the DB consistent.
+#[derive(Default)]
+struct Batch {
+    files: usize,
+    tracks: Vec<(FoundFile, TrackMeta)>,
+    unplayable: Vec<String>,
+    dirs: Vec<(String, i64)>,
+}
+
+impl Batch {
+    fn add(
+        &mut self,
+        file: FoundFile,
+        meta: Result<TrackMeta>,
+        checkpoints: &mut Checkpoints,
+        report: &mut ScanReport,
+    ) {
+        self.files += 1;
+        let path = file.path.clone();
         match meta {
             Ok(meta) if !PLAYABLE_CODECS.contains(&meta.codec.as_str()) => {
-                tracing::info!(
-                    path = file.path,
-                    codec = meta.codec,
-                    "skipping unplayable file"
-                );
-                if file.known && delete_track(&tx, &file.path, &mut touched)? {
-                    report.removed += 1;
+                tracing::info!(path, codec = meta.codec, "skipping unplayable file");
+                if file.known {
+                    self.unplayable.push(file.path);
                 }
                 // Its directory isn't marked failed, unlike for a tags
                 // failure: reading it again can't help until it changes.
                 report.left_out(
-                    PathBuf::from(&file.path),
+                    PathBuf::from(&path),
                     LeftOutReason::UnsupportedCodec(meta.codec),
                 );
             }
-            Ok(meta) => {
-                upsert_track(&tx, &file, &meta, &mut touched)?;
-                if file.known {
-                    report.updated += 1;
-                } else {
-                    report.added += 1;
-                }
-            }
+            Ok(meta) => self.tracks.push((file, meta)),
             Err(err) => {
                 tracing::warn!(%err, "skipping unreadable file");
-                checkpoints.fail(&file.path);
+                checkpoints.fail(&path);
                 let cause = err.file_cause();
                 let reason = match err {
                     CoreError::Io { .. } => LeftOutReason::Unreadable(cause),
                     _ => LeftOutReason::Tags(cause),
                 };
-                report.left_out(PathBuf::from(&file.path), reason);
+                report.left_out(PathBuf::from(&path), reason);
             }
         }
-        checkpoints.read(&tx, &file.path)?;
+        self.dirs.extend(checkpoints.read(&path));
     }
-    refresh_albums(&tx, &touched)?;
-    tx.commit()?;
+
+    fn send(
+        &mut self,
+        write: &mut dyn FnMut(ScanWrite) -> Result<ScanApplied>,
+        report: &mut ScanReport,
+    ) -> Result<()> {
+        if self.files == 0 {
+            return Ok(());
+        }
+        let Self {
+            tracks,
+            unplayable,
+            dirs,
+            ..
+        } = std::mem::take(self);
+        report.count(write(ScanWrite(Write::Read {
+            tracks,
+            unplayable,
+            dirs,
+        }))?);
+        Ok(())
+    }
+}
+
+/// Saves the tracks read and deletes the known ones found unplayable.
+pub(super) fn save_read(
+    tx: &Transaction<'_>,
+    tracks: &[(FoundFile, TrackMeta)],
+    unplayable: &[String],
+    touched: &mut Touched,
+    applied: &mut ScanApplied,
+) -> Result<()> {
+    for path in unplayable {
+        if delete_track(tx, path, touched)? {
+            applied.removed += 1;
+        }
+    }
+    for (file, meta) in tracks {
+        upsert_track(tx, file, meta, touched)?;
+        if file.known {
+            applied.updated += 1;
+        } else {
+            applied.added += 1;
+        }
+    }
     Ok(())
 }
 

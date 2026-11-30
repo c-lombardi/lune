@@ -16,7 +16,7 @@ use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant
 use lune_core::{TagEntry, TrackProperties, file_type};
 
 use crate::clipboard;
-use crate::connections::{self, Access};
+use crate::connections;
 use crate::file_manager::{self, FileManager};
 use crate::format;
 use crate::list_model::{self, Role, text};
@@ -332,7 +332,7 @@ fn start_reads(
     std::thread::Builder::new()
         .name("lune-properties".into())
         .spawn(move || {
-            let library = connections::open(Access::ReadOnly, "Properties are unavailable");
+            let library = connections::open("Properties are unavailable");
             while let Ok(first) = rx.recv() {
                 // Only the latest matters: `apply` drops the others.
                 let Some((generation, track_id)) =
