@@ -37,6 +37,26 @@ fn file_sizes_use_decimal_units_with_one_decimal() {
 }
 
 #[test]
+fn scan_times_round_to_tenths_then_seconds_then_minutes() {
+    for (ms, shown) in [
+        (0, "0.0 s"),
+        (49, "0.0 s"),
+        (50, "0.1 s"),
+        (2_340, "2.3 s"),
+        (9_949, "9.9 s"),
+        (9_950, "10 s"),
+        (41_400, "41 s"),
+        (59_499, "59 s"),
+        (59_500, "1 min 00 s"),
+        (72_000, "1 min 12 s"),
+        (3_600_000, "60 min 00 s"),
+        (u64::MAX, "307445734561825 min 51 s"),
+    ] {
+        assert_eq!(scan_time(ms), shown, "{ms}");
+    }
+}
+
+#[test]
 fn sample_rates_and_channels_read_naturally() {
     assert_eq!(sample_rate(44_100), "44.1 kHz");
     assert_eq!(sample_rate(48_000), "48 kHz");

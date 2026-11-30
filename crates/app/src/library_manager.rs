@@ -15,7 +15,7 @@ use std::time::SystemTime;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QUrl, QVariant};
-use lune_core::{Catalog, MissingTrack};
+use lune_core::{Catalog, FolderScan, MissingTrack};
 
 use crate::library_service::{
     Folder, Job, LibraryService, PUBLISH_DELAY, STALL_DEADLINE, StartupScan, Update,
@@ -40,8 +40,9 @@ pub mod qobject {
         #[qobject]
         #[qml_element = "Library"]
         #[qml_singleton]
-        /// `{ path, lastScanned }` per folder; `lastScanned` is epoch ms,
-        /// absent if never scanned.
+        /// `{ path, lastScanned, scanTimes }` per folder; `lastScanned` is
+        /// epoch ms, absent if never scanned; `scanTimes` says how long its
+        /// last quick and thorough scans took, absent until one was timed.
         #[qproperty(QList_QVariant, folders, READ, NOTIFY)]
         #[qproperty(bool, busy, READ, NOTIFY)]
         #[qproperty(QString, status, READ, NOTIFY)]
@@ -340,13 +341,46 @@ fn folder_entry(folder: &Folder) -> QVariant {
         QString::from("path"),
         QVariant::from(&QString::from(&shown_path(&folder.path))),
     );
-    if let Some(ns) = folder.last_scanned_ns {
+    if let Some(scan) = folder.scan {
         entry.insert(
             QString::from("lastScanned"),
-            QVariant::from(&format::epoch_ms(ns)),
+            QVariant::from(&format::epoch_ms(scan.scanned_ns)),
         );
+        if let Some(times) = scan_times(&scan) {
+            entry.insert(
+                QString::from("scanTimes"),
+                QVariant::from(&QString::from(&times)),
+            );
+        }
     }
     QVariant::from(&entry)
+}
+
+/// `None` until a scan was timed. A thorough scan from before scans were
+/// timed is left out rather than called missing.
+fn scan_times(scan: &FolderScan) -> Option<String> {
+    let took = |ms: Option<i64>| {
+        ms.and_then(|ms| u64::try_from(ms).ok())
+            .map(format::scan_time)
+    };
+    let quick = took(scan.quick_took_ms);
+    let thorough = took(scan.thorough_took_ms);
+    if quick.is_none() && thorough.is_none() {
+        return None;
+    }
+    let thorough = match thorough {
+        Some(time) => Some(format!("Thorough scan {time}")),
+        None => scan
+            .thorough_ns
+            .is_none()
+            .then(|| "No thorough scan yet".to_owned()),
+    };
+    let parts: Vec<String> = quick
+        .map(|time| format!("Quick scan {time}"))
+        .into_iter()
+        .chain(thorough)
+        .collect();
+    Some(parts.join(" · "))
 }
 
 // In a Flatpak the native picker is the portal's, which hands back a

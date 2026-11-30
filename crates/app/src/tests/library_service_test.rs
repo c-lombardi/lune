@@ -1087,7 +1087,7 @@ impl Harness {
             Update::Folders(folders) => Some(
                 folders
                     .into_iter()
-                    .map(|f| (f.path, f.last_scanned_ns))
+                    .map(|f| (f.path, f.scan.map(|scan| scan.scanned_ns)))
                     .collect(),
             ),
             _ => None,
@@ -1322,7 +1322,9 @@ fn the_periodic_rescan_updates_the_folder_times() {
     // Only wakes the thread, which may already have started the rescan.
     wake_up(&h);
     h.wait_for(|u| match u {
-        Update::Folders(folders) => (folders[0].last_scanned_ns == Some(due)).then_some(()),
+        Update::Folders(folders) => {
+            (folders[0].scan.map(|scan| scan.scanned_ns) == Some(due)).then_some(())
+        }
         _ => None,
     });
 }

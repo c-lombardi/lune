@@ -1,6 +1,6 @@
 use super::*;
 use crate::test_util::{TempDir, entry_value, list_track};
-use lune_core::ListTrack;
+use lune_core::{FolderScan, ListTrack};
 
 #[test]
 fn a_flatpak_is_detected_by_its_info_file() {
@@ -16,24 +16,67 @@ fn without_the_info_file_it_is_not_a_flatpak() {
 }
 
 #[test]
-fn a_scanned_folder_entry_has_its_path_and_time_in_ms() {
+fn a_scanned_folder_entry_has_its_path_time_in_ms_and_scan_times() {
     let entry = folder_entry(&Folder {
         path: PathBuf::from("/music/a"),
-        last_scanned_ns: Some(1_700_000_000_123_456_789),
+        scan: Some(FolderScan {
+            scanned_ns: 1_700_000_000_123_456_789,
+            thorough_ns: None,
+            quick_took_ms: Some(2_340),
+            thorough_took_ms: None,
+        }),
     });
     let path = entry_value(&entry, "path").unwrap().value::<QString>();
     assert_eq!(path, Some(QString::from("/music/a")));
     let scanned = entry_value(&entry, "lastScanned").unwrap().value::<f64>();
     assert_eq!(scanned, Some(1_700_000_000_123.0));
+    let times = entry_value(&entry, "scanTimes").unwrap().value::<QString>();
+    assert_eq!(
+        times,
+        Some(QString::from("Quick scan 2.3 s · No thorough scan yet"))
+    );
 }
 
 #[test]
 fn a_never_scanned_folder_entry_has_no_time() {
     let entry = folder_entry(&Folder {
         path: PathBuf::from("/music/a"),
-        last_scanned_ns: None,
+        scan: None,
     });
     assert!(entry_value(&entry, "lastScanned").is_none());
+    assert!(entry_value(&entry, "scanTimes").is_none());
+}
+
+#[test]
+fn scan_times_name_each_timed_mode_and_a_missing_thorough_scan() {
+    let thorough_at = Some(1);
+    for (thorough_ns, quick, thorough, shown) in [
+        (None, None, None, None),
+        (thorough_at, None, None, None),
+        (
+            None,
+            Some(2_340),
+            None,
+            Some("Quick scan 2.3 s · No thorough scan yet"),
+        ),
+        (thorough_at, Some(2_340), None, Some("Quick scan 2.3 s")),
+        (thorough_at, None, Some(41_000), Some("Thorough scan 41 s")),
+        (
+            thorough_at,
+            Some(72_000),
+            Some(41_000),
+            Some("Quick scan 1 min 12 s · Thorough scan 41 s"),
+        ),
+        (None, Some(-1), None, None),
+    ] {
+        let scan = FolderScan {
+            scanned_ns: 1,
+            thorough_ns,
+            quick_took_ms: quick,
+            thorough_took_ms: thorough,
+        };
+        assert_eq!(scan_times(&scan).as_deref(), shown, "{scan:?}");
+    }
 }
 
 #[test]

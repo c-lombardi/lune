@@ -17,6 +17,20 @@ pub fn long_duration(ms: u64) -> String {
     format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
 }
 
+/// How long a scan took: tenths of a second while that's still telling,
+/// then whole seconds, then minutes and seconds.
+pub fn scan_time(ms: u64) -> String {
+    let tenths = ms.saturating_add(50) / 100;
+    if tenths < 100 {
+        return format!("{}.{} s", tenths / 10, tenths % 10);
+    }
+    let secs = ms.saturating_add(500) / 1000;
+    if secs < 60 {
+        return format!("{secs} s");
+    }
+    format!("{} min {:02} s", secs / 60, secs % 60)
+}
+
 /// A playback position or length; negative or not a number is the start.
 pub fn clock(seconds: f64) -> String {
     let ms = if seconds.is_finite() && seconds > 0.0 {

@@ -178,7 +178,8 @@ pub enum Update {
 
 pub struct Folder {
     pub path: PathBuf,
-    pub last_scanned_ns: Option<i64>,
+    /// `None` if never scanned.
+    pub scan: Option<FolderScan>,
 }
 
 /// How the folders are scanned at startup.
@@ -878,7 +879,7 @@ impl Coordinator {
             .zip(scans)
             .map(|(path, scan)| Folder {
                 path: path.clone(),
-                last_scanned_ns: scan.map(|scan| scan.scanned_ns),
+                scan,
             })
             .collect();
         (self.notify)(Update::Folders(folders));

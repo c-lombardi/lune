@@ -104,6 +104,15 @@ AppDialog {
                                     textFormat: Text.PlainText
                                     elide: Text.ElideMiddle
                                 }
+                                Label {
+                                    Layout.fillWidth: true
+                                    visible: folderRow.modelData.scanTimes !== undefined
+                                    text: folderRow.modelData.scanTimes ?? ""
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    font.pointSize: Theme.smallPointSize
+                                    opacity: 0.7
+                                }
                             }
                             Label {
                                 readonly property var scanned: folderRow.modelData.lastScanned
