@@ -158,8 +158,9 @@ pub(crate) fn apply(conn: &mut Connection, write: ScanWrite) -> Result<ScanAppli
             forget_dirs,
             dirs,
         } => {
-            mark_tracks(&tx, &marks, missing_ns, &mut touched, &mut applied)?;
+            let gone = mark_tracks(&tx, &marks, missing_ns, &mut touched, &mut applied)?;
             checkpoint::save_dirs(&tx, &forget_dirs, &dirs)?;
+            checkpoint::list_again(&tx, &gone)?;
         }
         Write::Read {
             tracks,
@@ -336,13 +337,17 @@ fn compare(
 }
 
 /// Dates the undated tracks and marks the restored and missing ones.
+/// Returns the restored ones no longer stored: deleted since the scan read
+/// them, while still missing. Their files weren't read, so they are added
+/// by the next scan that lists their directories.
 fn mark_tracks(
     tx: &Transaction<'_>,
     marks: &Marks,
     missing_ns: i64,
     touched: &mut Touched,
     applied: &mut ScanApplied,
-) -> Result<()> {
+) -> Result<Vec<String>> {
+    let mut gone = Vec::new();
     for (path, added_ns) in &marks.undated {
         applied.dated += tx
             .prepare_cached(
@@ -357,9 +362,12 @@ fn mark_tracks(
             )?
             .query_row(named_params! { ":path": path }, |row| row.get("album_id"))
             .optional()?;
-        if let Some(album_id) = album {
-            touched.albums.insert(album_id);
-            applied.restored += 1;
+        match album {
+            Some(album_id) => {
+                touched.albums.insert(album_id);
+                applied.restored += 1;
+            }
+            None => gone.push(path.clone()),
         }
     }
     for path in &marks.missing {
@@ -377,7 +385,7 @@ fn mark_tracks(
             applied.missing += 1;
         }
     }
-    Ok(())
+    Ok(gone)
 }
 
 /// A stored track under the scan's root.

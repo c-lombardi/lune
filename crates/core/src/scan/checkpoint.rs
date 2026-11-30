@@ -61,6 +61,17 @@ pub(super) fn save_dirs(
     Ok(())
 }
 
+/// Stores the directories of `files` as 0, so the next quick scan lists
+/// them again.
+pub(super) fn list_again(tx: &Transaction<'_>, files: &[String]) -> Result<()> {
+    let dirs: Vec<(String, i64)> = files
+        .iter()
+        .filter_map(|file| parent_str(file))
+        .map(|dir| (dir.to_owned(), 0))
+        .collect();
+    save_dirs(tx, &[], &dirs)
+}
+
 fn parent_str(path: &str) -> Option<&str> {
     Path::new(path).parent().and_then(Path::to_str)
 }

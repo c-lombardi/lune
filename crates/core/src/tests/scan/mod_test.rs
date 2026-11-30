@@ -1124,6 +1124,40 @@ fn a_missing_file_that_returns_unchanged_is_restored_without_rereading_it() {
 }
 
 #[test]
+fn a_returning_file_forgotten_before_its_scan_restores_it_is_found_by_the_next_quick_scan() {
+    let dir = TempDir::new();
+    dir.touch("music/sub/song.mp3");
+    let music = dir.path().join("music");
+    let mut conn = db::open_in_memory().unwrap();
+    scan_counting(&mut conn, &music, ScanMode::Thorough);
+    dir.rename("music/sub/song.mp3", "away/song.mp3");
+    scan_counting(&mut conn, &music, ScanMode::Thorough);
+    dir.rename("away/song.mp3", "music/sub/song.mp3");
+    dir.age("music/sub");
+    dir.age("music");
+
+    let stored = Stored::read(&conn, &music).unwrap();
+    let report = stored
+        .scan(
+            ScanMode::Thorough,
+            |_: &Path| -> Result<TrackMeta> { unreachable!("an unchanged file isn't read") },
+            &mut |_| {},
+            &|| false,
+            &mut |write| {
+                crate::scan::prune::forget_missing(&mut conn, None).unwrap();
+                apply(&mut conn, write)
+            },
+        )
+        .unwrap();
+    assert_eq!(report.restored, 0, "{report:?}");
+    assert!(present_titles(&conn).is_empty());
+
+    let (report, reads) = scan_counting(&mut conn, &music, ScanMode::Quick);
+    assert_eq!((report.added, reads), (1, 1), "{report:?}");
+    assert_eq!(present_titles(&conn), ["song"]);
+}
+
+#[test]
 fn a_missing_file_that_returns_changed_is_reread() {
     let dir = TempDir::new();
     dir.touch("song.mp3");
