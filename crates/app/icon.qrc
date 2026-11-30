@@ -1,5 +1,5 @@
 <RCC>
     <qresource prefix="/qt/qml/com/lune/player/qml/icons">
-        <file alias="lune.svg">../../packaging/icon/lune.svg</file>
+        <file alias="lune.png">../../packaging/icon/lune-1024.png</file>
     </qresource>
 </RCC>

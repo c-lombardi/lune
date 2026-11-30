@@ -18,7 +18,7 @@ fn files(dir: &str, extension: &str) -> std::io::Result<Vec<PathBuf>> {
 fn main() -> std::io::Result<()> {
     // Every QML file and icon in `qml/` is built in, so a new one can't be left out.
     println!("cargo::rerun-if-changed=qml");
-    println!("cargo::rerun-if-changed=../../packaging/icon/lune.svg");
+    println!("cargo::rerun-if-changed=../../packaging/icon/lune-1024.png");
     const SINGLETONS: [&str; 1] = ["qml/Theme.qml"];
     let is_singleton = |path: &Path| SINGLETONS.iter().any(|singleton| path.ends_with(singleton));
     let components: Vec<PathBuf> = files("qml", "qml")?

@@ -266,7 +266,7 @@ A symlink in `~/Music` doesn't help: its target is still outside the sandbox.
 
 The version is in `Cargo.toml` (`workspace.package`). `just bump-version <version>` (`packaging/bump-version.py`) sets it there and in `Cargo.lock`, and adds a matching `<release>` dated today at the top of `packaging/linux/io.github.fritojay.Lune.metainfo.xml`; then commit and tag `v<version>`. `packaging/check-version.py` checks they agree (CI runs it, and the Release workflow also checks the tag).
 
-The app icon is a placeholder: `packaging/icon/lune.svg`. After changing it, re-render the PNG the macOS build uses: `rsvg-convert -w 1024 -h 1024 packaging/icon/lune.svg -o packaging/icon/lune-1024.png`, then the Windows icon from it, `packaging/windows/lune.ico` (16 to 256 px; for example with ImageMagick, `magick packaging/icon/lune-1024.png -define icon:auto-resize=256,128,64,48,32,24,16 packaging/windows/lune.ico`).
+The app icon is a placeholder: `packaging/icon/lune.svg`. After changing it, re-render the PNG the macOS build and the About dialog use: `rsvg-convert -w 1024 -h 1024 packaging/icon/lune.svg -o packaging/icon/lune-1024.png`, then the Windows icon from it, `packaging/windows/lune.ico` (16 to 256 px; for example with ImageMagick, `magick packaging/icon/lune-1024.png -define icon:auto-resize=256,128,64,48,32,24,16 packaging/windows/lune.ico`).
 
 ## Logging
 

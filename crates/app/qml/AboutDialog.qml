@@ -16,7 +16,9 @@ AppDialog {
         Image {
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: 12
-            source: "icons/lune.svg"
+            // Qt's SVG renderer drops the icon's masks and blurs, so it shows
+            // the PNG rendered from it.
+            source: "icons/lune.png"
             sourceSize: Qt.size(128, 128)
         }
 
