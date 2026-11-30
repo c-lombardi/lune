@@ -18,7 +18,8 @@ use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QUrl, QVariant
 use lune_core::{Catalog, MissingTrack};
 
 use crate::library_service::{
-    Folder, Job, LibraryService, PUBLISH_DELAY, StartupScan, Update, left_out_summary, watch_folder,
+    Folder, Job, LibraryService, PUBLISH_DELAY, STALL_DEADLINE, StartupScan, Update,
+    left_out_summary, watch_folder,
 };
 use crate::preferences::with_store;
 use crate::property::set;
@@ -146,6 +147,7 @@ impl cxx_qt::Initialize for qobject::LibraryManager {
             Some(crate::config().thumbnail_dir.clone()),
             startup_scan,
             PUBLISH_DELAY,
+            STALL_DEADLINE,
             SystemTime::now,
             Arc::new(watch_folder),
             Arc::new(|folder: &Path| std::fs::canonicalize(folder)),

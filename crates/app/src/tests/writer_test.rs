@@ -9,6 +9,7 @@ fn name(write: &Write) -> &'static str {
         Write::Folders { .. } => "folders",
         Write::Prune(_) => "prune",
         Write::RecordScan { .. } => "record",
+        Write::Abandon(_) => "abandon",
         Write::ForgetMissing(_) => "forget",
         Write::Save(_) => "save",
         Write::Flush(_) => "flush",
@@ -83,7 +84,11 @@ fn a_scan_saves_only_what_is_under_a_library_folder() {
                 || false,
                 |write| {
                     let (reply, replied) = mpsc::channel();
-                    writes.send(Write::Scan { write, reply });
+                    writes.send(Write::Scan {
+                        scan: 1,
+                        write,
+                        reply,
+                    });
                     replied.recv().unwrap()
                 },
             )
@@ -94,6 +99,46 @@ fn a_scan_saves_only_what_is_under_a_library_folder() {
     assert!(reader.track_list().unwrap().is_empty());
     assert_eq!(scan(vec![a.clone()]).added, 1);
     assert_eq!(reader.track_list().unwrap().len(), 1);
+}
+
+#[test]
+fn an_abandoned_scan_saves_nothing_from_then_on() {
+    let dir = TempDir::new();
+    dir.wav("a/1.wav");
+    let a = dir.path().join("a");
+    let db = dir.path().join("library.sqlite3");
+    let library = Library::open(&db).unwrap();
+    let reader = Library::open_read_only(&db).unwrap();
+    let writes = Writes::default();
+    let (jobs, answers) = mpsc::channel();
+    spawn(library, writes.clone(), jobs);
+    writes.send(Write::Folders {
+        folders: vec![a.clone()],
+        roots: vec![a.clone(), std::fs::canonicalize(&a).unwrap()],
+    });
+    writes.send(Write::Abandon(1));
+    assert!(matches!(answers.recv().unwrap(), Job::Abandoned));
+
+    let scan = |id| {
+        reader.scan_to(
+            &a,
+            ScanMode::Thorough,
+            |_| {},
+            || false,
+            |write| {
+                let (reply, replied) = mpsc::channel();
+                writes.send(Write::Scan {
+                    scan: id,
+                    write,
+                    reply,
+                });
+                replied.recv().unwrap()
+            },
+        )
+    };
+    assert!(matches!(scan(1), Err(CoreError::Closed)));
+    assert!(reader.track_list().unwrap().is_empty());
+    assert_eq!(scan(2).unwrap().added, 1);
 }
 
 #[test]

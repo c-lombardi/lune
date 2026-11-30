@@ -2,7 +2,7 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use lune_core::Settings;
+use lune_core::{ListTrack, Settings};
 
 use super::*;
 use crate::preferences::Store;
@@ -49,13 +49,14 @@ impl Harness {
         watch: Watch,
     ) -> Self {
         let resolve: Resolve = Arc::new(|folder: &Path| std::fs::canonicalize(folder));
-        Self::start_using(dir, clock, publish_delay, watch, resolve)
+        Self::start_using(dir, clock, publish_delay, STALL_DEADLINE, watch, resolve)
     }
 
     fn start_using(
         dir: TempDir,
         clock: &FakeClock,
         publish_delay: Duration,
+        stall_deadline: Duration,
         watch: Watch,
         resolve: Resolve,
     ) -> Self {
@@ -68,6 +69,7 @@ impl Harness {
             Some(Self::thumbnails(&dir)),
             StartupScan::from_settings(store.settings()),
             publish_delay,
+            stall_deadline,
             move || clock.now(),
             watch,
             resolve,
@@ -465,7 +467,6 @@ fn watched_changes_that_keep_coming_are_sent_while_they_do() {
     }
 }
 
-/// Sends a job that does nothing, so the thread checks the clock.
 /// Sends a job that changes nothing, so the library thread checks the clock.
 fn wake_up(h: &Harness) {
     h.service.send(Job::Rescan {
@@ -934,6 +935,8 @@ fn the_nearest_existing_directory_inside_a_folder_is_rescanned() {
     let dir = TempDir::new();
     dir.wav("music/Artist/1.wav");
     let music = dir.path().join("music");
+    let resolve: Resolve = Arc::new(|folder: &Path| std::fs::canonicalize(folder));
+    let existing_ancestor = |dir: &Path, folder: &Path| existing_ancestor(dir, folder, &resolve);
     assert_eq!(
         existing_ancestor(&music.join("Artist"), &music),
         Some(music.join("Artist"))
@@ -1535,6 +1538,7 @@ fn start_holding(
         None,
         StartupScan::from_settings(store.settings()),
         PUBLISH_DELAY,
+        STALL_DEADLINE,
         SystemTime::now,
         Arc::new(|_: &Path, _| Err(CoreError::Watch("not watched in this test".into()))),
         Arc::new(|folder: &Path| std::fs::canonicalize(folder)),
@@ -1755,6 +1759,7 @@ fn a_folder_that_doesnt_answer_holds_its_scans_and_the_prune_but_not_the_others(
         dir,
         &FakeClock::default(),
         PUBLISH_DELAY,
+        STALL_DEADLINE,
         Arc::new(watch_folder),
         resolve,
     );
@@ -1783,4 +1788,104 @@ fn a_folder_that_doesnt_answer_holds_its_scans_and_the_prune_but_not_the_others(
         .track_list()
         .unwrap();
     assert_eq!(tracks.len(), 5, "c's stray track is kept: {tracks:?}");
+}
+
+struct Stuck {
+    /// Sent each time a scan of `b` gets stuck.
+    stuck: Receiver<()>,
+    /// Dropping it lets `b`'s scans go on.
+    release: Sender<()>,
+}
+
+/// Starts the library on folders `a` and `b`, with `b`'s scans stuck, as on
+/// a share that stopped answering after its probe.
+fn start_with_b_stuck(stall_deadline: Duration) -> (Harness, PathBuf, PathBuf, Stuck) {
+    let (dir, a, b) = two_configured_folders();
+    prescanned(&dir, &["a", "b"]);
+    let (release, released) = mpsc::channel::<()>();
+    let released = Mutex::new(released);
+    let (stuck_tx, stuck) = mpsc::channel();
+    let held = b.clone();
+    let resolve: Resolve = Arc::new(move |folder: &Path| {
+        if folder == held && std::thread::current().name() == Some("lune-scan") {
+            let _ = stuck_tx.send(());
+            let _ = released.lock().unwrap().recv();
+        }
+        std::fs::canonicalize(folder)
+    });
+    let h = Harness::start_using(
+        dir,
+        &FakeClock::default(),
+        PUBLISH_DELAY,
+        stall_deadline,
+        Arc::new(|_: &Path, _| Err(CoreError::Watch("not watched in this test".into()))),
+        resolve,
+    );
+    (h, a, b, Stuck { stuck, release })
+}
+
+fn stored_tracks(h: &Harness) -> Vec<ListTrack> {
+    Library::open_read_only(&Harness::db(&h.dir))
+        .unwrap()
+        .track_list()
+        .unwrap()
+}
+
+/// Adds a track to `a`, rescans, and waits for it to show up while `b` stays
+/// stuck.
+fn a_is_scanned_while_b_is_stuck(h: &Harness, a: &Path, b: &Path) {
+    let tracks = stored_tracks(h).len();
+    h.dir.wav("a/New/1.wav");
+    h.service.send(Job::RescanAll);
+    let mut a_scanned = false;
+    h.wait_for(|u| match u {
+        Update::Status(Some(s)) if scanning(&s, a) => {
+            a_scanned = true;
+            None
+        }
+        Update::Library(catalog) if a_scanned => (catalog.len() == tracks + 1).then_some(()),
+        _ => None,
+    });
+    let waiting = format!("Waiting for {}", b.display());
+    h.wait_for(|u| matches!(u, Update::Status(Some(s)) if s == waiting).then_some(()));
+}
+
+#[test]
+fn a_scan_that_stops_answering_is_set_aside_and_tried_again_once_its_folder_answers() {
+    let (h, a, b, Stuck { release, .. }) = start_with_b_stuck(Duration::from_millis(500));
+    let waiting = format!("Waiting for {}", b.display());
+    h.wait_for(|u| matches!(u, Update::Status(Some(s)) if s == waiting).then_some(()));
+    a_is_scanned_while_b_is_stuck(&h, &a, &b);
+
+    h.dir.wav("b/New/1.wav");
+    drop(release);
+    h.wait_for(|u| match u {
+        Update::Status(Some(s)) if scanning(&s, &b) => Some(()),
+        _ => None,
+    });
+    h.idle();
+    let tracks = stored_tracks(&h);
+    assert!(
+        tracks.iter().any(|t| t.path.ends_with("b/New/1.wav")),
+        "b is scanned once it answers: {tracks:?}"
+    );
+}
+
+#[test]
+fn removing_a_folder_whose_scan_is_stuck_lets_the_others_be_scanned() {
+    let (h, a, b, held) = start_with_b_stuck(Duration::from_secs(3600));
+    held.stuck
+        .recv_timeout(WAIT)
+        .expect("b's scan never started");
+    h.service.send(Job::RemoveFolder(b));
+    h.deleted();
+    let tracks = stored_tracks(&h).len();
+    h.dir.wav("a/New/1.wav");
+    h.service.send(Job::RescanAll);
+    h.wait_for(|u| match u {
+        Update::Status(Some(s)) if scanning(&s, &a) => Some(()),
+        _ => None,
+    });
+    h.idle();
+    assert_eq!(stored_tracks(&h).len(), tracks + 1);
 }

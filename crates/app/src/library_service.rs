@@ -2,7 +2,7 @@
 //! in line with the configured folders, reacting to the folder list, the
 //! watchers, and the clock. It never scans, writes, or reads the folders
 //! itself: each folder is watched ([`Watching`]) and probed ([`Reach`]) on
-//! threads of its own, one scan thread scans what it queues, one at a time,
+//! threads of its own, each scan runs on a thread of its own, one at a time,
 //! and the [writer](crate::writer) saves. The UI only
 //! receives [`Update`]s, and saves the folder list each [`Update::Folders`]
 //! carries. No Qt here, so it is tested directly.
@@ -12,9 +12,9 @@ use std::fmt;
 use std::iter;
 use std::mem::{self, Discriminant};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use lune_core::{
@@ -43,6 +43,12 @@ pub const RESCAN_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// probe's answer is trusted when a scan starts.
 const PROBE_DEADLINE: Duration = Duration::from_secs(5);
 
+/// How long a running scan can go without coming back from its folder
+/// before it is set aside: its folder counts as not answering, and the next
+/// scan starts. Longer than [`PROBE_DEADLINE`], as one file of a slow share,
+/// or a disk spinning up, can take seconds.
+pub const STALL_DEADLINE: Duration = Duration::from_secs(30);
+
 const WATCH_STATUS: &str = "Setting up folder watching";
 
 /// How often scan progress is sent, at most.
@@ -70,12 +76,17 @@ pub enum Job {
     Watched(WatchSetup),
     /// From a folder's probe.
     Probed(Probe),
-    /// From the scan thread, when a scan ends.
-    Scanned(lune_core::Result<ScanReport>),
+    /// From a scan's thread, when it ends.
+    Scanned {
+        id: u64,
+        result: lune_core::Result<ScanReport>,
+    },
     /// From the writer.
     Pruned(lune_core::Result<Option<Vec<i64>>>),
     Forgot(lune_core::Result<Vec<i64>>),
     Recorded(lune_core::Result<()>),
+    /// The writer refuses an abandoned scan's writes from now on.
+    Abandoned,
     /// The writer ended, or didn't start: nothing is saved from then on.
     WriterClosed,
 }
@@ -199,12 +210,14 @@ impl LibraryService {
     /// rescanned [`RESCAN_EVERY`] after its last scan of the whole folder,
     /// by the wall clock `now` (`SystemTime::now` outside tests). Watched changes are sent
     /// `publish_delay` after the first of them, unless a job sends them first.
-    /// Folders are watched with `watch` and probed with `resolve`.
+    /// A scan that doesn't come back from its folder within `stall_deadline`
+    /// is set aside. Folders are watched with `watch`, and probed and
+    /// resolved for scanning with `resolve`.
     /// `notify` is called on the library thread, and with scan progress on
     /// the scan thread.
     #[expect(
         clippy::too_many_arguments,
-        reason = "tests swap in the clock, the publish delay, the watcher, and the probe"
+        reason = "tests swap in the clock, the delays, the watcher, and the probe"
     )]
     pub fn start(
         db_path: PathBuf,
@@ -212,6 +225,7 @@ impl LibraryService {
         thumbnail_dir: Option<PathBuf>,
         startup_scan: StartupScan,
         publish_delay: Duration,
+        stall_deadline: Duration,
         now: impl Fn() -> SystemTime + Send + 'static,
         watch: Watch,
         resolve: Resolve,
@@ -221,12 +235,12 @@ impl LibraryService {
         let writes = Writes::default();
         let coordinator = Coordinator {
             library: None,
-            scanner: None,
             db_path,
             folders: Vec::new(),
             thumbnail_dir,
             startup_scan,
             publish_delay,
+            stall_deadline,
             now: Box::new(now),
             watch,
             resolve,
@@ -237,7 +251,9 @@ impl LibraryService {
             probes: 0,
             prune_due: false,
             queue: Vec::new(),
+            scans: 0,
             running: None,
+            abandoned: HashMap::new(),
             waiting: 0,
             thumbnails_pruned: false,
             jobs: jobs.clone(),
@@ -319,19 +335,47 @@ struct Scan {
 }
 
 struct Running {
+    id: u64,
     scan: Scan,
     stop: Arc<AtomicBool>,
+    alive: Arc<Alive>,
+}
+
+/// When a running scan last came back from its folder, or `None` while it
+/// waits for the writer, which doesn't count against it.
+struct Alive(Mutex<Option<Instant>>);
+
+impl Alive {
+    fn new() -> Self {
+        Self(Mutex::new(Some(Instant::now())))
+    }
+
+    fn beat(&self) {
+        self.set(Some(Instant::now()));
+    }
+
+    fn writing(&self) {
+        self.set(None);
+    }
+
+    fn set(&self, at: Option<Instant>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = at;
+    }
+
+    fn last(&self) -> Option<Instant> {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 struct Coordinator {
     /// Read-only: the writer writes.
     library: Option<Library>,
-    scanner: Option<Sender<(Scan, Arc<AtomicBool>)>>,
     db_path: PathBuf,
     folders: Vec<PathBuf>,
     thumbnail_dir: Option<PathBuf>,
     startup_scan: StartupScan,
     publish_delay: Duration,
+    stall_deadline: Duration,
     now: Box<dyn Fn() -> SystemTime + Send>,
     watch: Watch,
     resolve: Resolve,
@@ -346,7 +390,12 @@ struct Coordinator {
     prune_due: bool,
     /// What to scan after the running scan, with none inside another.
     queue: Vec<Scan>,
+    scans: u64,
     running: Option<Running>,
+    /// The folders of scans set aside whose threads haven't ended, by scan
+    /// id. Such a folder isn't scanned again until its thread ends, so a
+    /// share that stopped answering holds one thread at most.
+    abandoned: HashMap<u64, PathBuf>,
     /// Writes sent whose answer hasn't come back.
     waiting: usize,
     thumbnails_pruned: bool,
@@ -388,6 +437,12 @@ impl Coordinator {
                 .chain(probe_deadlines)
                 .filter_map(|due| due.checked_duration_since(Instant::now()))
                 .fold(wait, Duration::min);
+            // Not filtered like the others when it has passed: a stalled
+            // scan is set aside below, so it can't come around again.
+            let wait = self
+                .stall_due()
+                .map(|due| due.saturating_duration_since(Instant::now()))
+                .map_or(wait, |stall| wait.min(stall));
             match jobs.recv_timeout(wait) {
                 Ok(job) => {
                     self.handle(job);
@@ -397,6 +452,7 @@ impl Coordinator {
                 Err(RecvTimeoutError::Timeout) => self.try_prune(),
                 Err(RecvTimeoutError::Disconnected) => return,
             }
+            self.abandon_stalled();
             self.dispatch();
             self.status_idle();
         }
@@ -440,7 +496,7 @@ impl Coordinator {
             Job::ForgetAllMissing => self.send_write(Write::ForgetMissing(None)),
             Job::Watched(setup) => self.watched(setup),
             Job::Probed(probe) => self.probed(probe),
-            Job::Scanned(scanned) => self.scanned(scanned),
+            Job::Scanned { id, result } => self.scanned(id, result),
             Job::Pruned(pruned) => {
                 self.waiting -= 1;
                 match pruned {
@@ -475,6 +531,7 @@ impl Coordinator {
                     Err(err) => tracing::warn!(%err, "could not record the scan"),
                 }
             }
+            Job::Abandoned => self.waiting -= 1,
             Job::WriterClosed => self.writer_closed(),
         }
     }
@@ -482,7 +539,6 @@ impl Coordinator {
     /// Stops scanning, and stops waiting for the writes the writer dropped.
     fn writer_closed(&mut self) {
         self.waiting = 0;
-        self.scanner = None;
         self.queue.clear();
         if let Some(running) = &self.running {
             running.stop.store(true, Ordering::Relaxed);
@@ -532,11 +588,10 @@ impl Coordinator {
                 unused_id: library.unused_list_id()?,
             };
             let reader = Library::open_read_only(&self.db_path)?;
-            let scanner = Library::open_read_only(&self.db_path)?;
-            Ok((library, reader, scanner, catalog, queue, playlists))
+            Ok((library, reader, catalog, queue, playlists))
         });
         match opened {
-            Ok((library, reader, scanner, catalog, queue, playlists)) => {
+            Ok((library, reader, catalog, queue, playlists)) => {
                 tracing::info!(
                     tracks = catalog.len(),
                     queued = queue.len(),
@@ -544,12 +599,6 @@ impl Coordinator {
                     "library loaded"
                 );
                 writer::spawn(library, self.writes.clone(), self.jobs.clone());
-                self.scanner = spawn_scanner(
-                    scanner,
-                    self.writes.clone(),
-                    self.jobs.clone(),
-                    Arc::clone(&self.notify),
-                );
                 self.library = Some(reader);
                 (self.notify)(Update::Loaded(catalog, queue, Some(playlists)));
                 self.publish_missing();
@@ -802,10 +851,12 @@ impl Coordinator {
         self.watching.retain(|folder, _| folders.contains(folder));
         self.reach.retain(|folder, _| folders.contains(folder));
         self.queue.retain(|scan| folders.contains(&scan.folder));
-        if let Some(running) = &self.running
-            && !folders.contains(&running.scan.folder)
+        if self
+            .running
+            .as_ref()
+            .is_some_and(|running| !folders.contains(&running.scan.folder))
         {
-            running.stop.store(true, Ordering::Relaxed);
+            self.abandon();
         }
     }
 
@@ -908,7 +959,10 @@ impl Coordinator {
     /// with a queued one that covers it or that it covers. A directory
     /// covering a thorough one is scanned thoroughly.
     fn enqueue(&mut self, folder: &Path, dir: &Path, mode: ScanMode, watched: bool) {
-        if self.scanner.is_none() || !self.folders.iter().any(|f| f == folder) {
+        if self.library.is_none()
+            || self.writes.is_closed()
+            || !self.folders.iter().any(|f| f == folder)
+        {
             return;
         }
         let (folder, dir) = (folder.to_path_buf(), dir.to_path_buf());
@@ -942,30 +996,31 @@ impl Coordinator {
     /// a scan is running or a write or prune is waiting: a scan reads the
     /// library as it starts, and a prune still to come would remove tracks
     /// it then takes as known. Otherwise probes the queued folders, so a
-    /// share that stopped answering holds only its own scans, never the
-    /// scan thread.
+    /// share that stopped answering holds only its own scans. A folder
+    /// whose abandoned scan hasn't ended waits for it.
     fn dispatch(&mut self) {
         if self.running.is_some() || self.waiting > 0 || self.prune_due || self.queue.is_empty() {
             return;
         }
-        let Some(scanner) = self.scanner.clone() else {
-            return;
-        };
         let now = Instant::now();
-        let reach = |scan: &Scan| self.reach.get(&scan.folder);
-        let Some(next) = self
-            .queue
-            .iter()
-            .position(|scan| reach(scan).is_some_and(|r| r.fresh(now)))
-        else {
+        let held = |abandoned: &HashMap<u64, PathBuf>, folder: &PathBuf| {
+            abandoned.values().any(|f| f == folder)
+        };
+        let Some(next) = self.queue.iter().position(|scan| {
+            !held(&self.abandoned, &scan.folder)
+                && self.reach.get(&scan.folder).is_some_and(|r| r.fresh(now))
+        }) else {
             let folders: Vec<PathBuf> = self.queue.iter().map(|s| s.folder.clone()).collect();
             for folder in &folders {
-                self.probe(folder);
+                if !held(&self.abandoned, folder) {
+                    self.probe(folder);
+                }
             }
-            let overdue = folders
-                .iter()
-                .find(|folder| self.reach.get(*folder).is_some_and(|r| r.overdue(now)));
-            if let Some(folder) = overdue {
+            let waiting_for = folders.iter().find(|folder| {
+                held(&self.abandoned, folder)
+                    || self.reach.get(*folder).is_some_and(|r| r.overdue(now))
+            });
+            if let Some(folder) = waiting_for {
                 (self.notify)(Update::Status(Some(format!(
                     "Waiting for {}",
                     folder.display()
@@ -977,20 +1032,85 @@ impl Coordinator {
         if matches!(self.watching.get(&scan.folder), Some(Watching::Unwatched)) {
             self.start_watching(scan.folder.clone());
         }
+        self.start_scan(scan);
+    }
+
+    fn start_scan(&mut self, scan: Scan) {
+        self.scans += 1;
+        let id = self.scans;
         let stop = Arc::new(AtomicBool::new(false));
-        if scanner.send((scan.clone(), Arc::clone(&stop))).is_ok() {
-            self.running = Some(Running { scan, stop });
+        let alive = Arc::new(Alive::new());
+        let thread = ScanThread {
+            id,
+            scan: scan.clone(),
+            stop: Arc::clone(&stop),
+            alive: Arc::clone(&alive),
+            writes: self.writes.clone(),
+            resolve: Arc::clone(&self.resolve),
+            notify: Arc::clone(&self.notify),
+        };
+        let (db_path, jobs) = (self.db_path.clone(), self.jobs.clone());
+        let spawned = std::thread::Builder::new()
+            .name("lune-scan".into())
+            .spawn(move || {
+                let result =
+                    Library::open_read_only(&db_path).and_then(|library| thread.run(&library));
+                let _ = jobs.send(Job::Scanned { id, result });
+            });
+        match spawned {
+            Ok(_) => {
+                self.running = Some(Running {
+                    id,
+                    scan,
+                    stop,
+                    alive,
+                });
+            }
+            Err(err) => tracing::error!(%err, dir = %scan.dir.display(), "could not start a scan"),
         }
     }
 
-    fn scanned(&mut self, scanned: lune_core::Result<ScanReport>) {
-        let Some(Running { scan, .. }) = self.running.take() else {
-            return;
-        };
-        // Stopped, or not, its folder was removed, and its tracks pruned.
-        if !self.folders.contains(&scan.folder) {
+    /// When the running scan is set aside unless it comes back from its
+    /// folder first; `None` while it waits for the writer.
+    fn stall_due(&self) -> Option<Instant> {
+        let last = self.running.as_ref()?.alive.last()?;
+        Some(last + self.stall_deadline)
+    }
+
+    /// Sets the running scan aside if it has stalled, and queues it again
+    /// for when its folder answers.
+    fn abandon_stalled(&mut self) {
+        if !self.stall_due().is_some_and(|due| due <= Instant::now()) {
             return;
         }
+        let Some(scan) = self.abandon() else {
+            return;
+        };
+        tracing::warn!(dir = %scan.dir.display(), "scan stopped answering; set aside");
+        if let Some(reach) = self.reach.get_mut(&scan.folder) {
+            reach.answered = None;
+        }
+        self.enqueue(&scan.folder, &scan.dir, scan.mode, scan.watched);
+    }
+
+    /// Stops waiting for the running scan, whose thread may be stuck in a
+    /// call into its folder that can't be interrupted. The writer refuses
+    /// its writes before the next scan starts.
+    fn abandon(&mut self) -> Option<Scan> {
+        let Running { id, scan, stop, .. } = self.running.take()?;
+        stop.store(true, Ordering::Relaxed);
+        self.abandoned.insert(id, scan.folder.clone());
+        self.send_write(Write::Abandon(id));
+        Some(scan)
+    }
+
+    fn scanned(&mut self, id: u64, scanned: lune_core::Result<ScanReport>) {
+        if self.abandoned.remove(&id).is_some() {
+            return;
+        }
+        let Some(Running { scan, .. }) = self.running.take_if(|running| running.id == id) else {
+            return;
+        };
         if scan.dir == scan.folder {
             self.rescans
                 .insert(scan.folder.clone(), (self.now)() + RESCAN_EVERY);
@@ -1051,76 +1171,77 @@ impl Coordinator {
     }
 }
 
-/// Runs each scan it receives on a thread of its own, one at a time, sending
-/// its writes to `writes` and its end as [`Job::Scanned`].
-fn spawn_scanner(
-    library: Library,
+/// A scan, run on a thread of its own.
+struct ScanThread {
+    id: u64,
+    scan: Scan,
+    stop: Arc<AtomicBool>,
+    alive: Arc<Alive>,
     writes: Writes,
-    jobs: Sender<Job>,
+    resolve: Resolve,
     notify: Notify,
-) -> Option<Sender<(Scan, Arc<AtomicBool>)>> {
-    let (scans, received) = mpsc::channel::<(Scan, Arc<AtomicBool>)>();
-    let spawned = std::thread::Builder::new()
-        .name("lune-scan".into())
-        .spawn(move || {
-            for (scan, stop) in received {
-                let scanned = run_scan(&library, &scan, &stop, &writes, &*notify);
-                let _ = jobs.send(Job::Scanned(scanned));
+}
+
+impl ScanThread {
+    /// Each time the scan asks whether to stop, it has just come back from
+    /// its folder, which counts as [`Alive`].
+    fn run(&self, library: &Library) -> lune_core::Result<ScanReport> {
+        let scan = &self.scan;
+        let dir = existing_ancestor(&scan.dir, &scan.folder, &self.resolve)
+            .ok_or_else(|| CoreError::NotADirectory(scan.dir.clone()))?;
+        let name = dir.display().to_string();
+        let stopped = || self.stop.load(Ordering::Relaxed);
+        // A scan set aside says nothing more, as another may be running.
+        let notify = |update| {
+            if !stopped() {
+                (self.notify)(update);
             }
-        });
-    match spawned {
-        Ok(_) => Some(scans),
-        Err(err) => {
-            tracing::error!(%err, "could not start the scan thread");
-            None
-        }
+        };
+        notify(Update::Status(Some(format!(
+            "Scanning {name}: listing files"
+        ))));
+        let mut last_sent: Option<(Instant, Discriminant<ScanProgress>)> = None;
+        library.scan_to(
+            &dir,
+            scan.mode,
+            |progress| {
+                let now = Instant::now();
+                let phase = mem::discriminant(&progress);
+                // A new phase is sent at once, so the total to read shows up.
+                if last_sent.is_some_and(|(sent, last_phase)| {
+                    last_phase == phase && now.duration_since(sent) < PROGRESS_EVERY
+                }) {
+                    return;
+                }
+                last_sent = Some((now, phase));
+                notify(Update::Status(Some(progress_status(&name, progress))));
+            },
+            || {
+                self.alive.beat();
+                stopped()
+            },
+            |write| {
+                self.alive.writing();
+                let (reply, replied) = mpsc::channel();
+                self.writes.send(Write::Scan {
+                    scan: self.id,
+                    write,
+                    reply,
+                });
+                let applied = replied.recv().unwrap_or(Err(CoreError::Closed));
+                self.alive.beat();
+                applied
+            },
+        )
     }
 }
 
-fn run_scan(
-    library: &Library,
-    scan: &Scan,
-    stop: &AtomicBool,
-    writes: &Writes,
-    notify: &(dyn Fn(Update) + Send + Sync),
-) -> lune_core::Result<ScanReport> {
-    let dir = existing_ancestor(&scan.dir, &scan.folder)
-        .ok_or_else(|| CoreError::NotADirectory(scan.dir.clone()))?;
-    let name = dir.display().to_string();
-    notify(Update::Status(Some(format!(
-        "Scanning {name}: listing files"
-    ))));
-    let mut last_sent: Option<(Instant, Discriminant<ScanProgress>)> = None;
-    library.scan_to(
-        &dir,
-        scan.mode,
-        |progress| {
-            let now = Instant::now();
-            let phase = mem::discriminant(&progress);
-            // A new phase is sent at once, so the total to read shows up.
-            if last_sent.is_some_and(|(sent, last_phase)| {
-                last_phase == phase && now.duration_since(sent) < PROGRESS_EVERY
-            }) {
-                return;
-            }
-            last_sent = Some((now, phase));
-            notify(Update::Status(Some(progress_status(&name, progress))));
-        },
-        || stop.load(Ordering::Relaxed),
-        |write| {
-            let (reply, replied) = mpsc::channel();
-            writes.send(Write::Scan { write, reply });
-            replied.recv().unwrap_or(Err(CoreError::Closed))
-        },
-    )
-}
-
 /// The nearest existing directory at or above `dir` still inside `folder`,
-/// as configured or with links resolved, so a deleted folder's tracks are
-/// removed by scanning its parent. `None` when `dir` isn't inside it, or
-/// it is gone.
-fn existing_ancestor(dir: &Path, folder: &Path) -> Option<PathBuf> {
-    let resolved = std::fs::canonicalize(folder).ok();
+/// as configured or with links resolved by `resolve`, so a deleted folder's
+/// tracks are removed by scanning its parent. `None` when `dir` isn't
+/// inside it, or it is gone.
+fn existing_ancestor(dir: &Path, folder: &Path, resolve: &Resolve) -> Option<PathBuf> {
+    let resolved = resolve(folder).ok();
     let root = iter::once(folder)
         .chain(resolved.as_deref())
         .find(|root| dir.starts_with(root))?;

@@ -99,7 +99,10 @@ pub(super) fn walk(
             walked.skipped.insert(dir);
             continue;
         }
-        let complete = list_dir(&dir, &mut walked, &mut pending, report);
+        let complete = list_dir(&dir, &mut walked, &mut pending, report, stop);
+        if walked.stopped {
+            break;
+        }
         if let Some(key) = key {
             reached.push((key, modified.filter(|_| complete)));
         }
@@ -117,12 +120,14 @@ pub(super) fn walk(
 }
 
 /// Lists `dir`: audio files go to `walked.files`, subdirectories onto
-/// `pending`. Returns whether everything in it could be read.
+/// `pending`. Returns whether everything in it could be read. Asks `stop`
+/// before each entry, as each can take a call into a slow share.
 fn list_dir(
     dir: &Path,
     walked: &mut Walked,
     pending: &mut Vec<PathBuf>,
     report: &mut ScanReport,
+    stop: &dyn Fn() -> bool,
 ) -> bool {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -133,6 +138,10 @@ fn list_dir(
     };
     let mut complete = true;
     for entry in entries {
+        if stop() {
+            walked.stopped = true;
+            return false;
+        }
         let entry = match entry {
             Ok(entry) => entry,
             // Stops at the first error: on Unix the listing ends there

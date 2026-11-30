@@ -1600,12 +1600,13 @@ fn a_scan_stopped_while_listing_changes_nothing_and_marks_nothing_missing() {
 }
 
 #[test]
-fn a_scan_stopped_while_reading_has_listed_everything() {
+fn a_scan_stops_partway_through_listing_a_directory() {
     let dir = TempDir::new();
-    dir.touch("a/1.mp3");
-    dir.touch("a/2.mp3");
+    for n in 0..3 {
+        dir.touch(&format!("{n}.mp3"));
+    }
     let mut conn = db::open_in_memory().unwrap();
-    // Asked once per directory while listing, then once per file read.
+    // Once for the directory, once for its first entry.
     let asked = AtomicUsize::new(0);
     let report = scan_until(
         &mut conn,
@@ -1614,6 +1615,28 @@ fn a_scan_stopped_while_reading_has_listed_everything() {
         titled,
         &mut |_| {},
         &|| asked.fetch_add(1, Ordering::Relaxed) >= 2,
+    )
+    .unwrap();
+    assert!(report.stopped && !report.listed, "{report:?}");
+    assert_eq!(report.added, 0, "{report:?}");
+}
+
+#[test]
+fn a_scan_stopped_while_reading_has_listed_everything() {
+    let dir = TempDir::new();
+    dir.touch("a/1.mp3");
+    dir.touch("a/2.mp3");
+    let mut conn = db::open_in_memory().unwrap();
+    // Asked once per directory and once per entry in it while listing (5
+    // times), then once per file read.
+    let asked = AtomicUsize::new(0);
+    let report = scan_until(
+        &mut conn,
+        dir.path(),
+        ScanMode::Thorough,
+        titled,
+        &mut |_| {},
+        &|| asked.fetch_add(1, Ordering::Relaxed) >= 5,
     )
     .unwrap();
     assert!(report.stopped && report.listed, "{report:?}");

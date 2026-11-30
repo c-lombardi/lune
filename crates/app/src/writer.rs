@@ -4,21 +4,23 @@
 //! one scan batch at most. A scan writes one batch at a time and waits for
 //! it, which keeps its writes from piling up.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::SystemTime;
 
-use lune_core::{Library, ScanApplied, ScanMode, ScanWrite};
+use lune_core::{CoreError, Library, ScanApplied, ScanMode, ScanWrite};
 
 use crate::library_service::Job;
 use crate::session::{Save, Saver};
 
 pub enum Write {
     /// Saved only where it is under a library folder, so a scan of a removed
-    /// folder can't add its tracks back after they are pruned.
+    /// folder can't add its tracks back after they are pruned, and only for
+    /// a scan not abandoned.
     Scan {
+        scan: u64,
         write: ScanWrite,
         reply: Sender<lune_core::Result<ScanApplied>>,
     },
@@ -40,6 +42,10 @@ pub enum Write {
         at: SystemTime,
         mode: ScanMode,
     },
+    /// Refuses the writes of this scan from now on, as its thread may still
+    /// send them once its folder answers again; answered with
+    /// [`Job::Abandoned`].
+    Abandon(u64),
     /// Deletes these missing tracks, or all for `None`; answered with
     /// [`Job::Forgot`].
     ForgetMissing(Option<Vec<i64>>),
@@ -53,7 +59,7 @@ impl Write {
     fn urgent(&self) -> bool {
         matches!(
             self,
-            Self::ForgetMissing(_) | Self::Save(_) | Self::Flush(_)
+            Self::Abandon(_) | Self::ForgetMissing(_) | Self::Save(_) | Self::Flush(_)
         )
     }
 }
@@ -155,6 +161,7 @@ pub fn spawn(library: Library, writes: Writes, jobs: Sender<Job>) {
                 library,
                 folders: Vec::new(),
                 roots: Vec::new(),
+                abandoned: HashSet::new(),
                 jobs,
             };
             while let Some(write) = writes.next() {
@@ -187,15 +194,29 @@ struct Writer {
     saver: Saver,
     folders: Vec<PathBuf>,
     roots: Vec<PathBuf>,
+    abandoned: HashSet<u64>,
     jobs: Sender<Job>,
 }
 
 impl Writer {
     fn write(&mut self, write: Write, writes: &Writes) {
         match write {
-            Write::Scan { mut write, reply } => {
-                write.retain_within(&self.roots);
-                let _ = reply.send(self.library.apply_scan_write(write));
+            Write::Scan {
+                scan,
+                mut write,
+                reply,
+            } => {
+                let applied = if self.abandoned.contains(&scan) {
+                    Err(CoreError::Closed)
+                } else {
+                    write.retain_within(&self.roots);
+                    self.library.apply_scan_write(write)
+                };
+                let _ = reply.send(applied);
+            }
+            Write::Abandon(scan) => {
+                self.abandoned.insert(scan);
+                let _ = self.jobs.send(Job::Abandoned);
             }
             Write::Folders { folders, roots } => {
                 self.folders = folders;
