@@ -33,18 +33,26 @@ AppDialog {
             opacity: 0.7
         }
 
-        // Selectable, so it can be copied into a bug report.
-        TextEdit {
+        RowLayout {
             Layout.fillWidth: true
             visible: Preferences.logFile !== ""
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: TextEdit.WrapAnywhere
-            readOnly: true
-            selectByMouse: true
-            textFormat: TextEdit.PlainText
-            color: palette.text
-            opacity: 0.7
-            text: qsTr("Log: %1").arg(Preferences.logFile)
+
+            // Selectable, so it can be copied into a bug report.
+            TextEdit {
+                Layout.fillWidth: true
+                wrapMode: TextEdit.WrapAnywhere
+                readOnly: true
+                selectByMouse: true
+                textFormat: TextEdit.PlainText
+                color: palette.text
+                opacity: 0.7
+                text: qsTr("Log: %1").arg(Preferences.logFile)
+            }
+            Button {
+                text: qsTr("Copy")
+                flat: true
+                onClicked: Preferences.copyLogFile()
+            }
         }
 
         Label {

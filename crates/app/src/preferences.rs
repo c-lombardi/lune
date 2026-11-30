@@ -20,6 +20,7 @@ use lune_core::{
 };
 use lune_engine::OutputDevice;
 
+use crate::clipboard;
 use crate::format::qml_int;
 use crate::property::set;
 use crate::session;
@@ -110,6 +111,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "clearError"]
         fn clear_error(self: Pin<&mut Preferences>);
+
+        #[qinvokable]
+        #[cxx_name = "copyLogFile"]
+        fn copy_log_file(self: &Preferences);
     }
 }
 
@@ -340,6 +345,12 @@ impl qobject::Preferences {
 
     fn clear_error(mut self: Pin<&mut Self>) {
         set!(self, error, error_changed, QString::default());
+    }
+
+    fn copy_log_file(&self) {
+        if !self.log_file.is_empty() {
+            clipboard::set_text(&self.log_file);
+        }
     }
 }
 

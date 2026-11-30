@@ -15,6 +15,7 @@ use cxx_qt::{CxxQtThread, CxxQtType, Threading};
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
 use lune_core::{TagEntry, TrackProperties, file_type};
 
+use crate::clipboard;
 use crate::connections::{self, Access};
 use crate::file_manager::{self, FileManager};
 use crate::format;
@@ -36,11 +37,6 @@ pub mod qobject {
         type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
-
-        include!("lune-app/src/clipboard.h");
-        #[namespace = "lune"]
-        #[cxx_name = "setClipboardText"]
-        fn set_clipboard_text(text: &QString);
     }
 
     extern "RustQt" {
@@ -296,7 +292,7 @@ impl qobject::PropertiesModel {
 
     fn copy_json(&self) {
         if !self.json.is_empty() {
-            qobject::set_clipboard_text(&QString::from(&self.json));
+            clipboard::set_text(&QString::from(&self.json));
         }
     }
 

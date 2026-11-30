@@ -201,7 +201,7 @@ ApplicationWindow {
 
     AboutDialog {
         id: about
-        preferredWidth: 400
+        preferredWidth: 560
     }
 
     PreferencesDialog {

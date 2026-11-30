@@ -5,6 +5,7 @@
 mod album_grid_model;
 mod album_model;
 mod bench;
+mod clipboard;
 mod columns;
 mod connections;
 mod covers;

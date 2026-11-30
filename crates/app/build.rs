@@ -33,6 +33,7 @@ fn main() -> std::io::Result<()> {
         .files([
             "src/album_grid_model.rs",
             "src/album_model.rs",
+            "src/clipboard.rs",
             "src/bench.rs",
             "src/columns.rs",
             "src/desktop_entry.rs",
