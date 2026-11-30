@@ -18,7 +18,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample};
 
 use crate::render::{Renderer, Shared};
-use crate::units::{duration_to_frames, frames_to_duration};
+use crate::units::frames_to_duration;
 use crate::{EngineError, Result};
 
 /// Largest callback buffer converted in one pass for non-f32 devices.
@@ -38,6 +38,7 @@ const PREFERRED_CHECK: Duration = Duration::from_secs(5);
 /// How much audio a PulseAudio stream asks for at a time; it holds twice
 /// this. Left to the server, it holds about 2 seconds, so a pause, seek, or
 /// volume change is heard that late.
+#[cfg(target_os = "linux")]
 const PULSE_REQUEST: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone, PartialEq)]
@@ -436,7 +437,8 @@ fn buffer_size(
 ) -> cpal::BufferSize {
     #[cfg(target_os = "linux")]
     if host == cpal::HostId::PulseAudio {
-        let frames = u32::try_from(duration_to_frames(PULSE_REQUEST, rate)).unwrap_or(u32::MAX);
+        let frames = u32::try_from(crate::units::duration_to_frames(PULSE_REQUEST, rate))
+            .unwrap_or(u32::MAX);
         return cpal::BufferSize::Fixed(match supported {
             cpal::SupportedBufferSize::Range { min, max } => frames.clamp(*min, (*max).max(*min)),
             cpal::SupportedBufferSize::Unknown => frames,
