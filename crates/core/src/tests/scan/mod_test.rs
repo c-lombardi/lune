@@ -1621,6 +1621,67 @@ fn a_scan_read_on_one_connection_and_saved_on_another_saves_as_one_in_place() {
     }
 }
 
+#[test]
+fn a_scan_write_keeps_only_what_is_under_the_roots_it_is_given() {
+    let dir = TempDir::new();
+    for rel in ["music/a/1.wav", "music/b/2.wav"] {
+        dir.write(rel, &wav_bytes(4410));
+    }
+    let music = std::fs::canonicalize(dir.path().join("music")).unwrap();
+    let mut conn = db::open_in_memory().unwrap();
+    let scan_within = |conn: &mut Connection, roots: &[PathBuf]| {
+        let stored = Stored::read(conn, &music).unwrap();
+        let mut writes = Vec::new();
+        stored
+            .scan(
+                ScanMode::Thorough,
+                read_track_meta,
+                &mut |_| {},
+                &|| false,
+                &mut |mut write| {
+                    write.retain_within(roots);
+                    writes.push(write);
+                    Ok(ScanApplied::default())
+                },
+            )
+            .unwrap();
+        for write in writes {
+            apply(conn, write).unwrap();
+        }
+    };
+    scan_within(&mut conn, &[]);
+    assert!(present_titles(&conn).is_empty());
+    assert!(stored_dir_rows(&conn).is_empty());
+
+    scan_within(&mut conn, &folder_roots(&[music.join("a")]));
+    let paths: Vec<PathBuf> = query::track_list(&conn)
+        .unwrap()
+        .into_iter()
+        .map(|t| t.path)
+        .collect();
+    assert_eq!(paths, [music.join("a/1.wav")]);
+    assert!(
+        stored_dir_rows(&conn)
+            .iter()
+            .all(|(dir, _)| Path::new(dir).starts_with(music.join("a"))),
+        "{:?}",
+        stored_dir_rows(&conn)
+    );
+}
+
+#[test]
+fn a_folder_root_is_the_folder_as_given_and_resolved() {
+    let dir = TempDir::new();
+    let real = dir.path().join("real");
+    std::fs::create_dir(&real).unwrap();
+    let gone = dir.path().join("unmounted");
+    let roots = folder_roots(&[real.clone(), gone.clone()]);
+    assert_eq!(
+        roots,
+        [real.clone(), std::fs::canonicalize(&real).unwrap(), gone]
+    );
+}
+
 proptest::proptest! {
     #![proptest_config(proptest::prelude::ProptestConfig::with_cases(48))]
 

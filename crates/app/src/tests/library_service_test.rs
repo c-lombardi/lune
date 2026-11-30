@@ -1646,3 +1646,39 @@ fn rescan_now_sent_again_and_again_scans_each_folder_once() {
         [format!("Scanning {}: listing files", b.display())]
     );
 }
+
+#[test]
+fn a_folder_added_while_a_removed_one_is_pruned_keeps_the_tracks_they_share() {
+    let dir = TempDir::new();
+    dir.wav("music/a/1.wav");
+    dir.wav("music/b/2.wav");
+    // Settled, so a scan that took them as known would skip them from then on.
+    for rel in ["music", "music/a", "music/b"] {
+        dir.age(rel);
+    }
+    let (music, a) = (dir.path().join("music"), dir.path().join("music/a"));
+    Settings {
+        library_folders: vec![a.clone()],
+        ..Settings::default()
+    }
+    .save(&Harness::config(&dir))
+    .unwrap();
+    let h = Harness::start(dir);
+    h.idle();
+
+    h.service.send(Job::RemoveFolder(a));
+    h.service.send(Job::AddFolder(music.clone()));
+    h.wait_for(|u| match u {
+        Update::Status(Some(s)) if scanning(&s, &music) => {
+            panic!("scanned before the prune it would undo: {s}")
+        }
+        Update::Deleted(_) => Some(()),
+        _ => None,
+    });
+    h.idle();
+    let tracks = Library::open(&Harness::db(&h.dir))
+        .unwrap()
+        .track_list()
+        .unwrap();
+    assert_eq!(tracks.len(), 2, "{tracks:?}");
+}

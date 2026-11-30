@@ -120,7 +120,17 @@ fn roots(folders: &[PathBuf]) -> Option<Vec<PathBuf>> {
     Some(roots)
 }
 
-fn inside(path: &Path, roots: &[PathBuf]) -> bool {
+/// Each folder as configured, and with links resolved where it can be: the
+/// roots a scan of the folders writes under.
+pub fn folder_roots(folders: &[PathBuf]) -> Vec<PathBuf> {
+    folders
+        .iter()
+        .flat_map(|folder| [Some(folder.clone()), std::fs::canonicalize(folder).ok()])
+        .flatten()
+        .collect()
+}
+
+pub(super) fn inside(path: &Path, roots: &[PathBuf]) -> bool {
     roots.iter().any(|root| path.starts_with(root))
 }
 

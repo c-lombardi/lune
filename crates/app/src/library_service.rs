@@ -723,9 +723,11 @@ impl Coordinator {
         self.queue.push(scan);
     }
 
-    /// Starts the next queued scan unless one is running.
+    /// Starts the next queued scan unless one is running or a write is
+    /// waiting for its answer: a scan reads the library as it starts, and a
+    /// prune still to come would remove tracks it then takes as known.
     fn dispatch(&mut self) {
-        if self.running.is_some() || self.queue.is_empty() {
+        if self.running.is_some() || self.waiting > 0 || self.queue.is_empty() {
             return;
         }
         let Some(scanner) = self.scanner.clone() else {
@@ -741,6 +743,8 @@ impl Coordinator {
             "Scanning {}: listing files",
             scan.dir.display()
         ))));
+        // Resolves the folders again, as one unreachable before may be there now.
+        self.writes.send(Write::Folders(self.folders.clone()));
         let stop = Arc::new(AtomicBool::new(false));
         if scanner.send((scan.clone(), Arc::clone(&stop))).is_ok() {
             self.running = Some(Running { scan, stop });
@@ -868,11 +872,7 @@ fn run_scan(
         || stop.load(Ordering::Relaxed),
         |write| {
             let (reply, replied) = mpsc::channel();
-            writes.send(Write::Scan {
-                folder: scan.folder.clone(),
-                write,
-                reply,
-            });
+            writes.send(Write::Scan { write, reply });
             replied.recv().unwrap_or(Err(CoreError::Closed))
         },
     )

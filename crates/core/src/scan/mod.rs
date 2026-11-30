@@ -18,7 +18,7 @@ use std::time::{Instant, SystemTime};
 use rusqlite::{Connection, OptionalExtension, Transaction, named_params};
 
 use self::checkpoint::Checkpoints;
-pub use self::prune::{FolderScan, tracks_outside};
+pub use self::prune::{FolderScan, folder_roots, tracks_outside};
 pub use self::report::{LeftOut, LeftOutCounts, LeftOutReason, ScanMode, ScanProgress, ScanReport};
 use self::walk::{Unreadable, Walked, walk};
 use self::write::{FoundFile, Touched, read_and_write, refresh_albums};
@@ -85,6 +85,37 @@ pub(crate) fn scan_to(
 
 /// What a scan saves, in the order it must be saved.
 pub struct ScanWrite(Write);
+
+impl ScanWrite {
+    /// Drops what isn't under one of `roots` ([`folder_roots`]), such as a
+    /// scan's writes for a folder removed while it ran.
+    pub fn retain_within(&mut self, roots: &[PathBuf]) {
+        let keep = |path: &str| prune::inside(Path::new(path), roots);
+        match &mut self.0 {
+            Write::Listed {
+                marks,
+                forget_dirs,
+                dirs,
+                ..
+            } => {
+                marks.undated.retain(|(path, _)| keep(path));
+                marks.restored.retain(|path| keep(path));
+                marks.missing.retain(|path| keep(path));
+                forget_dirs.retain(|path| keep(path));
+                dirs.retain(|(path, _)| keep(path));
+            }
+            Write::Read {
+                tracks,
+                unplayable,
+                dirs,
+            } => {
+                tracks.retain(|(file, _)| keep(&file.path));
+                unplayable.retain(|path| keep(path));
+                dirs.retain(|(path, _)| keep(path));
+            }
+        }
+    }
+}
 
 enum Write {
     /// What the walk found: marks and dates tracks, and replaces the

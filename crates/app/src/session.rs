@@ -8,7 +8,6 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashSet};
 use std::pin::Pin;
 use std::rc::Rc;
-use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::time::SystemTime;
 
@@ -663,9 +662,7 @@ pub fn finish_saving() {
         .unwrap_or_else(PoisonError::into_inner)
         .take();
     if let Some(writes) = writes {
-        let (done, finished) = mpsc::channel();
-        writes.send(Write::Flush(done));
-        let _ = finished.recv();
+        writes.flush();
     }
 }
 

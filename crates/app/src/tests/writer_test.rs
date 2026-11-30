@@ -54,7 +54,7 @@ fn closed_writes_drop_what_waits_and_what_comes_later() {
 }
 
 #[test]
-fn a_scan_of_a_folder_no_longer_listed_saves_nothing() {
+fn a_scan_saves_only_what_is_under_a_library_folder() {
     let dir = TempDir::new();
     dir.wav("a/1.wav");
     let a = dir.path().join("a");
@@ -75,18 +75,52 @@ fn a_scan_of_a_folder_no_longer_listed_saves_nothing() {
                 || false,
                 |write| {
                     let (reply, replied) = mpsc::channel();
-                    writes.send(Write::Scan {
-                        folder: a.clone(),
-                        write,
-                        reply,
-                    });
+                    writes.send(Write::Scan { write, reply });
                     replied.recv().unwrap()
                 },
             )
             .unwrap()
     };
     assert_eq!(scan(Vec::new()).added, 0);
+    assert_eq!(scan(vec![dir.path().join("b")]).added, 0);
     assert!(reader.track_list().unwrap().is_empty());
     assert_eq!(scan(vec![a.clone()]).added, 1);
     assert_eq!(reader.track_list().unwrap().len(), 1);
+}
+
+#[test]
+fn a_flush_returns_once_the_saves_sent_before_it_are_written() {
+    let dir = TempDir::new();
+    let db = dir.path().join("library.sqlite3");
+    let library = Library::open(&db).unwrap();
+    let reader = Library::open_read_only(&db).unwrap();
+    let writes = Writes::default();
+    let (jobs, _) = mpsc::channel();
+    spawn(library, writes.clone(), jobs);
+    let playlist = lune_core::Playlist {
+        id: "2".parse().unwrap(),
+        name: "list".to_owned(),
+        track_ids: Vec::new(),
+    };
+    writes.send(Write::Save(Save::Playlists(vec![playlist.clone()])));
+    writes.flush();
+    assert_eq!(reader.playlists().unwrap(), [playlist]);
+}
+
+#[test]
+fn a_flush_returns_once_the_writer_has_ended_even_by_panicking() {
+    let writes = Writes::default();
+    let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _closed = CloseOnExit(writes.clone());
+        panic!("the writer failed");
+    }));
+    assert!(ended.is_err());
+    let (flushed, returned) = mpsc::channel();
+    std::thread::spawn(move || {
+        writes.flush();
+        let _ = flushed.send(());
+    });
+    returned
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .expect("the flush is still waiting");
 }

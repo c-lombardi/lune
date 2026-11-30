@@ -1,12 +1,12 @@
 //! The library writer: the one thread, and the one connection, that writes
 //! the library, so writes never wait on SQLite's lock for one another. Saves
-//! and the user's deletions go ahead of scan writes, so they wait for one
-//! scan batch at most. A scan writes one batch at a time and waits for it,
-//! which keeps its writes from piling up.
+//! and removing unavailable tracks go ahead of scan writes, so they wait for
+//! one scan batch at most. A scan writes one batch at a time and waits for
+//! it, which keeps its writes from piling up.
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::SystemTime;
 
@@ -16,14 +16,14 @@ use crate::library_service::Job;
 use crate::session::{Save, Saver};
 
 pub enum Write {
-    /// Saved only while `folder` is a library folder, so a scan of a removed
+    /// Saved only where it is under a library folder, so a scan of a removed
     /// folder can't add its tracks back after they are pruned.
     Scan {
-        folder: PathBuf,
         write: ScanWrite,
         reply: Sender<lune_core::Result<ScanApplied>>,
     },
-    /// The library folders, from now on.
+    /// The library folders, from now on. Their links are resolved now, so
+    /// send them again when a folder may have become reachable.
     Folders(Vec<PathBuf>),
     /// Removes the tracks outside the library folders; answered with
     /// [`Job::Pruned`].
@@ -88,6 +88,14 @@ impl Writes {
         ready.notify_all();
     }
 
+    /// Waits until the writes sent before it are done, or the writes are
+    /// closed.
+    pub fn flush(&self) {
+        let (done, finished) = mpsc::channel();
+        self.send(Write::Flush(done));
+        let _ = finished.recv();
+    }
+
     /// The next write, urgent ones first; `None` once closed.
     fn next(&self) -> Option<Write> {
         let (lanes, ready) = &*self.0;
@@ -126,10 +134,12 @@ pub fn spawn(library: Library, writes: Writes, jobs: Sender<Job>) {
         .name("lune-writer".into())
         .spawn(move || {
             let writes = received;
+            let _closed = CloseOnExit(writes.clone());
             let mut writer = Writer {
                 saver: Saver::new(&library),
                 library,
                 folders: Vec::new(),
+                roots: Vec::new(),
                 jobs,
             };
             while let Some(write) = writes.next() {
@@ -142,29 +152,35 @@ pub fn spawn(library: Library, writes: Writes, jobs: Sender<Job>) {
     }
 }
 
+/// Closes the writes when the writer ends, even by panicking, so no one
+/// waits for an answer that can't come.
+struct CloseOnExit(Writes);
+
+impl Drop for CloseOnExit {
+    fn drop(&mut self) {
+        self.0.close();
+    }
+}
+
 struct Writer {
     library: Library,
     saver: Saver,
     folders: Vec<PathBuf>,
+    roots: Vec<PathBuf>,
     jobs: Sender<Job>,
 }
 
 impl Writer {
     fn write(&mut self, write: Write, writes: &Writes) {
         match write {
-            Write::Scan {
-                folder,
-                write,
-                reply,
-            } => {
-                let applied = if self.folders.contains(&folder) {
-                    self.library.apply_scan_write(write)
-                } else {
-                    Ok(ScanApplied::default())
-                };
-                let _ = reply.send(applied);
+            Write::Scan { mut write, reply } => {
+                write.retain_within(&self.roots);
+                let _ = reply.send(self.library.apply_scan_write(write));
             }
-            Write::Folders(folders) => self.folders = folders,
+            Write::Folders(folders) => {
+                self.roots = lune_core::folder_roots(&folders);
+                self.folders = folders;
+            }
             Write::Prune => {
                 let _ = self
                     .jobs
