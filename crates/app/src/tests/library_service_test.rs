@@ -752,17 +752,22 @@ fn a_folder_scan_records_how_long_it_took_for_its_mode() {
     let (dir, a, b) = one_folder_due_a_thorough_scan(clock.now());
     let h = Harness::start_with_clock(dir, &clock);
     h.idle();
-    let took: Vec<_> = Library::open(&Harness::db(&h.dir))
+    let [a, b] = Library::open(&Harness::db(&h.dir))
         .unwrap()
         .folder_scans(&[a, b])
-        .unwrap()
-        .into_iter()
-        .map(|scan| scan.map(|s| (s.quick_took_ms.is_some(), s.thorough_took_ms.is_some())))
-        .collect();
+        .unwrap()[..]
+    else {
+        unreachable!()
+    };
+    let (a, b) = (a.unwrap(), b.unwrap());
+    // Not a's quick time: a quick scan of a follows its thorough one when
+    // its watch is set up only after that scan started.
+    assert!(a.thorough_took_ms.is_some(), "a's thorough scan is timed");
+    assert!(b.quick_took_ms.is_some(), "b's quick scan is timed");
     assert_eq!(
-        took,
-        [Some((false, true)), Some((true, true))],
-        "a's thorough scan and b's quick one are timed, and b keeps its earlier thorough time"
+        b.thorough_took_ms,
+        Some(0),
+        "b keeps its earlier thorough time"
     );
 }
 
