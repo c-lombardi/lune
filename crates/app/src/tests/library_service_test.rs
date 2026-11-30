@@ -1026,12 +1026,15 @@ fn startup_deletes_thumbnails_of_covers_no_longer_in_the_library() {
 fn progress_names_the_folder_and_the_step() {
     let at = |p| progress_status("/music", p);
     assert_eq!(
-        at(ScanProgress::Listing { files: 0 }),
-        "Scanning /music (1/2): checking folders, 0 new or changed files"
+        at(ScanProgress::Listing { dirs: 1, files: 0 }),
+        "Scanning /music (1/2): checking folders, 1 so far, 0 new or changed files"
     );
     assert_eq!(
-        at(ScanProgress::Listing { files: 1 }),
-        "Scanning /music (1/2): checking folders, 1 new or changed file"
+        at(ScanProgress::Listing {
+            dirs: 1203,
+            files: 1
+        }),
+        "Scanning /music (1/2): checking folders, 1203 so far, 1 new or changed file"
     );
     assert_eq!(
         at(ScanProgress::Reading {

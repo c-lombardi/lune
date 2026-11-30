@@ -69,6 +69,7 @@ pub(super) fn walk(
     // stored depends on the newest mtime, known once the walk is done.
     let mut reached: Vec<(String, Option<SystemTime>)> = Vec::new();
     let mut pending = vec![root.to_path_buf()];
+    let mut dirs = 0;
     while let Some(dir) = pending.pop() {
         if stop() {
             walked.stopped = true;
@@ -88,6 +89,7 @@ pub(super) fn walk(
         if !meta.is_dir() {
             continue;
         }
+        dirs += 1;
         let modified = meta.modified().ok();
         walked.newest = walked.newest.max(modified);
         let mtime = modified.map_or(0, unix_ns);
@@ -97,6 +99,10 @@ pub(super) fn walk(
             let subdirs = children.get(dir.as_path()).into_iter().flatten();
             pending.extend(subdirs.map(|d| d.to_path_buf()));
             walked.skipped.insert(dir);
+            progress(ScanProgress::Listing {
+                dirs,
+                files: walked.files.len(),
+            });
             continue;
         }
         let complete = list_dir(&dir, &mut walked, &mut pending, report, stop);
@@ -107,6 +113,7 @@ pub(super) fn walk(
             reached.push((key, modified.filter(|_| complete)));
         }
         progress(ScanProgress::Listing {
+            dirs,
             files: walked.files.len(),
         });
     }

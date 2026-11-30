@@ -1357,9 +1357,12 @@ fn library_changed(report: &ScanReport) -> bool {
 
 fn progress_status(folder: &str, progress: ScanProgress) -> String {
     match progress {
-        ScanProgress::Listing { files } => {
+        ScanProgress::Listing { dirs, files } => {
             let s = if files == 1 { "" } else { "s" };
-            format!("Scanning {folder} (1/2): checking folders, {files} new or changed file{s}")
+            format!(
+                "Scanning {folder} (1/2): checking folders, {dirs} so far, \
+                 {files} new or changed file{s}"
+            )
         }
         ScanProgress::Reading { done, total } => {
             format!("Scanning {folder} (2/2): reading tags, {done} of {total}")

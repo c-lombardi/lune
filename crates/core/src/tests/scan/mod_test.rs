@@ -1436,7 +1436,7 @@ fn progress_counts_the_files_listed_then_the_tags_read_of_a_known_total() {
     let listed: Vec<usize> = seen
         .iter()
         .filter_map(|p| match p {
-            ScanProgress::Listing { files } => Some(*files),
+            ScanProgress::Listing { files, .. } => Some(*files),
             ScanProgress::Reading { .. } => None,
         })
         .collect();
@@ -1472,6 +1472,34 @@ fn progress_counts_the_files_listed_then_the_tags_read_of_a_known_total() {
             .iter()
             .any(|p| matches!(p, ScanProgress::Reading { .. })),
         "nothing to read: {seen:?}"
+    );
+}
+
+#[test]
+fn a_quick_scan_counts_the_unchanged_directories_it_skips() {
+    let dir = TempDir::new();
+    dir.touch("a/1.mp3");
+    dir.touch("b/2.mp3");
+    for rel in ["a", "b", ""] {
+        dir.age(rel);
+    }
+    let mut conn = db::open_in_memory().unwrap();
+    scan_counting(&mut conn, dir.path(), ScanMode::Thorough);
+
+    let mut seen = Vec::new();
+    scan_using(
+        &mut conn,
+        dir.path(),
+        ScanMode::Quick,
+        |_: &Path| -> Result<TrackMeta> { unreachable!("nothing changed") },
+        &mut |p| seen.push(p),
+    )
+    .unwrap();
+    assert_eq!(
+        seen,
+        (1..=3)
+            .map(|dirs| ScanProgress::Listing { dirs, files: 0 })
+            .collect::<Vec<_>>()
     );
 }
 

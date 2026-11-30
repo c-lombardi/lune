@@ -21,8 +21,10 @@ pub enum ScanMode {
 /// How far a scan has got, reported as it goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScanProgress {
-    /// Listing directories: audio files found so far.
-    Listing { files: usize },
+    /// Checking directories: how many so far, skipped by a quick scan or
+    /// listed, and the audio files found in those listed. Files in skipped
+    /// directories aren't counted, as they haven't changed.
+    Listing { dirs: usize, files: usize },
     /// Reading the tags of new and changed files.
     Reading { done: usize, total: usize },
 }
