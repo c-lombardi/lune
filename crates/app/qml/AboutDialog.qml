@@ -51,9 +51,11 @@ AppDialog {
                 text: qsTr("Log: %1").arg(Preferences.logFile)
             }
             Button {
-                text: qsTr("Copy")
-                flat: true
-                onClicked: Preferences.copyLogFile()
+                text: qsTr("Copy Log Path")
+                onClicked: {
+                    Preferences.copyLogFile()
+                    copied.show(qsTr("Log path copied"))
+                }
             }
         }
 
@@ -68,5 +70,9 @@ AppDialog {
                 cursorShape: Qt.PointingHandCursor
             }
         }
+    }
+
+    Toast {
+        id: copied
     }
 }
