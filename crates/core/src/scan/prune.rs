@@ -22,18 +22,24 @@ pub struct FolderScan {
     pub thorough_ns: Option<i64>,
 }
 
-/// Removes the tracks that are under none of `folders`, and takes them out
-/// of the playlists. Returns their ids, or `None` if any folder can't be
-/// resolved (e.g. an unmounted drive): its tracks can't be told apart then,
-/// so nothing is removed.
-pub(crate) fn prune(conn: &mut Connection, folders: &[PathBuf]) -> Result<Option<Vec<i64>>> {
+/// Forgets the scans of folders not in `folders`, then removes the tracks
+/// under none of `roots` (each folder as configured and with links
+/// resolved), and takes them out of the playlists. Returns their ids, or
+/// `None` for no `roots`, as when a folder can't be resolved (e.g. an
+/// unmounted drive): its tracks can't be told apart then, so nothing is
+/// removed.
+pub(crate) fn prune(
+    conn: &mut Connection,
+    folders: &[PathBuf],
+    roots: Option<&[PathBuf]>,
+) -> Result<Option<Vec<i64>>> {
     // Keyed by the path as configured, so unlike tracks these can be told
     // apart even while a folder is unavailable.
     forget_folder_scans(conn, folders)?;
-    let Some(roots) = roots(folders) else {
+    let Some(roots) = roots else {
         return Ok(None);
     };
-    let inside = |path: &str| inside(Path::new(path), &roots);
+    let inside = |path: &str| inside(Path::new(path), roots);
     let tx = conn.transaction()?;
     let outside: Vec<(i64, i64, Option<i64>)> = {
         let mut stmt = tx.prepare("SELECT id, album_id, art_id, path FROM tracks")?;
@@ -108,32 +114,16 @@ pub fn tracks_outside<'a>(
 fn roots(folders: &[PathBuf]) -> Option<Vec<PathBuf>> {
     let mut roots = Vec::with_capacity(folders.len() * 2);
     for folder in folders {
-        match resolved_roots(folder) {
-            Ok(both) => roots.extend(both),
+        match std::fs::canonicalize(folder) {
+            Ok(canonical) => roots.push(canonical),
             Err(err) => {
-                tracing::warn!(%err, folder = %folder.display(), "folder unavailable; nothing pruned");
+                tracing::warn!(%err, folder = %folder.display(), "folder unavailable");
                 return None;
             }
         }
+        roots.push(folder.clone());
     }
     Some(roots)
-}
-
-/// Each folder as configured, and with links resolved where it can be: the
-/// roots a scan of the folders writes under.
-pub fn folder_roots(folders: &[PathBuf]) -> Vec<PathBuf> {
-    folders
-        .iter()
-        .flat_map(|folder| {
-            resolved_roots(folder)
-                .map(Vec::from)
-                .unwrap_or_else(|_| vec![folder.clone()])
-        })
-        .collect()
-}
-
-fn resolved_roots(folder: &Path) -> std::io::Result<[PathBuf; 2]> {
-    Ok([folder.to_path_buf(), std::fs::canonicalize(folder)?])
 }
 
 pub(super) fn inside(path: &Path, roots: &[PathBuf]) -> bool {

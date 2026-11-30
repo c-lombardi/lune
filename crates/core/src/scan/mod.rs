@@ -18,7 +18,7 @@ use std::time::{Instant, SystemTime};
 use rusqlite::{Connection, OptionalExtension, Transaction, named_params};
 
 use self::checkpoint::Checkpoints;
-pub use self::prune::{FolderScan, folder_roots, tracks_outside};
+pub use self::prune::{FolderScan, tracks_outside};
 pub use self::report::{LeftOut, LeftOutCounts, LeftOutReason, ScanMode, ScanProgress, ScanReport};
 use self::walk::{Unreadable, Walked, walk};
 use self::write::{FoundFile, Touched, read_and_write, refresh_albums};
@@ -87,8 +87,9 @@ pub(crate) fn scan_to(
 pub struct ScanWrite(Write);
 
 impl ScanWrite {
-    /// Drops what isn't under one of `roots` ([`folder_roots`]), such as a
-    /// scan's writes for a folder removed while it ran.
+    /// Drops what isn't under one of `roots`, the library folders as
+    /// configured and with links resolved, such as a scan's writes for a
+    /// folder removed while it ran.
     pub fn retain_within(&mut self, roots: &[PathBuf]) {
         let keep = |path: &str| prune::inside(Path::new(path), roots);
         match &mut self.0 {

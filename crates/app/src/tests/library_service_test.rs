@@ -48,6 +48,17 @@ impl Harness {
         publish_delay: Duration,
         watch: Watch,
     ) -> Self {
+        let resolve: Resolve = Arc::new(|folder: &Path| std::fs::canonicalize(folder));
+        Self::start_using(dir, clock, publish_delay, watch, resolve)
+    }
+
+    fn start_using(
+        dir: TempDir,
+        clock: &FakeClock,
+        publish_delay: Duration,
+        watch: Watch,
+        resolve: Resolve,
+    ) -> Self {
         let (tx, updates) = mpsc::channel();
         let clock = clock.clone();
         let store = Store::load(Self::config(&dir));
@@ -59,6 +70,7 @@ impl Harness {
             publish_delay,
             move || clock.now(),
             watch,
+            resolve,
             move |u| {
                 let _ = tx.send(u);
             },
@@ -393,7 +405,10 @@ fn watching_a(publish_delay: Duration) -> (Harness, PathBuf) {
 /// Adds track `n` under `a/New` and sends the watcher's rescan of it.
 fn watched_change(h: &Harness, new: &Path, n: usize) {
     h.dir.wav(&format!("a/New/{n}.wav"));
-    h.service.send(Job::Rescan(vec![new.to_path_buf()]));
+    h.service.send(Job::Rescan {
+        folder: h.dir.path().join("a"),
+        dirs: vec![new.to_path_buf()],
+    });
 }
 
 #[test]
@@ -451,8 +466,16 @@ fn watched_changes_that_keep_coming_are_sent_while_they_do() {
 }
 
 /// Sends a job that does nothing, so the thread checks the clock.
+/// Sends a job that changes nothing, so the library thread checks the clock.
+fn wake_up(h: &Harness) {
+    h.service.send(Job::Rescan {
+        folder: PathBuf::new(),
+        dirs: Vec::new(),
+    });
+}
+
 fn wake(h: &Harness) {
-    h.service.send(Job::Rescan(Vec::new()));
+    wake_up(h);
     h.idle();
 }
 
@@ -482,7 +505,7 @@ fn the_folders_are_rescanned_once_the_rescan_is_due() {
     clock.advance(Duration::from_secs(1));
     // The thread now rechecks the clock every second, so the rescan may start
     // before this job arrives; waiting for idle here could skip it.
-    h.service.send(Job::Rescan(Vec::new()));
+    wake_up(&h);
     h.wait_for(|u| is_scanning(&u).then_some(()));
     h.idle();
 }
@@ -513,7 +536,7 @@ fn a_rescan_all_postpones_the_periodic_rescan() {
 /// The scans that start, by status, until the thread is idle, after a job
 /// that only wakes it.
 fn scans_started_on_waking(h: &Harness) -> Vec<String> {
-    h.service.send(Job::Rescan(Vec::new()));
+    wake_up(h);
     let mut started = Vec::new();
     h.wait_for(|u| match u {
         Update::Status(Some(s)) if s.ends_with(": listing files") => {
@@ -561,7 +584,10 @@ fn a_scan_inside_a_folder_leaves_its_rescan_due() {
     h.service.send(Job::AddFolder(a.clone()));
     h.idle();
     clock.advance(RESCAN_EVERY / 2);
-    h.service.send(Job::Rescan(vec![a.join("Artist")]));
+    h.service.send(Job::Rescan {
+        folder: a.clone(),
+        dirs: vec![a.join("Artist")],
+    });
     h.idle();
 
     clock.advance(RESCAN_EVERY / 2);
@@ -778,7 +804,10 @@ fn unavailable_tracks_can_be_forgotten_one_at_a_time_or_all_at_once() {
     h.service.send(Job::AddFolder(a));
     h.idle();
     h.dir.remove_dir("a/Artist");
-    h.service.send(Job::Rescan(vec![h.dir.path().join("a")]));
+    h.service.send(Job::Rescan {
+        folder: h.dir.path().join("a"),
+        dirs: vec![h.dir.path().join("a")],
+    });
     let missing = missing_ids(&h);
     assert_eq!(missing.len(), 2);
     h.idle();
@@ -905,22 +934,21 @@ fn the_nearest_existing_directory_inside_a_folder_is_rescanned() {
     let dir = TempDir::new();
     dir.wav("music/Artist/1.wav");
     let music = dir.path().join("music");
-    let folders = [music.clone()];
     assert_eq!(
-        existing_ancestor(&music.join("Artist"), &folders),
-        Some((music.clone(), music.join("Artist")))
+        existing_ancestor(&music.join("Artist"), &music),
+        Some(music.join("Artist"))
     );
     assert_eq!(
-        existing_ancestor(&music.join("Artist/Gone/Deeper"), &folders),
-        Some((music.clone(), music.join("Artist")))
+        existing_ancestor(&music.join("Artist/Gone/Deeper"), &music),
+        Some(music.join("Artist"))
     );
     assert_eq!(
-        existing_ancestor(&dir.path().join("elsewhere"), &folders),
+        existing_ancestor(&dir.path().join("elsewhere"), &music),
         None
     );
     // The folder itself is gone: nothing to scan, so its tracks stay.
-    let gone = [dir.path().join("unmounted")];
-    assert_eq!(existing_ancestor(&gone[0].join("x"), &gone), None);
+    let gone = dir.path().join("unmounted");
+    assert_eq!(existing_ancestor(&gone.join("x"), &gone), None);
 }
 
 #[test]
@@ -1081,7 +1109,10 @@ fn rescanning_a_directory_inside_a_folder_leaves_its_time_alone() {
     // A missing directory would be rescanned through its folder instead.
     assert!(inside.is_dir());
     clock.advance(Duration::from_secs(10));
-    h.service.send(Job::Rescan(vec![inside]));
+    h.service.send(Job::Rescan {
+        folder: a.clone(),
+        dirs: vec![inside],
+    });
     h.wait_for(|u| match u {
         Update::Folders(_) => panic!("only a scan of the whole folder counts"),
         Update::Status(None) => Some(()),
@@ -1233,7 +1264,7 @@ fn the_periodic_rescan_updates_the_folder_times() {
     clock.advance(RESCAN_EVERY);
     let due = at(i64::try_from(RESCAN_EVERY.as_secs()).unwrap());
     // Only wakes the thread, which may already have started the rescan.
-    h.service.send(Job::Rescan(Vec::new()));
+    wake_up(&h);
     h.wait_for(|u| match u {
         Update::Folders(folders) => (folders[0].last_scanned_ns == Some(due)).then_some(()),
         _ => None,
@@ -1506,6 +1537,7 @@ fn start_holding(
         PUBLISH_DELAY,
         SystemTime::now,
         Arc::new(|_: &Path, _| Err(CoreError::Watch("not watched in this test".into()))),
+        Arc::new(|folder: &Path| std::fs::canonicalize(folder)),
         move |u| {
             let held = matches!(&u, Update::Status(Some(status)) if hold(status));
             let _ = tx.send(u);
@@ -1589,7 +1621,10 @@ fn a_watched_change_waits_for_the_running_scan_instead_of_stopping_it() {
         matches!(&u, Update::Status(Some(s)) if scanning(s, &a_shown) && s.contains("reading tags"))
             .then_some(())
     });
-    h.service.send(Job::Rescan(vec![b.clone()]));
+    h.service.send(Job::Rescan {
+        folder: b.clone(),
+        dirs: vec![b.clone()],
+    });
     drop(release);
 
     let mut size = None;
@@ -1700,4 +1735,52 @@ fn a_folder_added_while_a_removed_one_is_pruned_keeps_the_tracks_they_share() {
         .track_list()
         .unwrap();
     assert_eq!(tracks.len(), 2, "{tracks:?}");
+}
+
+#[test]
+fn a_folder_that_doesnt_answer_holds_its_scans_and_the_prune_but_not_the_others() {
+    let (dir, a, b) = two_configured_folders();
+    dir.wav("c/stray.wav");
+    prescanned(&dir, &["a", "b", "c"]);
+    let (release, released) = mpsc::channel::<()>();
+    let released = Mutex::new(released);
+    let held = b.clone();
+    let resolve: Resolve = Arc::new(move |folder: &Path| {
+        if folder == held {
+            let _ = released.lock().unwrap().recv();
+        }
+        std::fs::canonicalize(folder)
+    });
+    let h = Harness::start_using(
+        dir,
+        &FakeClock::default(),
+        PUBLISH_DELAY,
+        Arc::new(watch_folder),
+        resolve,
+    );
+    let waiting = format!("Waiting for {}", b.display());
+    let (mut a_scanned, mut b_waited) = (false, false);
+    h.wait_for(|u| {
+        match u {
+            Update::Deleted(ids) => panic!("pruned {ids:?} without b's answer"),
+            Update::Status(Some(s)) if scanning(&s, &b) => panic!("scanned b unanswered"),
+            Update::Status(Some(s)) if scanning(&s, &a) => a_scanned = true,
+            Update::Status(Some(s)) if s == waiting => b_waited = true,
+            _ => {}
+        }
+        (a_scanned && b_waited).then_some(())
+    });
+
+    drop(release);
+    h.wait_for(|u| match u {
+        Update::Deleted(ids) => panic!("pruned {ids:?} after the prune was skipped"),
+        Update::Status(Some(s)) if scanning(&s, &b) => Some(()),
+        _ => None,
+    });
+    h.idle();
+    let tracks = Library::open(&Harness::db(&h.dir))
+        .unwrap()
+        .track_list()
+        .unwrap();
+    assert_eq!(tracks.len(), 5, "c's stray track is kept: {tracks:?}");
 }

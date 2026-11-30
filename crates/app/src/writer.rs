@@ -22,12 +22,18 @@ pub enum Write {
         write: ScanWrite,
         reply: Sender<lune_core::Result<ScanApplied>>,
     },
-    /// The library folders, from now on. Their links are resolved now, so
-    /// send them again when a folder may have become reachable.
-    Folders(Vec<PathBuf>),
-    /// Removes the tracks outside the library folders; answered with
-    /// [`Job::Pruned`].
-    Prune,
+    /// The library folders from now on, and the roots their scans write
+    /// under: each folder as configured and with links resolved, as the
+    /// library thread last found them. The writer never reads the folders
+    /// itself, so a network share that stops answering can't hold it up.
+    Folders {
+        folders: Vec<PathBuf>,
+        roots: Vec<PathBuf>,
+    },
+    /// Forgets the scans of folders no longer listed, and removes the
+    /// tracks under none of these roots, or none for `None` (a folder
+    /// couldn't be reached); answered with [`Job::Pruned`].
+    Prune(Option<Vec<PathBuf>>),
     /// Answered with [`Job::Recorded`].
     RecordScan {
         folder: PathBuf,
@@ -191,14 +197,13 @@ impl Writer {
                 write.retain_within(&self.roots);
                 let _ = reply.send(self.library.apply_scan_write(write));
             }
-            Write::Folders(folders) => {
-                self.roots = lune_core::folder_roots(&folders);
+            Write::Folders { folders, roots } => {
                 self.folders = folders;
+                self.roots = roots;
             }
-            Write::Prune => {
-                let _ = self
-                    .jobs
-                    .send(Job::Pruned(self.library.prune(&self.folders)));
+            Write::Prune(roots) => {
+                let pruned = self.library.prune(&self.folders, roots.as_deref());
+                let _ = self.jobs.send(Job::Pruned(pruned));
             }
             Write::RecordScan { folder, at, mode } => {
                 let recorded = if self.folders.contains(&folder) {

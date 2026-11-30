@@ -1394,7 +1394,7 @@ fn a_file_in_a_codec_that_cant_play_is_not_read_again_by_a_quick_scan() {
 #[test]
 fn a_folder_pruned_and_added_back_is_read_again_by_a_quick_scan() {
     let (_dir, music, mut conn) = settled_library();
-    prune(&mut conn, &[]).unwrap();
+    prune(&mut conn, &[], Some(&[])).unwrap();
     let (report, _) = scan_counting(&mut conn, &music, ScanMode::Quick);
     assert_eq!(report.added, 2, "{report:?}");
 }
@@ -1687,7 +1687,7 @@ fn a_scan_write_keeps_only_what_is_under_the_roots_it_is_given() {
     assert!(present_titles(&conn).is_empty());
     assert!(stored_dir_rows(&conn).is_empty());
 
-    scan_within(&mut conn, &folder_roots(&[music.join("a")]));
+    scan_within(&mut conn, &[music.join("a")]);
     let paths: Vec<PathBuf> = query::track_list(&conn)
         .unwrap()
         .into_iter()
@@ -1700,19 +1700,6 @@ fn a_scan_write_keeps_only_what_is_under_the_roots_it_is_given() {
             .all(|(dir, _)| Path::new(dir).starts_with(music.join("a"))),
         "{:?}",
         stored_dir_rows(&conn)
-    );
-}
-
-#[test]
-fn a_folder_root_is_the_folder_as_given_and_resolved() {
-    let dir = TempDir::new();
-    let real = dir.path().join("real");
-    std::fs::create_dir(&real).unwrap();
-    let gone = dir.path().join("unmounted");
-    let roots = folder_roots(&[real.clone(), gone.clone()]);
-    assert_eq!(
-        roots,
-        [real.clone(), std::fs::canonicalize(&real).unwrap(), gone]
     );
 }
 

@@ -72,11 +72,17 @@ impl Library {
         scan::apply(&mut self.conn, write)
     }
 
-    /// Removes tracks under none of `folders` (see [`crate::Settings`]), and
-    /// takes them out of the playlists. Returns their ids, or `None` when a
-    /// folder is unavailable and nothing was removed.
-    pub fn prune(&mut self, folders: &[PathBuf]) -> Result<Option<Vec<i64>>> {
-        prune::prune(&mut self.conn, folders)
+    /// Forgets the scans of folders not in `folders` (see
+    /// [`crate::Settings`]), then removes tracks under none of `roots`, each
+    /// folder as configured and with links resolved, and takes them out of
+    /// the playlists. Returns their ids, or `None` for no `roots` (a folder
+    /// couldn't be resolved), when nothing is removed.
+    pub fn prune(
+        &mut self,
+        folders: &[PathBuf],
+        roots: Option<&[PathBuf]>,
+    ) -> Result<Option<Vec<i64>>> {
+        prune::prune(&mut self.conn, folders, roots)
     }
 
     /// `folder` is the path as configured, not canonicalized; one that isn't

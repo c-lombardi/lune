@@ -148,6 +148,7 @@ impl cxx_qt::Initialize for qobject::LibraryManager {
             PUBLISH_DELAY,
             SystemTime::now,
             Arc::new(watch_folder),
+            Arc::new(|folder: &Path| std::fs::canonicalize(folder)),
             move |update| {
                 if let Update::Loaded(_, _, playlists) = &update {
                     opening.opened(playlists.is_some());

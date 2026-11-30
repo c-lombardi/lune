@@ -13,6 +13,11 @@ use crate::scan::tests::{
 use crate::tags::TrackMeta;
 use crate::test_util::{TempDir, meta, non_utf8_name};
 
+/// [`prune`] to `folders` as they resolve now.
+fn prune_resolving(conn: &mut Connection, folders: &[PathBuf]) -> Result<Option<Vec<i64>>> {
+    prune(conn, folders, roots(folders).as_deref())
+}
+
 fn scan_two_folders(conn: &mut Connection, dir: &TempDir) {
     for f in ["keep/1.mp3", "keep/2.mp3", "drop/1.mp3", "keeper/1.mp3"] {
         dir.touch(f);
@@ -34,7 +39,7 @@ fn prune_removes_tracks_outside_the_folders_and_their_empty_albums() {
     let dir = TempDir::new();
     let mut conn = db::open_in_memory().unwrap();
     scan_two_folders(&mut conn, &dir);
-    let removed = prune(&mut conn, &[dir.path().join("keep")]).unwrap();
+    let removed = prune_resolving(&mut conn, &[dir.path().join("keep")]).unwrap();
     // "keeper" shares a prefix with "keep" but is not inside it.
     assert_eq!(removed.map(|ids| ids.len()), Some(2));
     let albums: Vec<String> = query::albums(&conn)
@@ -83,7 +88,7 @@ fn prune_removes_what_tracks_outside_names_and_takes_it_out_of_the_playlists() {
     let unmounted = dir.path().join("unmounted-drive");
     assert_eq!(tracks_outside(paths(), &[unmounted]), None);
 
-    let mut removed = prune(&mut conn, &[dir.path().join("keep")])
+    let mut removed = prune_resolving(&mut conn, &[dir.path().join("keep")])
         .unwrap()
         .unwrap();
     removed.sort_unstable();
@@ -110,7 +115,7 @@ fn prune_with_every_folder_present_removes_nothing() {
     let mut conn = db::open_in_memory().unwrap();
     scan_two_folders(&mut conn, &dir);
     assert_eq!(
-        prune(&mut conn, &[dir.path().to_path_buf()]).unwrap(),
+        prune_resolving(&mut conn, &[dir.path().to_path_buf()]).unwrap(),
         Some(Vec::new())
     );
     assert_eq!(query::stats(&conn).unwrap().tracks, 4);
@@ -121,7 +126,12 @@ fn prune_with_no_folders_empties_the_library() {
     let dir = TempDir::new();
     let mut conn = db::open_in_memory().unwrap();
     scan_two_folders(&mut conn, &dir);
-    assert_eq!(prune(&mut conn, &[]).unwrap().map(|ids| ids.len()), Some(4));
+    assert_eq!(
+        prune_resolving(&mut conn, &[])
+            .unwrap()
+            .map(|ids| ids.len()),
+        Some(4)
+    );
     assert_eq!(query::stats(&conn).unwrap(), crate::LibraryStats::default());
 }
 
@@ -132,7 +142,7 @@ fn prune_removes_nothing_while_a_folder_is_unavailable() {
     scan_two_folders(&mut conn, &dir);
     let unmounted = dir.path().join("unmounted-drive");
     assert_eq!(
-        prune(&mut conn, &[dir.path().join("keep"), unmounted]).unwrap(),
+        prune_resolving(&mut conn, &[dir.path().join("keep"), unmounted]).unwrap(),
         None
     );
     assert_eq!(query::stats(&conn).unwrap().tracks, 4);
@@ -148,7 +158,9 @@ fn prune_matches_a_folder_given_through_a_symlink() {
     let link = dir.path().join("link-to-keep");
     std::os::unix::fs::symlink(dir.path().join("keep"), &link).unwrap();
     assert_eq!(
-        prune(&mut conn, &[link]).unwrap().map(|ids| ids.len()),
+        prune_resolving(&mut conn, &[link])
+            .unwrap()
+            .map(|ids| ids.len()),
         Some(2)
     );
 }
@@ -209,7 +221,7 @@ fn prune_forgets_the_scans_of_removed_folders_only() {
     for folder in [&keep, &drop, &keeper] {
         record_folder_scan(&conn, folder, UNIX_EPOCH, ScanMode::Quick).unwrap();
     }
-    prune(&mut conn, std::slice::from_ref(&keep)).unwrap();
+    prune_resolving(&mut conn, std::slice::from_ref(&keep)).unwrap();
     assert_eq!(
         scanned(&conn, &[keep, drop, keeper]).unwrap(),
         [Some(0), None, None]
@@ -226,7 +238,10 @@ fn prune_forgets_the_scan_of_a_removed_folder_while_another_is_unavailable() {
     for folder in [&keep, &drop] {
         record_folder_scan(&conn, folder, UNIX_EPOCH, ScanMode::Quick).unwrap();
     }
-    assert_eq!(prune(&mut conn, &[keep.clone(), unmounted]).unwrap(), None);
+    assert_eq!(
+        prune_resolving(&mut conn, &[keep.clone(), unmounted]).unwrap(),
+        None
+    );
     assert_eq!(scanned(&conn, &[keep, drop]).unwrap(), [Some(0), None]);
 }
 
@@ -237,7 +252,7 @@ fn prune_forgets_the_scan_of_a_folder_covered_by_a_new_parent() {
     scan_two_folders(&mut conn, &dir);
     let keep = dir.path().join("keep");
     record_folder_scan(&conn, &keep, UNIX_EPOCH, ScanMode::Quick).unwrap();
-    prune(&mut conn, &[dir.path().to_path_buf()]).unwrap();
+    prune_resolving(&mut conn, &[dir.path().to_path_buf()]).unwrap();
     assert_eq!(scanned(&conn, &[keep]).unwrap(), [None]);
 }
 
@@ -285,7 +300,7 @@ fn prune_drops_the_covers_of_the_tracks_it_removes() {
             ("drop/1.mp3", with("dropped")),
         ],
     );
-    prune(&mut conn, &[dir.path().join("keep")]).unwrap();
+    prune_resolving(&mut conn, &[dir.path().join("keep")]).unwrap();
     assert_eq!(art_hashes(&conn), ["kept"]);
 }
 
