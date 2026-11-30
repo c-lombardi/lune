@@ -33,10 +33,10 @@ Dialog {
     width: fitWidth(resizedWidth >= 0 ? resizedWidth : preferredWidth)
     height: fitHeight(resizedHeight >= 0 ? resizedHeight : preferredHeight > 0 ? preferredHeight : implicitHeight)
     padding: Theme.dialogPadding
-    topPadding: 4
+    topPadding: 8
 
     header: Control {
-        padding: 8
+        padding: 12
         leftPadding: dialog.leftPadding
         contentItem: RowLayout {
             spacing: 6

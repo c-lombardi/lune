@@ -8,7 +8,7 @@ QtObject {
     // Between a track row's edges and its first and last cells.
     readonly property int cellInset: 6
     // Inside a dialog, and between one and the window's edges.
-    readonly property int dialogPadding: 16
+    readonly property int dialogPadding: 24
     readonly property int dialogMargin: 40
     // Qt's default of 2500 px/s caps a fling well short of the end of a long
     // list. BenchRun flicks at that default, so raising this doesn't skew it.
