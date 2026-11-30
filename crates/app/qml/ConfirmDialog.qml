@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls
 
 // Asks before an action. Made with createObject, and gone once closed.
-Dialog {
+AppDialog {
     id: confirm
     required property string text
     required property string acceptText

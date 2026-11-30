@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 
 // Tells the user how something went. Made with createObject, and gone once closed.
-Dialog {
+AppDialog {
     id: notice
     required property string text
 

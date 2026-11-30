@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls
 
 // Asks for a playlist's name. Made with createObject, and gone once closed.
-Dialog {
+AppDialog {
     id: nameDialog
     property alias name: field.text
     signal chosen(string name)

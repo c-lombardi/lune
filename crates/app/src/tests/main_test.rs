@@ -262,6 +262,16 @@ fn no_radio_button_but_the_plain_one_draws_its_own_dot() {
     }
 }
 
+#[test]
+fn every_dialog_has_a_close_button() {
+    for (path, source) in qml_sources() {
+        if path.ends_with("AppDialog.qml") {
+            continue;
+        }
+        assert_eq!(element_line(&source, "Dialog"), None, "{}", path.display());
+    }
+}
+
 /// The first line, outside comments, that makes an element of type `name`:
 /// plain or qualified (`T.RadioButton`), but not one whose name merely ends
 /// in it (`PlainRadioButton`).

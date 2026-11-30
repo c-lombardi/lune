@@ -4,7 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import com.lune.player
 
-Dialog {
+AppDialog {
     id: preferences
 
     title: qsTr("Preferences")

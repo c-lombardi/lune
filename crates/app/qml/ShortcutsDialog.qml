@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-Dialog {
+AppDialog {
     id: shortcutsDialog
     // [key, description] pairs. An entry with no key text isn't listed, so a
     // platform without a binding for it leaves it out.

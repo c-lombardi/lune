@@ -4,7 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import com.lune.player
 
-Dialog {
+AppDialog {
     id: unavailable
     title: qsTr("Unavailable Tracks")
     modal: true

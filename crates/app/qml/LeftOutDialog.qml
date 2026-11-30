@@ -4,7 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import com.lune.player
 
-Dialog {
+AppDialog {
     title: qsTr("Files Not Added")
     modal: true
     standardButtons: Dialog.Close

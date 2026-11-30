@@ -6,7 +6,7 @@ import com.lune.player
 
 // Everything the library knows about one track: its file, audio, every tag,
 // and its pictures. Opens when TrackProperties is asked for a track.
-Dialog {
+AppDialog {
     id: properties
     title: qsTr("Properties")
     modal: true
