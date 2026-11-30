@@ -266,6 +266,8 @@ A symlink in `~/Music` doesn't help: its target is still outside the sandbox.
 
 The version is in `Cargo.toml` (`workspace.package`). `just bump-version <version>` (`packaging/bump-version.py`) sets it there and in `Cargo.lock`, and adds a matching `<release>` dated today at the top of `packaging/linux/io.github.fritojay.Lune.metainfo.xml`; then commit and tag `v<version>`. `packaging/check-version.py` checks they agree (CI runs it, and the Release workflow also checks the tag).
 
+Pushing a `v*` tag makes a draft GitHub release. An annotated tag's message becomes its notes; a lightweight tag's notes are its `feat`, `fix`, and `perf` commits since the previous tag, as `packaging/release-notes.py` lists them (short SHA and subject, which GitHub links). To start from that list and edit it, run `just release-notes > notes.md` before tagging, then `git tag -a v<version> -F notes.md`; `just release-notes v<version>` lists an existing tag's commits.
+
 The app icon is a placeholder: `packaging/icon/lune.svg`. After changing it, re-render the PNG the macOS build and the About dialog use: `rsvg-convert -w 1024 -h 1024 packaging/icon/lune.svg -o packaging/icon/lune-1024.png`, then the Windows icon from it, `packaging/windows/lune.ico` (16 to 256 px; for example with ImageMagick, `magick packaging/icon/lune-1024.png -define icon:auto-resize=256,128,64,48,32,24,16 packaging/windows/lune.ico`).
 
 ## Logging

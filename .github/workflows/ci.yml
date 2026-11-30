@@ -120,6 +120,8 @@ jobs:
         run: packaging/linux/cargo-sources.sh --check
       - name: Cargo.toml and the AppStream release agree on the version
         run: packaging/check-version.py
+      - name: Release notes script
+        run: python3 packaging/release_notes_test.py
       - name: Desktop entry and AppStream metadata
         run: |
           desktop-file-validate packaging/linux/io.github.fritojay.Lune.desktop

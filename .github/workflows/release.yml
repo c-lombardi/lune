@@ -123,7 +123,10 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The shallow checkout can leave the tag without its annotation, which
+        with:
+          # release-notes.py reads the commits since the previous tag.
+          fetch-depth: 0
+      # The checkout can leave the tag without its annotation, which
       # --notes-from-tag reads.
       - run: git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -133,6 +136,14 @@ jobs:
       - name: Create a draft release
         env:
           GH_TOKEN: ${{ github.token }}
+        # An annotated tag's message is the notes; a lightweight tag gets
+        # them from its commits.
         run: |
+          if [[ "$(git cat-file -t "refs/tags/$GITHUB_REF_NAME")" == tag ]]; then
+            notes=(--notes-from-tag)
+          else
+            packaging/release-notes.py "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+            notes=(--notes-file "$RUNNER_TEMP/notes.md")
+          fi
           gh release create "$GITHUB_REF_NAME" --draft \
-            --title "Lune $GITHUB_REF_NAME" --notes-from-tag dist/*
+            --title "Lune $GITHUB_REF_NAME" "${notes[@]}" dist/*

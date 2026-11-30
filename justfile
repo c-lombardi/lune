@@ -37,6 +37,10 @@ bundle-windows:
 bump-version version:
     packaging/bump-version.py {{version}}
 
+# Print release notes from the commits since the last release tag (or before the tag given)
+release-notes *tag:
+    @packaging/release-notes.py {{tag}}
+
 # Regenerate packaging/linux/cargo-sources.json after a Cargo.lock change
 cargo-sources:
     packaging/linux/cargo-sources.sh
