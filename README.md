@@ -4,16 +4,22 @@ They either felt too minimal or too bloated.
 
 Lune focuses only on playing music. It never edits tags or touches your files.
 
-My inspirations for this project:
-* MusicBee
-* Google Play Music
-* Apple Music
-* Foobar2k
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark-track.png" />
+  <img width="1440" alt="Lune showing albums, the queue, and the player" src="docs/screenshots/light-track.png" />
+</picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark.png" />
   <img width="1440" alt="Lune showing albums, the queue, and the player" src="docs/screenshots/light.png" />
 </picture>
+
+## My inspirations for this project
+
+* MusicBee
+* Google Play Music
+* Apple Music
+* Foobar2k
 
 ## Features
 
