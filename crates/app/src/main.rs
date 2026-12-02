@@ -50,7 +50,6 @@ use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 
 /// Locations inside the QML module compiled by `build.rs`.
 const MAIN_QML: &str = "qrc:/qt/qml/com/lune/player/qml/main.qml";
-const ALREADY_RUNNING_QML: &str = "qrc:/qt/qml/com/lune/player/qml/AlreadyRunning.qml";
 
 pub struct Config {
     pub db_path: PathBuf,
@@ -59,9 +58,6 @@ pub struct Config {
     pub thumbnail_dir: PathBuf,
     pub bench: bool,
     pub started: Instant,
-    /// Why the library couldn't be locked, when it couldn't, for the window
-    /// to show.
-    pub lock_warning: Option<String>,
 }
 
 static CONFIG: OnceLock<Config> = OnceLock::new();
@@ -76,7 +72,6 @@ pub fn config() -> &'static Config {
         thumbnail_dir: PathBuf::new(),
         bench: false,
         started: Instant::now(),
-        lock_warning: None,
     })
 }
 
@@ -116,42 +111,7 @@ fn config_from(args: Args, started: Instant) -> anyhow::Result<Config> {
         config_path,
         bench,
         started,
-        lock_warning: None,
     })
-}
-
-/// How the app starts, from its attempt to lock the library.
-#[derive(Debug, PartialEq, Eq)]
-enum Startup {
-    Normal,
-    /// Another Lune has the library: say so instead of opening it.
-    InUse,
-    /// The lock couldn't be taken (e.g. a filesystem without locks), so a
-    /// second Lune would go unnoticed. The app runs anyway, and warns.
-    Unlocked(String),
-}
-
-fn startup(
-    locked: lune_core::Result<lune_core::LibraryLock>,
-) -> (Option<lune_core::LibraryLock>, Startup) {
-    match locked {
-        Ok(lock) => (Some(lock), Startup::Normal),
-        Err(err @ lune_core::CoreError::LibraryInUse(_)) => {
-            tracing::warn!("{err}");
-            (None, Startup::InUse)
-        }
-        Err(err) => {
-            tracing::warn!(%err, "running without the library lock");
-            (
-                None,
-                Startup::Unlocked(format!(
-                    "Lune couldn't lock its library ({err}), so it can't tell whether another \
-                     Lune is open. Don't run two at once: they would overwrite each other's \
-                     queue and playlists."
-                )),
-            )
-        }
-    }
 }
 
 fn main() -> anyhow::Result<()> {
@@ -172,17 +132,20 @@ fn run(started: Instant) -> anyhow::Result<()> {
         Err(err) if !logging::HAS_CONSOLE => bail!("{err}"),
         Err(err) => err.exit(),
     };
-    let mut config = config_from(args, started)?;
-    let (_lock, startup) = startup(lune_core::lock_library(&config.db_path));
-    let in_use = startup == Startup::InUse;
-    if in_use && single_instance::bring_running_forward(&config.db_path) {
-        tracing::info!("brought the running Lune forward");
-        return Ok(());
-    }
-    let owns_library = startup == Startup::Normal;
-    if let Startup::Unlocked(warning) = startup {
-        config.lock_warning = Some(warning);
-    }
+    let config = config_from(args, started)?;
+    // Held until the app quits.
+    let _lock = match lune_core::lock_library(&config.db_path) {
+        Ok(lock) => lock,
+        Err(lune_core::CoreError::LibraryInUse(_)) => {
+            if single_instance::bring_running_forward(&config.db_path) {
+                tracing::warn!("another Lune has the library open; brought its window forward");
+            } else {
+                tracing::warn!("another Lune has the library open but didn't answer; quitting");
+            }
+            return Ok(());
+        }
+        Err(err) => bail!("couldn't lock the library: {err}"),
+    };
     if CONFIG.set(config).is_err() {
         bail!("configuration was read before it was set");
     }
@@ -215,14 +178,8 @@ fn run(started: Instant) -> anyhow::Result<()> {
             std::process::exit(1);
         })
         .release();
-    engine_ref.load(&QUrl::from(if in_use {
-        ALREADY_RUNNING_QML
-    } else {
-        MAIN_QML
-    }));
-    if owns_library {
-        single_instance::listen(&crate::config().db_path);
-    }
+    engine_ref.load(&QUrl::from(MAIN_QML));
+    single_instance::listen(&crate::config().db_path);
 
     let Some(app_ref) = app.as_mut() else {
         anyhow::bail!("failed to create the Qt application");
@@ -232,9 +189,7 @@ fn run(started: Instant) -> anyhow::Result<()> {
     if session::catalog().is_some() {
         session::save(session::Save::Cursor);
     }
-    if !in_use {
-        session::finish_saving();
-    }
+    session::finish_saving();
     if code != 0 {
         anyhow::bail!("Qt event loop exited with code {code}");
     }
