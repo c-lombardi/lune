@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use super::*;
 use crate::test_util::TempDir;
 
@@ -12,29 +14,6 @@ fn send(name: &Path, token: &str) -> bool {
 fn with_no_app_running_the_request_fails() {
     let dir = TempDir::new();
     assert!(!send(&dir.path().join("nobody"), ""));
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn the_socket_is_in_the_runtime_folder_or_the_flatpak_folder_in_it() {
-    let run = || Some(PathBuf::from("/run/user/1000"));
-    for (runtime_dir, flatpak_id, expected) in [
-        (run(), None, Some("/run/user/1000/lune-0")),
-        (run(), Some(""), Some("/run/user/1000/lune-0")),
-        (
-            run(),
-            Some("io.github.fritojay.Lune"),
-            Some("/run/user/1000/app/io.github.fritojay.Lune/lune-0"),
-        ),
-        (None, None, None),
-        (Some(PathBuf::from("relative")), None, None),
-    ] {
-        assert_eq!(
-            socket_path(runtime_dir.clone(), flatpak_id, "lune-0"),
-            expected.map(PathBuf::from),
-            "{runtime_dir:?} {flatpak_id:?}"
-        );
-    }
 }
 
 #[cfg(unix)]

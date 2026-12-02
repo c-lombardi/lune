@@ -7,6 +7,7 @@ mod album_model;
 mod bench;
 mod clipboard;
 mod columns;
+mod config;
 mod connections;
 mod covers;
 mod desktop_entry;
@@ -40,79 +41,15 @@ mod uri;
 mod window_layout;
 mod writer;
 
-use std::path::PathBuf;
-use std::sync::OnceLock;
 use std::time::Instant;
 
 use anyhow::bail;
-use clap::Parser;
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 
 /// Locations inside the QML module compiled by `build.rs`.
 const MAIN_QML: &str = "qrc:/qt/qml/com/lune/player/qml/main.qml";
 
-pub struct Config {
-    pub db_path: PathBuf,
-    pub config_path: PathBuf,
-    pub window_state_path: PathBuf,
-    pub thumbnail_dir: PathBuf,
-    pub bench: bool,
-    pub started: Instant,
-}
-
-static CONFIG: OnceLock<Config> = OnceLock::new();
-
-/// QML-created objects have no constructor arguments, so they read the
-/// command-line settings from here.
-pub fn config() -> &'static Config {
-    CONFIG.get_or_init(|| Config {
-        db_path: PathBuf::new(),
-        config_path: PathBuf::new(),
-        window_state_path: PathBuf::new(),
-        thumbnail_dir: PathBuf::new(),
-        bench: false,
-        started: Instant::now(),
-    })
-}
-
-/// Lune, a music player.
-#[derive(Parser, Debug, PartialEq, Eq)]
-#[command(name = "lune", version)]
-struct Args {
-    /// Library database (defaults to the platform data directory)
-    #[arg(long = "db", value_name = "PATH")]
-    db_path: Option<PathBuf>,
-    /// Settings file (defaults to the platform config directory)
-    #[arg(long = "config", value_name = "PATH")]
-    config_path: Option<PathBuf>,
-    /// Scroll the track list automatically, print timings and memory, and quit
-    #[arg(long)]
-    bench: bool,
-}
-
-fn config_from(args: Args, started: Instant) -> anyhow::Result<Config> {
-    let Args {
-        db_path,
-        config_path,
-        bench,
-    } = args;
-    let db_path = match db_path {
-        Some(path) => path,
-        None => lune_core::default_db_path()?,
-    };
-    let config_path = match config_path {
-        Some(path) => path,
-        None => lune_core::default_config_path()?,
-    };
-    Ok(Config {
-        window_state_path: lune_core::window_state_path(&db_path),
-        thumbnail_dir: lune_core::thumbnail_dir(&db_path),
-        db_path,
-        config_path,
-        bench,
-        started,
-    })
-}
+pub use config::config;
 
 fn main() -> anyhow::Result<()> {
     let started = Instant::now();
@@ -126,18 +63,15 @@ fn main() -> anyhow::Result<()> {
 }
 
 fn run(started: Instant) -> anyhow::Result<()> {
-    let args = match Args::try_parse() {
-        Ok(args) => args,
-        // Without a console, clap's message (even for `--help`) would go nowhere.
-        Err(err) if !logging::HAS_CONSOLE => bail!("{err}"),
-        Err(err) => err.exit(),
-    };
-    let config = config_from(args, started)?;
+    let config = config::from_command_line(started)?;
     // Held until the app quits.
     let _lock = match lune_core::lock_library(&config.db_path) {
         Ok(lock) => lock,
         Err(lune_core::CoreError::LibraryInUse(_)) => {
-            if single_instance::bring_running_forward(&config.db_path) {
+            if single_instance::bring_running_forward(
+                &config.instance_address,
+                &config.activation_token,
+            ) {
                 tracing::warn!("another Lune has the library open; brought its window forward");
             } else {
                 tracing::warn!("another Lune has the library open but didn't answer; quitting");
@@ -146,9 +80,7 @@ fn run(started: Instant) -> anyhow::Result<()> {
         }
         Err(err) => bail!("couldn't lock the library: {err}"),
     };
-    if CONFIG.set(config).is_err() {
-        bail!("configuration was read before it was set");
-    }
+    config::set(config)?;
     #[cfg(target_os = "linux")]
     lune_pulse_cookie::ensure();
 
@@ -179,7 +111,7 @@ fn run(started: Instant) -> anyhow::Result<()> {
         })
         .release();
     engine_ref.load(&QUrl::from(MAIN_QML));
-    single_instance::listen(&crate::config().db_path);
+    single_instance::listen(&crate::config().instance_address);
 
     let Some(app_ref) = app.as_mut() else {
         anyhow::bail!("failed to create the Qt application");

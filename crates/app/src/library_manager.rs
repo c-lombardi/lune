@@ -171,7 +171,7 @@ impl cxx_qt::Initialize for qobject::LibraryManager {
         });
         self.as_mut().rust_mut().busy = true;
         self.as_mut().rust_mut().error = QString::from(load_error.as_deref().unwrap_or_default());
-        self.as_mut().rust_mut().native_folder_dialog = !in_flatpak(Path::new("/.flatpak-info"));
+        self.as_mut().rust_mut().native_folder_dialog = !crate::config().in_flatpak;
     }
 }
 
@@ -374,14 +374,6 @@ fn scan_times(scan: &FolderScan) -> Option<String> {
         .chain(thorough)
         .collect();
     Some(parts.join(" · "))
-}
-
-// In a Flatpak the native picker is the portal's, which hands back a
-// document-portal path (`/run/user/<uid>/doc/...`) for a folder the sandbox
-// can only read. Those paths deliver no inotify events, so watching would
-// silently stop. Qt's own dialog browses the sandbox and returns real paths.
-fn in_flatpak(marker: &Path) -> bool {
-    marker.exists()
 }
 
 #[cfg(test)]
