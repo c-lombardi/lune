@@ -1,6 +1,7 @@
 use std::io::Write;
 
 use super::*;
+
 use crate::test_util::TempDir;
 
 /// Read only once the log is closed: Windows locks bar reading a locked file.

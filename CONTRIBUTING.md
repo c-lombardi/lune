@@ -20,7 +20,15 @@ Cargo workspace (packages are named `lune-core`, `lune-engine`, `lune-pulse-cook
 - `crates/engine`: Symphonia, rubato, cpal, ring buffer, gapless, gain stage
 - `crates/pulse-cookie`: creates the PulseAudio cookie on Linux when there is none, for cpal's PulseAudio client (used by the app and the CLI)
 - `crates/cli`: headless harness
-- `crates/app`: CXX-Qt and QML
+- `crates/app`: CXX-Qt and QML. Its `src/` is in layers:
+  - `qml/`: one CXX-Qt bridge per file, declaring what QML can use (each object's properties, signals, and invokable methods) and the C++ helpers Rust calls. CXX-Qt needs all of a QML module's bridges in one folder, so the code behind them lives elsewhere.
+  - `api/`: the objects QML uses directly, such as `Player`, `Library`, and `Preferences`.
+  - `models/`: the list models behind QML's views, and `list_model.rs`, what they share.
+  - `services/`: plain Rust under both, with no QML types: the library thread, the state the objects share (`session.rs`), and helpers.
+  - `platform/`: OS and desktop integration: media keys, the file manager, the clipboard, the desktop entry, and one app per library.
+  - `main.rs` starts the app; `config.rs` reads the command line and the environment once.
+
+  A new bridge file goes in `qml/` and in `build.rs`'s list.
 
 ## Stack
 
@@ -72,7 +80,7 @@ symphonia (no system FFmpeg), cpal, rubato, rtrb, lofty, rusqlite (`bundled`, FT
 A field the filter pane can group by. Its definition goes in `crates/core/src/browse/field.rs` and its grouping in `browse/grouping.rs`; `browse/catalog.rs`, which builds the panes from those definitions, doesn't change:
 
 1. Add the variant to `Field`, `Field::ALL`, and `field_count` in `tests/browse/field_test.rs`, and give it an entry in `Field::def`: where its key comes from, its label, and its placeholder when the tag is missing. A text field only needs `key`, `label`, and `missing` on top of `FieldDef::TEXT`.
-2. Add a `Grouping` variant that lists it (to `Grouping::ALL`, `Grouping::def`, and `grouping_count` in `tests/browse/grouping_test.rs`), and its title in `Tab::title` in `crates/app/src/sources_model.rs`. The grouping bar lists `Grouping::ALL` through `SourcesModel`, so it gets a button without other changes.
+2. Add a `Grouping` variant that lists it (to `Grouping::ALL`, `Grouping::def`, and `grouping_count` in `tests/browse/grouping_test.rs`), and its title in `Tab::title` in `crates/app/src/models/sources.rs`. The grouping bar lists `Grouping::ALL` through `SourcesModel`, so it gets a button without other changes.
 3. If the data isn't on `ListTrack` yet: add it to `ListTrack` and `LIST_TRACK_COLUMNS` in `query.rs`, write a migration in `db.rs`, read it in `tags.rs`, and bump `READER_VERSION`.
 
 The proptests in `tests/browse/catalog_test.rs` run over `Grouping::ALL`, so the new grouping is tested without new tests.

@@ -2,44 +2,16 @@
 // a file instead (`logging::HAS_CONSOLE`). Debug builds keep the console for the log.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod album_grid_model;
-mod album_model;
-mod bench;
-mod clipboard;
-mod columns;
+mod api;
 mod config;
-mod connections;
-mod covers;
-mod desktop_entry;
-mod file_manager;
-mod filter_model;
-mod format;
-mod left_out_model;
-mod library_manager;
-mod library_service;
-mod list_model;
 mod logging;
-mod media_controls;
-mod missing_model;
-mod player;
-mod playlists_model;
-mod preferences;
-mod properties_model;
-mod property;
-mod queue_model;
-mod selection;
-mod session;
-mod single_instance;
-mod sort_menu;
-mod sources_model;
+mod models;
+mod platform;
+mod qml;
+mod services;
 #[cfg(test)]
 #[path = "tests/test_util.rs"]
 mod test_util;
-mod ticker;
-mod track_selection;
-mod uri;
-mod window_layout;
-mod writer;
 
 use std::time::Instant;
 
@@ -68,7 +40,7 @@ fn run(started: Instant) -> anyhow::Result<()> {
     let _lock = match lune_core::lock_library(&config.db_path) {
         Ok(lock) => lock,
         Err(lune_core::CoreError::LibraryInUse(_)) => {
-            if single_instance::bring_running_forward(
+            if platform::single_instance::bring_running_forward(
                 &config.instance_address,
                 &config.activation_token,
             ) {
@@ -97,7 +69,7 @@ fn run(started: Instant) -> anyhow::Result<()> {
     // macOS's can't be restyled. This takes precedence over Qt's
     // QT_QUICK_CONTROLS_STYLE.
     cxx_qt_lib::QQuickStyle::set_style(&QString::from("Fusion"));
-    desktop_entry::register();
+    platform::desktop_entry::register();
     let mut engine = QQmlApplicationEngine::new();
 
     let Some(mut engine_ref) = engine.as_mut() else {
@@ -111,17 +83,17 @@ fn run(started: Instant) -> anyhow::Result<()> {
         })
         .release();
     engine_ref.load(&QUrl::from(MAIN_QML));
-    single_instance::listen(&crate::config().instance_address);
+    platform::single_instance::listen(&crate::config().instance_address);
 
     let Some(app_ref) = app.as_mut() else {
         anyhow::bail!("failed to create the Qt application");
     };
     let code = app_ref.exec();
     // Before the library loads, the queue in memory is empty, not the saved one.
-    if session::catalog().is_some() {
-        session::save(session::Save::Cursor);
+    if services::session::catalog().is_some() {
+        services::session::save(services::session::Save::Cursor);
     }
-    session::finish_saving();
+    services::session::finish_saving();
     if code != 0 {
         anyhow::bail!("Qt event loop exited with code {code}");
     }
