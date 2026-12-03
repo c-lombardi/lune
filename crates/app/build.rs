@@ -3,12 +3,16 @@ use std::path::{Path, PathBuf};
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 
 /// The files in `dir` ending in `.extension`, sorted.
+///
+/// Joined with `/` on every platform: cxx-qt writes these paths into the
+/// qmldir as given, and a `\` there gives each QML file a URL that relative
+/// paths such as `icons/lune.png` don't resolve against.
 fn files(dir: &str, extension: &str) -> std::io::Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     for entry in std::fs::read_dir(dir)? {
-        let path = entry?.path();
-        if path.extension().is_some_and(|ext| ext == extension) {
-            files.push(path);
+        let name = PathBuf::from(entry?.file_name());
+        if name.extension().is_some_and(|ext| ext == extension) {
+            files.push(PathBuf::from(format!("{dir}/{}", name.display())));
         }
     }
     files.sort();
