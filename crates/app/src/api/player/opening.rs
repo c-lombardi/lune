@@ -17,9 +17,11 @@ pub(super) type Resume = (EntryId, Duration, bool);
 #[derive(Debug, Default)]
 pub(super) struct Opening {
     running: bool,
-    /// Asked for while one was running, which then opens with out of date
-    /// settings, so it is opened again.
-    again: bool,
+    /// The preferred device the running open uses.
+    device: Option<String>,
+    /// The last open asked for while one was running wants another device,
+    /// so the running one is opened again.
+    reconnect_output_device: bool,
     last_start: Option<Instant>,
     /// Opens failed in a row; each one waits twice as long.
     failures: u32,
@@ -38,24 +40,30 @@ pub(super) enum Finished<T, E> {
 }
 
 impl Opening {
-    /// Whether to start an open now; else one is running, and another
-    /// follows it.
-    pub(super) fn start(&mut self, resume: Option<Resume>, now: Instant) -> bool {
+    /// Whether to start an open of `device` now; else one is running, and
+    /// another follows it if it opens another device.
+    pub(super) fn start(
+        &mut self,
+        device: Option<&str>,
+        resume: Option<Resume>,
+        now: Instant,
+    ) -> bool {
         if resume.is_some() {
             self.resume = resume;
         }
         if self.running {
-            self.again = true;
+            self.reconnect_output_device = self.device.as_deref() != device;
             return false;
         }
         self.running = true;
+        self.device = device.map(str::to_owned);
         self.last_start = Some(now);
         true
     }
 
     pub(super) fn finish<T, E>(&mut self, opened: Result<T, E>) -> Finished<T, E> {
         self.running = false;
-        if std::mem::take(&mut self.again) {
+        if std::mem::take(&mut self.reconnect_output_device) {
             return Finished::Again(opened.ok());
         }
         match opened {

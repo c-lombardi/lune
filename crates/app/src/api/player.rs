@@ -530,18 +530,18 @@ impl qobject::PlayerController {
     /// on another thread: finding devices can take a while. The new one goes
     /// on from `resume`, or from where an earlier failed open would have.
     fn open_output(mut self: Pin<&mut Self>, resume: Option<Resume>) {
-        if !self
-            .as_mut()
-            .rust_mut()
-            .opening
-            .start(resume, Instant::now())
-        {
-            return;
-        }
         let (preferred, gapless) = with_store(|store| {
             let settings = store.settings();
             (settings.output_device.clone(), settings.gapless)
         });
+        if !self
+            .as_mut()
+            .rust_mut()
+            .opening
+            .start(preferred.as_deref(), resume, Instant::now())
+        {
+            return;
+        }
         let config = PlayerConfig {
             output: OutputKind::Device { preferred },
             gapless,

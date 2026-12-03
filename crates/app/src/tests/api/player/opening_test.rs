@@ -72,13 +72,35 @@ fn each_failed_open_doubles_the_wait_up_to_a_limit() {
 fn no_open_starts_while_one_is_running() {
     let now = Instant::now();
     let mut opening = Opening::default();
-    assert!(opening.start(None, now));
+    assert!(opening.start(None, None, now));
     assert!(!opening.due(None, now + REOPEN_AT_MOST_EVERY));
-    assert!(!opening.start(None, now));
-    // Asked for again while running, so its result is out of date.
-    assert_eq!(opening.finish(Ok::<_, ()>(())), Finished::Again(Some(())));
-    assert!(opening.start(None, now));
+    assert!(!opening.start(None, None, now));
     assert_eq!(opening.finish(Ok::<_, ()>(())), Finished::Opened((), None));
+}
+
+proptest! {
+    /// An open is redone only if the last device asked for while it ran
+    /// isn't the one it opens.
+    #[test]
+    fn an_open_is_redone_when_another_device_is_asked_for_while_it_runs(
+        device in prop::option::of(0..3u8),
+        asked in prop::collection::vec(prop::option::of(0..3u8), 0..6),
+        opens in any::<bool>(),
+    ) {
+        let name = |device: Option<u8>| device.map(|d| d.to_string());
+        let now = Instant::now();
+        let mut opening = Opening::default();
+        prop_assert!(opening.start(name(device).as_deref(), None, now));
+        for &other in &asked {
+            prop_assert!(!opening.start(name(other).as_deref(), None, now));
+        }
+        let finished = opening.finish(if opens { Ok(()) } else { Err(()) });
+        let redo = asked.last().is_some_and(|&last| last != device);
+        prop_assert_eq!(matches!(finished, Finished::Again(_)), redo);
+        if redo {
+            prop_assert_eq!(finished, Finished::Again(opens.then_some(())));
+        }
+    }
 }
 
 #[test]
@@ -86,24 +108,24 @@ fn a_new_output_goes_on_from_where_the_old_one_was_after_opens_that_fail() {
     let now = Instant::now();
     let resume = (EntryId(3), Duration::from_secs(42), true);
     let mut opening = Opening::default();
-    assert!(opening.start(Some(resume), now));
+    assert!(opening.start(None, Some(resume), now));
     assert_eq!(
         opening.finish(Err::<(), _>("busy")),
         Finished::Failed("busy", true)
     );
-    assert!(opening.start(None, now));
+    assert!(opening.start(None, None, now));
     assert_eq!(
         opening.finish(Err::<(), _>("busy")),
         Finished::Failed("busy", false)
     );
-    assert!(opening.start(None, now));
+    assert!(opening.start(None, None, now));
     assert_eq!(
         opening.finish(Ok::<_, ()>(())),
         Finished::Opened((), Some(resume))
     );
-    assert!(opening.start(None, now));
+    assert!(opening.start(None, None, now));
     assert_eq!(opening.finish(Ok::<_, ()>(())), Finished::Opened((), None));
-    assert!(opening.start(None, now));
+    assert!(opening.start(None, None, now));
     assert_eq!(
         opening.finish(Err::<(), _>("gone")),
         Finished::Failed("gone", true)
@@ -137,12 +159,12 @@ proptest! {
         let now = Instant::now();
         let mut model = Some((EntryId(3), Duration::from_secs(42), playing));
         let mut opening = Opening::default();
-        prop_assert!(opening.start(model, now));
+        prop_assert!(opening.start(None, model, now));
         prop_assert_eq!(opening.finish(Err::<(), _>(())), Finished::Failed((), true));
         for step in steps {
             match step {
                 WhileOpening::FailedOpen => {
-                    prop_assert!(opening.start(None, now));
+                    prop_assert!(opening.start(None, None, now));
                     prop_assert!(matches!(opening.finish(Err::<(), _>(())), Finished::Failed(..)));
                 }
                 WhileOpening::TogglePause => {
@@ -163,7 +185,7 @@ proptest! {
             }
             prop_assert_eq!(opening.resumes_playing(), model.map(|(_, _, p)| p));
         }
-        prop_assert!(opening.start(None, now));
+        prop_assert!(opening.start(None, None, now));
         prop_assert_eq!(opening.finish(Ok::<_, ()>(())), Finished::Opened((), model));
     }
 }
