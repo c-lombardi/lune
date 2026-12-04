@@ -1182,10 +1182,6 @@ dependencies = [
  "anyhow",
  "clap",
  "lune-core",
- "lune-engine",
- "lune-pulse-cookie",
- "proptest",
- "tracing",
  "tracing-subscriber",
 ]
 

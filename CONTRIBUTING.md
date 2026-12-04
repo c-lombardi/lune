@@ -18,8 +18,8 @@ Read `DEVELOPMENT.md` (setup, build, run) before making changes. The rules below
 Cargo workspace (packages are named `lune-core`, `lune-engine`, `lune-pulse-cookie`, `lune-cli`, `lune-app`, because a package named `core` would shadow Rust's built-in `core`):
 - `crates/core`: scanner, lofty tags (read-only), SQLite, grouping, search, queue model
 - `crates/engine`: Symphonia, rubato, cpal, ring buffer, gapless, gain stage
-- `crates/pulse-cookie`: creates the PulseAudio cookie on Linux when there is none, for cpal's PulseAudio client (used by the app and the CLI)
-- `crates/cli`: headless harness
+- `crates/pulse-cookie`: creates the PulseAudio cookie on Linux when there is none, for cpal's PulseAudio client
+- `crates/cli`: developer tools (`gen-library` for the track-list benchmark)
 - `crates/app`: CXX-Qt and QML. Its `src/` is in layers:
   - `qml/`: one CXX-Qt bridge per file, declaring what QML can use (each object's properties, signals, and invokable methods) and the C++ helpers Rust calls. CXX-Qt needs all of a QML module's bridges in one folder, so the code behind them lives elsewhere.
   - `api/`: the objects QML uses directly, such as `Player`, `Library`, and `Preferences`.

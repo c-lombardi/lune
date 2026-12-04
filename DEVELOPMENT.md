@@ -4,7 +4,6 @@ How to set up a machine, build Lune from `main`, and run it. Before changing cod
 
 ## Current state
 
-- **Playback and the library work headlessly** through `lune-cli`: gapless playback, scanning, and querying.
 - **The desktop app (`lune`) browses and plays.** Quick-filter buttons along the top pick a grouping (Album Artist, Artist, Album, Year, Genre, File Type, Recently Added, Recently Played) and the filter pane lists its values; the recency groupings list albums newest first, each dated by its newest track; the main pane shows the selection grouped by album with covers; double-click plays, and the queue panel and now-playing bar work. The **Playlists** button lists playlists in the filter pane, where they can be made, renamed, deleted, and exported to an M3U8 file; **File → Import Playlist…** makes one from an M3U or M3U8 file, by path, leaving out entries whose file isn't in the library; right-clicking tracks in the main pane or the queue adds them to a playlist, new or existing. A playlist shows as a track list; its tracks can be removed, and dragged or moved to the top or bottom while it is in its own order. Shift-click and Ctrl-click (⌘-click on macOS) select several tracks in the main pane and the queue. Right-clicking a track and choosing **Properties…** (or Ctrl+I, ⌘I on macOS, for the selected track) shows its file, audio properties, every tag its file holds (each format's own keys, including ones Lune has no column for, as of the last scan), and its pictures, with **Copy as JSON** and **Show in Folder** (**Show in Finder** on macOS), which opens the file manager at the file, selected where the file manager supports it. Add music folders in **Preferences** (File → Preferences on Linux and Windows, Lune → Preferences… or ⌘, on macOS): they are scanned in the background, rescanned at launch, rescanned quickly 24 hours after each one's last scan of the whole folder (skipping directories whose mtime hasn't changed), and watched for changes, each folder on its own, with a quick scan once its watching is set up for anything changed before then. Folders can be added and removed at any time: one scan runs at a time, a new folder's waits its turn, and removing a folder stops its scan and drops its watching without waiting for either. The scan at launch is quick by default, and thorough (checking every file, so it sees tags edited in place while Lune was closed) for a folder that hasn't had a thorough scan in 24 hours; Preferences can make it always thorough, or turn the 24-hour check off. **Rescan Now** always scans thoroughly, and can be pressed at any time: a folder whose thorough scan is running or waiting isn't scanned again. A folder that can't be watched (an unmounted drive, or the inotify watch limit on Linux) is tried again before its next scan. Each scan waits until its folder answers, read on a thread of its own: one that hasn't answered within 5 seconds (a network share that stopped responding) shows "Waiting for" the folder, its scans wait for it while other folders' go ahead, and tracks outside the folders aren't removed meanwhile. A scan whose folder stops answering partway, for 30 seconds, is set aside the same way, and runs again once the folder answers. Files that disappear are kept as unavailable rather than deleted, and are listed under **File → Unavailable Tracks**, where they can be removed one at a time or all at once. Queued tracks that go missing stay in the queue, marked with a warning icon, and playback skips them. Removing a folder or an unavailable track takes its tracks out of the queue and playlists at once. Preferences also picks the audio output (the system default, or a device by name; on Linux, the outputs PulseAudio or PipeWire lists, and ALSA's devices only when no sound server is running). If the output fails, for example when a device is unplugged, playback moves to the default and goes on from the same place, and moves back when the chosen device returns. A chosen device that is connected but won't open, for example because another app holds it, isn't watched for: the default plays until the output is opened again, such as after a failure or a change in Preferences. Preferences can also turn gapless playback off, so each track plays out before the next one opens, which leaves a short gap. Preferences can also play tracks at their ReplayGain track or album gain (or album gain in order and track gain on shuffle), read from the tags other programs write (ReplayGain 1 and 2, and R128); a track without the chosen gain uses the other one. A pre-amp raises or lowers tagged tracks, and another lowers tracks without tags. A track is never raised past what its peak tag allows, past how it was recorded without one, or by more than 24 dB, so it doesn't clip beyond the slight overshoot resampling can add. A gain tag beyond ±64 dB, or a peak tag above 10, is taken as broken and not read. ReplayGain is off by default; a change, or new tags read by a rescan, is heard at once: the playing track is decoded again from where it is, as a seek does. Media keys and the system Now Playing display (MPRIS on Linux, Now Playing on macOS, the media overlay on Windows) are wired up.
 
 ## Prerequisites
@@ -167,7 +166,7 @@ A second Lune on the same library asks the running one, over a local socket, to 
 
 ## Benchmark the track list
 
-Generate a fake 100k-track library (no media files; the DB must be new or empty), then run the app's bench mode against it on a real display:
+Generate a fake 100k-track library (no media files; the DB must be new or empty, and not open in the app), then run the app's bench mode against it on a real display:
 
 ```sh
 cargo run --release -p lune-cli --features synthetic -- gen-library /tmp/lune-bench.db --tracks 100000
@@ -176,48 +175,13 @@ cargo run --release -p lune-app --bin lune -- --db /tmp/lune-bench.db --bench
 
 `--bench` scrolls the list for about 20 seconds (steady scrolling, fast flicks, then jumps like dragging the scroll bar), then the album grid for 5, prints the time to the first frame and to the filled list, frame-time statistics per phase, and memory, then quits. Don't touch the window while it runs. A "dropped" frame is one longer than 1.5 refresh intervals.
 
-## Play music with the CLI
-
-```sh
-cargo run -p lune-cli -- play a.flac b.flac c.m4a
-```
-
-The files play in order, gaplessly. Type a command and press Enter:
-
-| Key | Action | Key | Action |
-|---|---|---|---|
-| `p` | pause / resume | `n` | next track |
-| `b` | previous track | `s <sec>` | seek to `<sec>` |
-| `v <0-1>` | volume | `q` | quit |
-
-Without a sound card (dev container, CI), render somewhere else:
-
-```sh
-cargo run -p lune-cli -- play --capture out.wav a.flac b.flac   # write what would be played
-cargo run -p lune-cli -- play --null --fast a.flac b.flac       # decode only, as fast as possible
-```
-
-`--capture` refuses to overwrite an existing file. `--rate <hz>` sets the output rate for `--capture`/`--null` (default 48000). See `lune-cli play --help`.
-
-## Scan and query a library
+## The library
 
 Music files are only ever read. The app writes only its own database. Links inside a library folder aren't followed (a folder that is itself a link is), and files whose names aren't valid UTF-8 are skipped. In the app, **File → Files Not Added** lists what the scans left out (these, files whose tags couldn't be read, files in a codec Lune can't play, such as Opus or Speex in an `.ogg` file, and anything that couldn't be opened), each with the reason, and Preferences says how many there are.
 
-```sh
-cargo run -p lune-cli -- scan ~/Music          # incremental; re-run to pick up changes
-cargo run -p lune-cli -- query stats
-cargo run -p lune-cli -- query albums
-cargo run -p lune-cli -- query album <id>
-cargo run -p lune-cli -- query search <words..>
-```
+In the dev container, the host's `~/Test-Music` is mounted read-only at `/music`, so add `/music` as a library folder there.
 
-In the dev container, the host's `~/Test-Music` is mounted read-only at `/music`, so scan `/music` there. A scan (or `gen-library`) refuses a library the app has open; queries work either way.
-
-The database lives in the platform data directory (`~/.local/share/lune/` on Linux, `~/Library/Application Support/io.github.fritojay.Lune/` on macOS, `%APPDATA%\fritojay\Lune\data\` on Windows). On Windows, a folder named `data` beside the executable takes the place of all three platform folders (data, config, cache), as in the Windows zip. Use `--db <path>` before the command to keep a separate one while developing:
-
-```sh
-cargo run -p lune-cli -- --db /tmp/dev.sqlite3 scan ~/Music
-```
+The database lives in the platform data directory (`~/.local/share/lune/` on Linux, `~/Library/Application Support/io.github.fritojay.Lune/` on macOS, `%APPDATA%\fritojay\Lune\data\` on Windows). On Windows, a folder named `data` beside the executable takes the place of all three platform folders (data, config, cache), as in the Windows zip. Use the app's `--db <path>` to keep a separate one while developing (see [Run the desktop app](#run-the-desktop-app)).
 
 ## Package the app
 
@@ -272,7 +236,7 @@ The app icon is a placeholder: `packaging/icon/lune.svg`. After changing it, re-
 
 ## Logging
 
-Both binaries use `tracing`. Set `RUST_LOG`, for example `RUST_LOG=debug` or `RUST_LOG=lune_engine=trace`. The CLI defaults to `warn` and logs to stderr. The app logs warnings, errors, and panics unless `RUST_LOG` says otherwise, and Qt's own messages the same way, under the `qt` target with their Qt category (`RUST_LOG=qt=debug` shows Qt's debug messages and QML's `console.log`): to its console if it has one (a Windows release build doesn't), and always to `lune.log` in its data folder (`~/.local/share/lune/` on Linux, `data\lune.log` in the Windows zip), emptied at each launch. The About dialog shows the file's path. If that file can't be written (another running Lune has it, or the folder is read-only), the app logs to `lune.log` in its cache folder (`~/.cache/lune/` on Linux, `data\cache\lune.log` in the Windows zip). On Windows, if neither can be written (the zip was unzipped into a read-only folder), it logs to `lune.log` in the user's temp folder. Elsewhere it then logs to no file, since the temp folder may be shared with other users.
+Both binaries use `tracing`. Set `RUST_LOG`, for example `RUST_LOG=debug` or `RUST_LOG=lune_engine=trace`. `lune-cli` defaults to `warn` and logs to stderr. The app logs warnings, errors, and panics unless `RUST_LOG` says otherwise, and Qt's own messages the same way, under the `qt` target with their Qt category (`RUST_LOG=qt=debug` shows Qt's debug messages and QML's `console.log`): to its console if it has one (a Windows release build doesn't), and always to `lune.log` in its data folder (`~/.local/share/lune/` on Linux, `data\lune.log` in the Windows zip), emptied at each launch. The About dialog shows the file's path. If that file can't be written (another running Lune has it, or the folder is read-only), the app logs to `lune.log` in its cache folder (`~/.cache/lune/` on Linux, `data\cache\lune.log` in the Windows zip). On Windows, if neither can be written (the zip was unzipped into a read-only folder), it logs to `lune.log` in the user's temp folder. Elsewhere it then logs to no file, since the temp folder may be shared with other users.
 
 ## Running a subset of tests
 
