@@ -14,6 +14,7 @@ pub mod filters;
 pub mod left_out;
 pub mod library;
 pub mod list_model;
+pub mod logging;
 pub mod missing;
 pub mod player;
 pub mod playlists;

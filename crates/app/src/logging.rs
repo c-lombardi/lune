@@ -5,10 +5,13 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
+use cxx_qt_lib::{QMessageLogContext, QString, QtMsgType};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::fmt;
 use tracing_subscriber::prelude::*;
+
+use crate::qml::logging::ffi;
 
 /// False exactly where `windows_subsystem = "windows"` applies (main.rs).
 pub const HAS_CONSOLE: bool = !cfg!(all(windows, not(debug_assertions)));
@@ -21,7 +24,7 @@ pub fn log_path() -> Option<&'static Path> {
 }
 
 /// Warnings are logged too unless `RUST_LOG` says otherwise (it is awkward
-/// to set for a GUI app), and so are panics.
+/// to set for a GUI app), and so are panics and Qt's own messages.
 pub fn init() {
     let filter = EnvFilter::builder()
         .with_default_directive(LevelFilter::WARN.into())
@@ -43,6 +46,21 @@ pub fn init() {
             _ => tracing::error!("{info}"),
         }
     }));
+    ffi::install_qt_message_handler(log_qt_message);
+}
+
+/// Without this, a release build on Windows sends Qt's messages, such as the
+/// scene graph's when the GPU fails, only to the debugger.
+fn log_qt_message(msg_type: QtMsgType, context: &QMessageLogContext, message: &QString) {
+    let category = context.category().to_string_lossy();
+    match msg_type {
+        QtMsgType::QtDebugMsg => tracing::debug!(target: "qt", %category, "{message}"),
+        QtMsgType::QtInfoMsg => tracing::info!(target: "qt", %category, "{message}"),
+        QtMsgType::QtCriticalMsg | QtMsgType::QtFatalMsg => {
+            tracing::error!(target: "qt", %category, "{message}")
+        }
+        _ => tracing::warn!(target: "qt", %category, "{message}"),
+    }
 }
 
 /// The app's own log, then one in its cache folder for when the first can't

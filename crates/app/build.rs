@@ -45,6 +45,7 @@ fn main() -> std::io::Result<()> {
             "src/qml/left_out.rs",
             "src/qml/library.rs",
             "src/qml/list_model.rs",
+            "src/qml/logging.rs",
             "src/qml/missing.rs",
             "src/qml/player.rs",
             "src/qml/playlists.rs",
