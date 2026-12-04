@@ -29,7 +29,10 @@ fn main() -> std::io::Result<()> {
         .into_iter()
         .filter(|path| !is_singleton(path))
         .collect();
+    // The Rust models derive from QAbstractListModel, which QtQml exports.
+    // Without this, qmlls can't resolve their base type or the models.
     let module = QmlModule::new("com.lune.player")
+        .depend("QtQml")
         .qml_files(components)
         .qml_files(SINGLETONS.map(|path| QmlFile::from(path).singleton(true)));
     // Qt is found via `qmake`; the QMAKE env var picks which one (DEVELOPMENT.md).
