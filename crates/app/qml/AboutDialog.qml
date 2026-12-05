@@ -35,25 +35,6 @@ AppDialog {
             opacity: 0.7
         }
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            visible: Preferences.logFile !== ""
-            spacing: 4
-
-            Label {
-                text: qsTr("Log file")
-                font.bold: true
-            }
-            // Selectable, so it can be copied into a bug report.
-            TextField {
-                Layout.fillWidth: true
-                readOnly: true
-                selectByMouse: true
-                text: Preferences.logFile
-                Component.onCompleted: cursorPosition = 0
-            }
-        }
-
         Label {
             Layout.alignment: Qt.AlignHCenter
             Layout.bottomMargin: 12
@@ -65,26 +46,5 @@ AppDialog {
                 cursorShape: Qt.PointingHandCursor
             }
         }
-    }
-
-    Button {
-        id: copyLogPath
-        text: qsTr("Copy Log Path")
-        DialogButtonBox.buttonRole: DialogButtonBox.ActionRole
-        onClicked: {
-            Preferences.copyLogFile()
-            copied.show(qsTr("Log path copied"))
-        }
-    }
-    // Beside Close: the footer holds the standard buttons.
-    Component.onCompleted: {
-        if (Preferences.logFile !== "")
-            (footer as DialogButtonBox).addItem(copyLogPath)
-        else
-            copyLogPath.destroy()
-    }
-
-    Toast {
-        id: copied
     }
 }

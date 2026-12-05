@@ -165,3 +165,11 @@ fn an_empty_folder_list_in_the_file_prunes_to_no_folders() {
     let path = dir.write("config.toml", b"library_folders = []\n");
     assert_eq!(Store::load(path).startup_folders(), Some(Vec::new()));
 }
+
+#[test]
+fn the_log_or_why_it_cannot_be_shown() {
+    assert_eq!(log_or_error(Some(Ok("logged".to_owned()))), "logged");
+    let failed = log_or_error(Some(Err(std::io::Error::other("access denied"))));
+    assert!(failed.contains("access denied"), "{failed}");
+    assert_eq!(log_or_error(None), "This run has no log file.");
+}

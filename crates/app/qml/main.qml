@@ -47,7 +47,7 @@ ApplicationWindow {
                 onTriggered: settings.open()
             }
             Menu {
-                title: qsTr("&Library Errors")
+                title: qsTr("&Errors")
                 Action {
                     text: qsTr("&Unavailable Tracks (%1)…").arg(Library.missingCount)
                     onTriggered: unavailableList.open()
@@ -55,6 +55,10 @@ ApplicationWindow {
                 Action {
                     text: qsTr("Files &Not Added (%1)…").arg(Library.leftOutCount)
                     onTriggered: leftOutList.open()
+                }
+                Action {
+                    text: qsTr("&Log…")
+                    onTriggered: logView.open()
                 }
             }
             MenuSeparator {}
@@ -223,6 +227,12 @@ ApplicationWindow {
         id: leftOutList
         preferredWidth: 720
         preferredHeight: 560
+    }
+
+    LogDialog {
+        id: logView
+        preferredWidth: 800
+        preferredHeight: 600
     }
 
     PropertiesDialog {

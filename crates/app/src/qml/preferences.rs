@@ -103,5 +103,14 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "copyLogFile"]
         fn copy_log_file(self: &Preferences);
+
+        /// What this run has logged to `logFile` so far, or why it can't be read.
+        #[qinvokable]
+        #[cxx_name = "readLog"]
+        fn read_log(self: &Preferences) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "copyLog"]
+        fn copy_log(self: &Preferences);
     }
 }

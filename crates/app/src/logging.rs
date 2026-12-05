@@ -2,8 +2,9 @@
 //! bug report has the log even when the app was started from the desktop.
 
 use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 use cxx_qt_lib::{QMessageLogContext, QString, QtMsgType};
 use tracing_subscriber::EnvFilter;
@@ -16,11 +17,77 @@ use crate::qml::logging::ffi;
 /// False exactly where `windows_subsystem = "windows"` applies (main.rs).
 pub const HAS_CONSOLE: bool = !cfg!(all(windows, not(debug_assertions)));
 
-static LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
+struct LogFile {
+    path: PathBuf,
+    file: Mutex<File>,
+}
+
+impl LogFile {
+    fn lock(&self) -> MutexGuard<'_, File> {
+        self.file.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+static LOG: OnceLock<LogFile> = OnceLock::new();
 
 /// The log file this run writes, if one could be opened.
 pub fn log_path() -> Option<&'static Path> {
-    LOG_PATH.get().map(PathBuf::as_path)
+    LOG.get().map(|log| log.path.as_path())
+}
+
+const SHOWN_LINES: usize = 100;
+
+pub fn log_text() -> Option<io::Result<String>> {
+    LOG.get().map(|log| read_last_lines(&mut *log.lock()))
+}
+
+// Through the writing handle: Windows bars other handles from reading the file.
+fn read_last_lines(file: &mut (impl Read + Seek)) -> io::Result<String> {
+    let tail = read_tail(file);
+    file.seek(SeekFrom::End(0))?;
+    Ok(String::from_utf8_lossy(&tail?).into_owned())
+}
+
+/// Starts at the end and reads back until it has the shown lines.
+fn read_tail(file: &mut (impl Read + Seek)) -> io::Result<Vec<u8>> {
+    let len = file.seek(SeekFrom::End(0))?;
+    let mut size = 8 * 1024;
+    loop {
+        let start = len.saturating_sub(size);
+        file.seek(SeekFrom::Start(start))?;
+        let mut bytes = Vec::new();
+        file.by_ref().take(len - start).read_to_end(&mut bytes)?;
+        if let Some(from) = start_of_shown_lines(&bytes) {
+            return Ok(bytes.split_off(from));
+        }
+        if start == 0 {
+            return Ok(bytes);
+        }
+        size *= 2;
+    }
+}
+
+fn start_of_shown_lines(bytes: &[u8]) -> Option<usize> {
+    let body = bytes.strip_suffix(b"\n").unwrap_or(bytes);
+    let breaks = body
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, byte)| **byte == b'\n');
+    breaks.map(|(at, _)| at + 1).nth(SHOWN_LINES - 1)
+}
+
+/// One event's line, written while holding the log, so a read sees whole lines.
+struct LogWriter(MutexGuard<'static, File>);
+
+impl Write for LogWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
 }
 
 /// Warnings are logged too unless `RUST_LOG` says otherwise (it is awkward
@@ -29,9 +96,15 @@ pub fn init() {
     let filter = EnvFilter::builder()
         .with_default_directive(LevelFilter::WARN.into())
         .from_env_lossy();
-    let file = open_first(&log_paths()).map(|(path, file)| {
-        let _ = LOG_PATH.set(path);
-        fmt::layer().with_ansi(false).with_writer(Mutex::new(file))
+    let file = open_first(&log_paths()).and_then(|(path, file)| {
+        let file = Mutex::new(file);
+        LOG.set(LogFile { path, file }).ok()?;
+        let log = LOG.get()?;
+        Some(
+            fmt::layer()
+                .with_ansi(false)
+                .with_writer(move || LogWriter(log.lock())),
+        )
     });
     let console = HAS_CONSOLE.then(fmt::layer);
     tracing_subscriber::registry()
@@ -99,6 +172,7 @@ fn open_log(path: &Path) -> Option<File> {
     // Not truncated on open: another instance's log is only emptied once we
     // know it isn't in use.
     let file = std::fs::OpenOptions::new()
+        .read(true)
         .write(true)
         .create(true)
         .truncate(false)

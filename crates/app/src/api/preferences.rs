@@ -270,6 +270,27 @@ impl qobject::Preferences {
             clipboard::set_text(&self.log_file);
         }
     }
+
+    pub(crate) fn read_log(&self) -> QString {
+        QString::from(&log_or_error(crate::logging::log_text()))
+    }
+
+    pub(crate) fn copy_log(&self) {
+        clipboard::set_text(&self.read_log());
+    }
+}
+
+/// Logged only after the log is read: logging while reading it would wait
+/// on itself.
+fn log_or_error(text: Option<std::io::Result<String>>) -> String {
+    match text {
+        Some(Ok(text)) => text,
+        Some(Err(err)) => {
+            tracing::warn!(%err, "could not read the log file");
+            format!("The log file could not be read: {err}")
+        }
+        None => "This run has no log file.".to_owned(),
+    }
 }
 
 /// The outputs to choose from, as (device id, label), and which one is
