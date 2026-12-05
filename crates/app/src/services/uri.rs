@@ -1,5 +1,3 @@
-//! Percent-encoding for `file://` URIs.
-
 /// A `file://` URI for a path given as its bytes.
 pub fn file_uri(path: &[u8]) -> String {
     format!("file://{}", percent_encoded(path))

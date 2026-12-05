@@ -1,7 +1,6 @@
 import QtQuick
 import com.lune.player
 
-// A scrolling list of track rows that can be dragged to reorder.
 ScrollingList {
     // The row a dragged track would land before, or -1.
     property int dropRow: -1

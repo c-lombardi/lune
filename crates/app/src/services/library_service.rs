@@ -50,7 +50,6 @@ const PROBE_DEADLINE: Duration = Duration::from_secs(5);
 /// or a disk spinning up, can take seconds.
 pub const STALL_DEADLINE: Duration = Duration::from_secs(30);
 
-/// How often scan progress is sent, at most.
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 
 /// The longest the thread sleeps before checking the clock again. The wait is
@@ -180,7 +179,6 @@ pub struct Folder {
     pub scan: Option<FolderScan>,
 }
 
-/// How the folders are scanned at startup.
 #[derive(Debug, Clone, Copy)]
 pub struct StartupScan {
     pub mode: ScanMode,
@@ -286,7 +284,6 @@ impl LibraryService {
     }
 }
 
-/// A folder's watch, set up once per folder.
 enum Watching {
     /// Set up on a thread of its own, which sends a [`WatchSetup`] with
     /// this id. A setup whose id isn't its folder's is dropped.
@@ -302,7 +299,6 @@ enum Watching {
 /// can block for good.
 #[derive(Default)]
 struct Reach {
-    /// The probe running: its id, and when it started.
     probing: Option<(u64, Instant)>,
     /// When the last probe answered, and whether it found the folder.
     answered: Option<(Instant, bool)>,
@@ -461,7 +457,6 @@ impl Coordinator {
         }
     }
 
-    /// Queues the folders due their periodic rescan. Returns whether any were.
     fn queue_due_rescans(&mut self) -> bool {
         let now = (self.now)();
         let due: Vec<PathBuf> = self
@@ -889,7 +884,6 @@ impl Coordinator {
         (self.notify)(Update::LeftOut(Arc::clone(&self.left_out)));
     }
 
-    /// Sends `ids`, if any, as [`Update::Deleted`]. Returns whether there were.
     fn deleted(&self, ids: Vec<i64>) -> bool {
         if ids.is_empty() {
             return false;
@@ -1186,7 +1180,6 @@ impl Coordinator {
     }
 }
 
-/// A scan, run on a thread of its own.
 struct ScanThread {
     id: u64,
     scan: Scan,

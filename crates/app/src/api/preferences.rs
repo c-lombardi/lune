@@ -336,7 +336,6 @@ fn scroll_speed_from_qml(speed: i32) -> u32 {
     clamp_scroll_speed(u32::try_from(speed).unwrap_or(0))
 }
 
-/// The settings and the file they are saved in.
 pub struct Store {
     path: PathBuf,
     settings: Settings,

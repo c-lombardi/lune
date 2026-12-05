@@ -43,7 +43,6 @@ pub(super) fn stored_dirs(
     Ok(dirs)
 }
 
-/// Deletes the rows of `forget`, then stores `dirs`.
 pub(super) fn save_dirs(
     tx: &Transaction<'_>,
     forget: &[String],

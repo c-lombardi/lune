@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls
 import com.lune.player
 
-// A short message near the bottom of the window that goes away by itself.
 Popup {
     id: toast
     property alias text: message.text

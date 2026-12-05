@@ -62,7 +62,6 @@ struct Args {
     bench: bool,
 }
 
-/// What the config needs from the environment, read once at startup.
 struct Env {
     runtime_dir: Option<PathBuf>,
     flatpak_id: Option<String>,
@@ -126,7 +125,6 @@ fn instance_address(db_path: &Path, env: &Env) -> String {
     path.to_str().map_or(name, str::to_owned)
 }
 
-/// The config from this process's command line and environment.
 pub fn from_command_line(started: Instant) -> anyhow::Result<Config> {
     let args = match Args::try_parse() {
         Ok(args) => args,

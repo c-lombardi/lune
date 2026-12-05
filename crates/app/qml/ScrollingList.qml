@@ -2,7 +2,6 @@ import QtQuick
 import QtQuick.Controls
 import com.lune.player
 
-// A ListView with the app's scroll bar, wheel scrolling, and fling speed.
 ListView {
     id: list
     readonly property ListScrollBar scrollBar: bar

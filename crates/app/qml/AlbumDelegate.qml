@@ -25,13 +25,11 @@ Item {
     required property int playingIndex
 
     required property bool flat
-    // Tracks can be dragged to another row (only when `flat`).
     required property bool reorderable
     // The row a dragged track would land before, or -1.
     required property int dropRow
     required property int lastRow
     required property TrackSelection selection
-    // Columns.shown's.
     required property var shownColumns
     required property var columnWidths
     required property real gutter
@@ -39,7 +37,6 @@ Item {
     required property int tracksRight
 
     signal playRequested(int viewIndex)
-    // For `selection`'s rows.
     signal menuRequested()
     // `y` is in this delegate's coordinates.
     signal dragMoved(real y)

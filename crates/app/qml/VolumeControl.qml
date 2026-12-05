@@ -13,7 +13,6 @@ RowLayout {
             name: Player.muted ? "volume-muted" : Player.volume < 0.5 ? "volume-low" : "volume-high"
         }
         icon.color: palette.buttonText
-        // The first click shows the slider; clicking again while it shows mutes.
         onClicked: volumePopup.opened ? Player.toggleMute() : volumePopup.open()
 
         Popup {

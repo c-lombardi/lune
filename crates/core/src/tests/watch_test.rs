@@ -269,8 +269,7 @@ fn a_missing_folder_is_reported_and_the_rest_are_watched() {
 }
 
 // inotify refuses a folder it can't read; making one needs `std::os::unix`.
-// Root (as in the Linux CI container) reads it anyway, so there it checks
-// nothing.
+// Root reads it anyway, so run as root this checks nothing.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_folder_that_cant_be_watched_is_reported_as_given() {

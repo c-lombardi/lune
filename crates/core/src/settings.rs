@@ -13,7 +13,6 @@ const FOLDERS_KEY: &str = "library_folders";
 pub const SCROLL_SPEEDS: RangeInclusive<u32> = 1..=10;
 pub const DEFAULT_SCROLL_SPEED: u32 = 3;
 
-/// Whether the app is light or dark.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ColorScheme {
@@ -73,7 +72,6 @@ pub struct Settings {
     /// is on. Always within [`UNTAGGED_DB`](crate::UNTAGGED_DB), clamped on
     /// load.
     pub replaygain_untagged_db: f32,
-    /// How the library folders are scanned at launch.
     pub startup_scan: ScanMode,
     /// Makes the launch scan of a folder thorough when it hasn't had a
     /// thorough scan within [`THOROUGH_SCAN_EVERY`].

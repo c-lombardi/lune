@@ -154,12 +154,10 @@ impl qobject::QueueModel {
     }
 }
 
-/// For each cover, the rows of the queue `track_ids` showing it.
 fn cover_rows(catalog: Option<&Catalog>, track_ids: &[i64]) -> CoverRows {
     covers::rows_by_cover(track_ids.iter().map(|&id| catalog?.by_id(id)?.art_id))
 }
 
-/// The tracks among `missing` that are in the queue `track_ids`, by id.
 fn queued_missing(missing: &[MissingTrack], track_ids: &[i64]) -> HashMap<i64, MissingTrack> {
     if missing.is_empty() {
         return HashMap::new();

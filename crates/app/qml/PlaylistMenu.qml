@@ -5,7 +5,6 @@ import QtQuick.Controls
 import QtQuick.Dialogs
 import com.lune.player
 
-// What can be done with one playlist in the Playlists pane.
 Menu {
     id: playlistMenu
     property string playlistId
@@ -31,7 +30,6 @@ Menu {
     MenuItem {
         text: qsTr("Export…")
         onTriggered: {
-            // A suggested file name: the playlist's, without folder separators.
             const file = playlistMenu.name.replace(/[\/\\]/g, "-") + ".m3u8"
             exportDialog.createObject(playlistMenu.parent, {
                 playlistId: playlistMenu.playlistId,

@@ -13,11 +13,9 @@ const REOPEN_AT_MOST_EVERY: Duration = Duration::from_secs(30);
 /// whether it was playing (a paused one waits to be resumed).
 pub(super) type Resume = (EntryId, Duration, bool);
 
-/// When to open the output, and what the next one goes on from.
 #[derive(Debug, Default)]
 pub(super) struct Opening {
     running: bool,
-    /// The preferred device the running open uses.
     device: Option<String>,
     /// The last open asked for while one was running wants another device,
     /// so the running one is opened again.

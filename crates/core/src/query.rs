@@ -46,7 +46,6 @@ const LIST_TRACK_COLUMNS: [(&str, &str); 25] = [
     ("t.rg_album_peak", "rg_album_peak"),
 ];
 
-/// The `SELECT` list of [`LIST_TRACK_COLUMNS`].
 static LIST_TRACK_SELECT: LazyLock<String> = LazyLock::new(|| {
     LIST_TRACK_COLUMNS
         .map(|(expr, name)| format!("{expr} AS {name}"))

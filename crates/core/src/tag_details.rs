@@ -142,7 +142,6 @@ fn jpeg_size(data: &[u8]) -> Option<(u32, u32)> {
     }
 }
 
-/// Collects [`TagEntry`]s for one tag at a time.
 pub(crate) struct Entries {
     entries: Vec<TagEntry>,
 }

@@ -47,7 +47,6 @@ pub struct PlayerControllerRust {
     player: Option<Player>,
     closing: Vec<JoinHandle<()>>,
     opening: Opening,
-    /// The entry the engine last reported playing, and its playthrough.
     playing_entry: Option<EntryId>,
     playthrough: u64,
     cover_id: Option<i64>,
@@ -348,7 +347,6 @@ impl qobject::PlayerController {
             player.toggle_pause();
             return;
         }
-        // Stopped: continue the current track, or start the first one.
         let (entry, resume) = {
             let mut queue = session::lock_queue();
             if queue.current().is_none()
@@ -483,7 +481,7 @@ impl qobject::PlayerController {
         let Some(status) = status else {
             return;
         };
-        // A new playthrough of the same entry is it repeated.
+        // The same entry with a new playthrough is a repeat.
         if status.entry != self.playing_entry || status.playthrough != self.playthrough {
             if let (Some(stopped), None) = (self.playing_entry, status.entry) {
                 session::lock_queue().set_resume_position(SlotId(stopped.0), Duration::ZERO);
@@ -613,7 +611,6 @@ impl qobject::PlayerController {
         self.open_output(resume);
     }
 
-    /// See [`Opening::forget_resume`].
     fn forget_resume(mut self: Pin<&mut Self>) {
         if self.as_mut().rust_mut().opening.forget_resume() {
             set!(self, playing, playing_changed, false);

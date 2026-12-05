@@ -10,9 +10,6 @@ on:
 permissions:
   contents: read
 
-# Third-party actions are pinned to full commit SHAs (tag in the comment), as
-# in ci.yml.
-
 env:
   CARGO_TERM_COLOR: always
   QT_VERSION: "6.11.2"

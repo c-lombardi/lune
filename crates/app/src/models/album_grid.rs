@@ -88,7 +88,6 @@ pub struct AlbumGridModelRust {
     pub(crate) open_album_id: i64,
     /// The open album, of the view's albums.
     open: Option<usize>,
-    /// The track the tiles mark as playing.
     playing: Option<i64>,
 }
 
@@ -270,7 +269,6 @@ fn album_id(catalog: &Catalog, view: &View, album: usize) -> Option<i64> {
     Some(catalog.track(first)?.album_id)
 }
 
-/// Where album `album_id` is in `view`'s albums.
 fn album_index(catalog: Option<&Catalog>, view: &View, album_id: i64) -> Option<usize> {
     let catalog = catalog?;
     (0..view.albums.len()).find(|&album| self::album_id(catalog, view, album) == Some(album_id))
@@ -305,13 +303,11 @@ fn row_holding(row: usize, old_columns: usize, new_columns: usize) -> usize {
     row.saturating_mul(old_columns) / new_columns.max(1)
 }
 
-/// The albums in grid row `row` of `albums` albums laid out `columns` to a row.
 fn grid_row(albums: usize, columns: usize, row: usize) -> Option<GridRow> {
     let start = row.checked_mul(columns)?;
     (start < albums).then(|| start..albums.min(start + columns))
 }
 
-/// For each cover in `view`, the grid rows that show it.
 fn grid_cover_rows(catalog: &Catalog, view: &View, columns: usize) -> CoverRows {
     let mut rows = covers::rows_by_cover(
         (0..view.albums.len()).map(|album| albums::album_cover(catalog, view, album)),

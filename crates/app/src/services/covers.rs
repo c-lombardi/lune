@@ -44,7 +44,6 @@ struct State {
 }
 
 impl Covers {
-    /// Starts `workers` threads; each calls `make` to produce a thumbnail.
     pub fn start<M>(workers: usize, make: impl Fn() -> M + Send + Sync + 'static) -> Arc<Self>
     where
         M: FnMut(i64) -> Option<PathBuf>,
@@ -155,7 +154,6 @@ pub fn rows_by_cover(covers: impl IntoIterator<Item = Option<i64>>) -> CoverRows
     rows
 }
 
-/// Calls `ready` on `qt_thread`'s object with each finished cover id.
 pub fn on_ready<T: Threading + 'static>(qt_thread: CxxQtThread<T>, ready: fn(Pin<&mut T>, i64)) {
     covers().subscribe(move |art_id| {
         // An error means the object is gone (the app is quitting).
@@ -163,7 +161,6 @@ pub fn on_ready<T: Threading + 'static>(qt_thread: CxxQtThread<T>, ready: fn(Pin
     });
 }
 
-/// Updates `role` of the rows `rows` gives for each finished cover.
 pub fn update_rows_on_ready<T>(qt_thread: CxxQtThread<T>, rows: fn(&T) -> &CoverRows, role: i32)
 where
     T: Threading + Upcast<QAbstractListModel> + 'static,

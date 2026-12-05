@@ -145,8 +145,6 @@ impl Writes {
     }
 }
 
-/// Writes what `writes` receives to `library` on a thread of its own,
-/// answering on `jobs`.
 pub fn spawn(library: Library, writes: Writes, jobs: Sender<Job>) {
     let closed = CloseOnExit {
         writes: writes.clone(),

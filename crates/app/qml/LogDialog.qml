@@ -9,7 +9,6 @@ AppDialog {
     modal: true
     standardButtons: Dialog.Close
 
-    // Read each time it opens, ending at the newest line.
     onAboutToShow: {
         log.text = Preferences.readLog()
         log.cursorPosition = log.length

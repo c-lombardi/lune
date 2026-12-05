@@ -26,9 +26,6 @@ use crate::db::unix_ns;
 use crate::tags::{READER_VERSION, TrackMeta, read_track_meta};
 use crate::{CoreError, Result};
 
-/// Scans `root` and brings the DB in line with it. Only files under `root` are
-/// added, updated, or marked missing.
-///
 /// Work is committed as it goes, so a scan that stops early keeps it: tags
 /// already read aren't read again, and directories whose files were all
 /// saved are skipped by the next quick scan. A directory's stored mtime is
@@ -70,8 +67,6 @@ pub(crate) fn scan_until(
     })
 }
 
-/// [`scan_until`] that reads `conn`, which may be read-only, and hands its
-/// writes to `write` in order, for [`apply`] on the connection that writes.
 pub(crate) fn scan_to(
     conn: &Connection,
     root: &Path,

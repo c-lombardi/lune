@@ -278,7 +278,6 @@ impl qobject::FilterModel {
         self.show_view(view, true);
     }
 
-    /// Shows `state` in the properties and to `session::browse`.
     fn show_state(mut self: Pin<&mut Self>) {
         let state = self.state.clone();
         if let Source::Playlist { id: Some(id) } = state.source {

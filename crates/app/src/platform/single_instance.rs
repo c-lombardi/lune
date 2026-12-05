@@ -11,7 +11,6 @@ pub fn bring_running_forward(address: &str, token: &str) -> bool {
     ffi::send_to_running(&QString::from(address), &QString::from(token))
 }
 
-/// Takes requests from later launches at `address`.
 pub fn listen(address: &str) {
     let error = ffi::listen(&QString::from(address));
     if error.is_empty() {

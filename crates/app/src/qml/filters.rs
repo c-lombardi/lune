@@ -1,6 +1,3 @@
-//! The bridge to Qt for [`crate::models::filters`]: the properties, signals,
-//! and methods QML sees.
-
 #![expect(
     unsafe_code,
     reason = "the CXX-Qt bridge below generates its FFI glue as unsafe code"
@@ -33,9 +30,7 @@ pub mod qobject {
         #[qproperty(i32, current_row, cxx_name = "currentRow", READ, NOTIFY)]
         #[qproperty(QString, title, READ, NOTIFY)]
         #[qproperty(i32, track_count, cxx_name = "trackCount", READ, NOTIFY)]
-        /// The sort menu's items; see `sort_menu::menu_variant`.
         #[qproperty(QVariant, sort_menu, cxx_name = "sortMenu", READ, NOTIFY)]
-        /// The column headings; see `sort_menu::headings_variant`.
         #[qproperty(QVariant, sort_headings, cxx_name = "sortHeadings", READ, NOTIFY)]
         /// `SourcesModel`'s `kind` of the source.
         #[qproperty(QString, source_kind, cxx_name = "sourceKind", READ, NOTIFY)]
@@ -96,7 +91,6 @@ pub mod qobject {
         #[cxx_name = "sortBy"]
         fn sort_by(self: Pin<&mut FilterModel>, column: &QString);
 
-        /// A pick from the sort menu; see `menu_choice`.
         #[qinvokable]
         #[cxx_name = "setSort"]
         fn set_sort(self: Pin<&mut FilterModel>, column: &QString, descending: bool);

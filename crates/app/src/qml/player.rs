@@ -1,6 +1,3 @@
-//! The bridge to Qt for [`crate::api::player`]: the properties, signals, and
-//! methods QML sees.
-
 #![expect(
     unsafe_code,
     reason = "the CXX-Qt bridge below generates its FFI glue as unsafe code"
@@ -116,7 +113,6 @@ pub mod qobject {
         #[qinvokable]
         fn seek(self: Pin<&mut PlayerController>, seconds: f64);
 
-        /// Seeks relative to the current position.
         #[qinvokable]
         #[cxx_name = "seekBy"]
         fn seek_by(self: Pin<&mut PlayerController>, seconds: f64);

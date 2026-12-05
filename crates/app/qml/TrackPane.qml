@@ -4,8 +4,6 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import com.lune.player
 
-// The selected value's tracks, grouped by album: a list, or a grid of covers
-// where clicking one opens that album's tracks.
 ColumnLayout {
     id: trackPane
     // The tracks' cells: under the headings in the list, inside the open
@@ -59,7 +57,6 @@ ColumnLayout {
 
     AlbumListModel {
         id: albums
-        // A rescan keeps the list where it was.
         onModelAboutToBeReset: if (albumList.model) albumList.keepPosition()
         onRefreshed: reset => {
             trackSelection.clear()
@@ -98,7 +95,6 @@ ColumnLayout {
         }
     }
 
-    // The view narrowed to the open album.
     AlbumListModel {
         id: openAlbum
         oneAlbum: true
@@ -127,7 +123,6 @@ ColumnLayout {
         id: folderDialog
     }
 
-    // The selected tracks, as rows of the view.
     TrackSelection {
         id: trackSelection
     }

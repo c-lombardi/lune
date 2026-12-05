@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 
-// Asks before an action. Made with createObject, and gone once closed.
+// Made with createObject, and gone once closed.
 AppDialog {
     id: confirm
     required property string text

@@ -18,7 +18,6 @@ pub struct Library {
 }
 
 impl Library {
-    /// Opens (creating and migrating if needed) the library database at `path`.
     pub fn open(path: &Path) -> Result<Self> {
         Ok(Self {
             conn: db::open(path)?,

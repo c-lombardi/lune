@@ -210,7 +210,6 @@ pub(crate) fn save_items(tx: &Transaction, id: ListId, track_ids: &[i64]) -> Res
     }
 }
 
-/// Each stored item of list `id` as its position and track id, in order.
 fn stored_items(tx: &Transaction, id: ListId) -> Result<Vec<(i64, i64)>> {
     let mut stmt = tx.prepare_cached(
         "SELECT position, track_id FROM list_items WHERE list_id = :list_id ORDER BY position",

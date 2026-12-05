@@ -26,12 +26,8 @@ pub struct FolderScan {
     pub thorough_took_ms: Option<i64>,
 }
 
-/// Forgets the scans of folders not in `folders`, then removes the tracks
-/// under none of `roots` (each folder as configured and with links
-/// resolved), and takes them out of the playlists. Returns their ids, or
-/// `None` for no `roots`, as when a folder can't be resolved (e.g. an
-/// unmounted drive): its tracks can't be told apart then, so nothing is
-/// removed.
+/// Without `roots` (a folder couldn't be resolved, e.g. an unmounted drive)
+/// its tracks can't be told apart from the others', so nothing is removed.
 pub(crate) fn prune(
     conn: &mut Connection,
     folders: &[PathBuf],
@@ -169,7 +165,6 @@ pub(crate) fn record_folder_scan(
     Ok(())
 }
 
-/// Deletes the scan times of folders not in `folders`.
 fn forget_folder_scans(conn: &Connection, folders: &[PathBuf]) -> Result<()> {
     let keep: HashSet<&str> = folders.iter().filter_map(|f| f.to_str()).collect();
     let mut stmt = conn.prepare("SELECT path FROM folder_scans")?;
@@ -210,9 +205,6 @@ pub(crate) fn folder_scans(
     Ok(scans)
 }
 
-/// Deletes the missing tracks in `ids`, or every missing track for `None`,
-/// and takes them out of the playlists. Tracks that are present are never
-/// deleted. Returns the ids of those that were.
 pub(crate) fn forget_missing(conn: &mut Connection, ids: Option<&[i64]>) -> Result<Vec<i64>> {
     let tx = conn.transaction()?;
     let mut deleted: Vec<(i64, i64, Option<i64>)> = Vec::new();

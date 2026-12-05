@@ -202,8 +202,6 @@ ColumnLayout {
         }
     }
 
-    // The playing track's cover, as large as the pane allows while leaving
-    // the filter list at least half the height.
     CoverArt {
         visible: Player.hasTrack
         readonly property real side: Math.min(parent.width - 12, parent.height / 2)

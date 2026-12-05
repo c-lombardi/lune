@@ -3,7 +3,6 @@ use std::time::Duration;
 
 use super::*;
 
-/// Runs `wait` on another thread, which sends its answer.
 fn waiting(gate: &'static Gate) -> mpsc::Receiver<bool> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {

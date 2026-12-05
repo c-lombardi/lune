@@ -197,8 +197,7 @@ impl qobject::LibraryManager {
 }
 
 /// The tracks, present or missing, that removing `folder` from `folders`
-/// deletes: those under none of the others, as the library thread's prune
-/// decides.
+/// deletes: those under none of the others. Must match what the prune removes.
 fn removed_with_folder(
     folder: &Path,
     folders: &[PathBuf],

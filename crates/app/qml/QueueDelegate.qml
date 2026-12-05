@@ -23,7 +23,6 @@ Rectangle {
     readonly property color textColor: selected ? palette.highlightedText : palette.text
 
     signal playRequested()
-    // For `selection`'s rows.
     signal menuRequested()
     // `y` is in this row's coordinates.
     signal dragMoved(real y)

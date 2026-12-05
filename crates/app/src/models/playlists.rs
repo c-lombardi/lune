@@ -310,7 +310,6 @@ fn export_message(target: &Path, tracks: usize, left_out: usize) -> String {
     )
 }
 
-/// What an import does: make a playlist, or nothing, and what it tells the user.
 #[derive(Debug, PartialEq, Eq)]
 enum Imported {
     Nothing(String),
@@ -372,7 +371,6 @@ fn names_another_machine(path: &Path) -> bool {
     cfg!(windows) && text.starts_with(separator) && text[1..].starts_with(separator)
 }
 
-/// A playlist file's name without its extension.
 fn imported_name(file: &Path) -> String {
     file.file_stem()
         .map(|stem| stem.to_string_lossy().trim().to_owned())

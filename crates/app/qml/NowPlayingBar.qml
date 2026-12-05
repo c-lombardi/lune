@@ -7,7 +7,6 @@ import com.lune.player
 Pane {
     id: nowPlayingBar
     required property bool queueShown
-    // Room for the centered transport with the side controls beside it.
     readonly property real minimumWidth: transport.implicitWidth + 2 * (sideControls.implicitWidth + 8) + 16
 
     signal queueToggled(bool shown)
@@ -195,7 +194,6 @@ Pane {
                 from: 0
                 to: Math.max(Player.duration, 0.001)
                 enabled: Player.hasTrack
-                // Follows the player except while dragged; seeks on release.
                 Binding on value {
                     when: !seekBar.pressed
                     value: Player.position

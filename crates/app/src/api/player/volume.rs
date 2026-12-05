@@ -1,5 +1,3 @@
-//! The player's volume: a level and whether it is muted.
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Volume {
     pub(super) level: f64,

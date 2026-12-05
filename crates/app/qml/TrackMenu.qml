@@ -8,8 +8,7 @@ import com.lune.player
 // first row.
 Menu {
     id: trackMenu
-    // The list the rows are in: "view" (the main pane) or "queue", as
-    // Selection::new in player.rs reads it.
+    // The list the rows are in: "view" (the main pane) or "queue".
     required property string source
     // Ascending.
     property list<int> rows

@@ -1,12 +1,6 @@
 //! REVIEW RULE: everything reachable from [`Renderer::render`] runs on the
 //! realtime audio thread. It must not allocate, lock, block, do I/O, or log.
 //! It only reads from lock-free SPSC rings (rtrb) and touches atomics.
-//!
-//! Frames are counted on one timeline shared with the decoder thread: frame
-//! `n` is the `n`-th frame ever pushed into the ring. The decoder records
-//! where each track starts on that timeline; the renderer counts how many
-//! frames it has consumed. Together these give the playing track and its
-//! position from frames actually handed to the device, not frames decoded.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -125,7 +119,6 @@ impl Renderer {
 
     /// Fills `out` (interleaved, device channel count) from the ring and
     /// returns how many frames came from the ring; the rest is silence.
-    /// Realtime-safe: no allocation, locks, I/O, or logging.
     pub fn render(&mut self, out: &mut [f32]) -> usize {
         self.apply_discards();
 

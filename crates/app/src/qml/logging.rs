@@ -1,5 +1,3 @@
-//! The bridge to Qt for [`crate::logging`]: the C++ it calls.
-
 #![expect(
     unsafe_code,
     reason = "the CXX-Qt bridge below generates its FFI glue as unsafe code"

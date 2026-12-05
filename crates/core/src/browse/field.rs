@@ -17,12 +17,10 @@ pub fn file_type(codec: &str) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     AlbumArtist,
-    /// The track artist.
     Artist,
     Album,
     /// The album's max year.
     Year,
-    /// The track genre.
     Genre,
     FileType,
 }
@@ -84,7 +82,6 @@ impl Field {
         }
     }
 
-    /// The label shown for a value whose tag is missing.
     pub fn missing(self) -> &'static str {
         self.def().missing
     }

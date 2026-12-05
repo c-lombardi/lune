@@ -19,7 +19,6 @@ Item {
     signal playRequested(int viewIndex)
     signal menuRequested(int start, int tracks)
 
-    // One of its tracks is playing.
     required property bool nowPlaying
 
     Rectangle {

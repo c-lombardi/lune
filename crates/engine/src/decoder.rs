@@ -341,7 +341,6 @@ impl Decoder {
         true
     }
 
-    /// The entry being heard, its position, and its playthrough.
     fn playing(&self) -> Option<Playing> {
         let consumed = self.shared.consumed.load(Ordering::Acquire);
         let timeline = lock(&self.timeline);

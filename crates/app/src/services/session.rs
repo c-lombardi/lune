@@ -38,21 +38,13 @@ pub enum Change {
     /// [`forget_tracks`] took tracks out of the queue: the player tells the
     /// engine and saves it, as after its own edits.
     QueueForgot,
-    /// Playback of a track started.
     Played,
-    /// [`browse`] changed.
     Browse,
-    /// [`hidden_columns`] changed.
     Columns,
-    /// The user chose another audio output.
     OutputDevice,
-    /// The user turned gapless playback on or off.
     Gapless,
-    /// The user changed a ReplayGain setting.
     ReplayGain,
-    /// [`has_folders`] changed.
     Folders,
-    /// [`now_playing`] changed.
     NowPlaying,
 }
 
@@ -89,7 +81,6 @@ pub fn set_catalog(catalog: Catalog) {
     notify(Change::Catalog);
 }
 
-/// The tracks whose files are missing.
 pub fn missing() -> Rc<Vec<MissingTrack>> {
     UI.with_borrow(|ui| Rc::clone(&ui.missing))
 }
@@ -198,7 +189,6 @@ pub struct Listed {
     /// How many of the tracks are in a playlist, and in how many playlists.
     pub in_playlists: usize,
     pub playlists: usize,
-    /// How many of the tracks are in the queue.
     pub queued: usize,
 }
 
@@ -521,7 +511,6 @@ impl PlayQueue for EngineQueue {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Save {
-    /// The queue's contents changed.
     Queue,
     /// Only the current item, shuffle, or repeat changed.
     Cursor,

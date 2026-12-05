@@ -20,9 +20,6 @@ const JPEG_QUALITY: u8 = 85;
 /// changed since the last scan, so the first file may no longer have it.
 const CANDIDATES: u32 = 5;
 
-/// The cached thumbnail of cover `art_id`, at most `size` pixels on its
-/// longer side, made now if it isn't cached yet. `None` when the cover is
-/// unknown or no track file still has it.
 pub(crate) fn thumbnail(
     conn: &Connection,
     art_id: i64,
@@ -87,9 +84,7 @@ fn thumbnail_with(
     Ok(None)
 }
 
-/// Deletes the thumbnails in `dir` (any size) of covers no longer in the
-/// library. Only files named the way [`thumbnail`] names them are touched.
-/// Returns how many were deleted.
+/// Only files named the way [`thumbnail`] names them are touched.
 pub(crate) fn prune_thumbnails(conn: &Connection, dir: &Path) -> Result<usize> {
     let io_err = |source| CoreError::Io {
         path: dir.to_path_buf(),

@@ -319,9 +319,8 @@ pub fn open_in_memory() -> Result<Connection> {
     Ok(conn)
 }
 
-/// Opens a database [`open`] has already created and migrated, as it is
-/// and read-only: it is neither created, switched to WAL (which lasts in the
-/// file), nor migrated, and a schema other than the latest is an error.
+/// Unlike [`open`], never switches the file to WAL, which lasts in the file,
+/// and a schema other than the latest is an error.
 pub(crate) fn open_read_only(path: &Path) -> Result<Connection> {
     // `Connection::open`'s flags, without SQLITE_OPEN_CREATE.
     let conn = Connection::open_with_flags(

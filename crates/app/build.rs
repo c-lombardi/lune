@@ -2,8 +2,6 @@ use std::path::{Path, PathBuf};
 
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 
-/// The files in `dir` ending in `.extension`, sorted.
-///
 /// Joined with `/` on every platform: cxx-qt writes these paths into the
 /// qmldir as given, and a `\` there gives each QML file a URL that relative
 /// paths such as `icons/lune.png` don't resolve against.
@@ -35,7 +33,6 @@ fn main() -> std::io::Result<()> {
         .depend("QtQml")
         .qml_files(components)
         .qml_files(SINGLETONS.map(|path| QmlFile::from(path).singleton(true)));
-    // Qt is found via `qmake`; the QMAKE env var picks which one (DEVELOPMENT.md).
     CxxQtBuilder::new_qml_module(module)
         .files([
             "src/qml/album_grid.rs",

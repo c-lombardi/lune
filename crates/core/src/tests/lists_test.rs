@@ -13,7 +13,6 @@ fn save(conn: &mut Connection, id: ListId, track_ids: &[i64]) {
     tx.commit().unwrap();
 }
 
-/// Each stored item of list `id` as its position and track id, in order.
 fn stored(conn: &Connection, id: ListId) -> Vec<(i64, i64)> {
     conn.prepare("SELECT position, track_id FROM list_items WHERE list_id = ?1 ORDER BY position")
         .unwrap()

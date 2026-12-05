@@ -1,6 +1,3 @@
-//! The bridge to Qt for [`crate::models::missing`]: the properties, signals,
-//! and methods QML sees.
-
 #![expect(
     unsafe_code,
     reason = "the CXX-Qt bridge below generates its FFI glue as unsafe code"

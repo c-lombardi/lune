@@ -79,7 +79,6 @@ pub enum LeftOutReason {
     Tags(String),
     /// An audio file that is a link, which the walk doesn't follow.
     Link,
-    /// An audio file whose name isn't valid UTF-8.
     NonUtf8Name,
     /// A file, directory, or entry that couldn't be opened or read, for this
     /// reason. Tracks in or under it are kept as they are rather than marked

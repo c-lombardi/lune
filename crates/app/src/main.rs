@@ -18,7 +18,6 @@ use std::time::Instant;
 use anyhow::bail;
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 
-/// Locations inside the QML module compiled by `build.rs`.
 const MAIN_QML: &str = "qrc:/qt/qml/com/lune/player/qml/main.qml";
 
 pub use config::config;

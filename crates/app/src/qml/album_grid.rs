@@ -1,6 +1,3 @@
-//! The bridge to Qt for [`crate::models::album_grid`]: the properties, signals,
-//! and methods QML sees.
-
 #![expect(
     unsafe_code,
     reason = "the CXX-Qt bridge below generates its FFI glue as unsafe code"
@@ -47,7 +44,6 @@ pub mod qobject {
 
         fn set_active(self: Pin<&mut AlbumGridModel>, active: bool);
 
-        /// Opens album `album_id`, or closes it if it is open.
         #[qinvokable]
         #[cxx_name = "toggleAlbum"]
         fn toggle_album(self: Pin<&mut AlbumGridModel>, album_id: i64);

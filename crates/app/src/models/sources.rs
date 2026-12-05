@@ -101,7 +101,6 @@ fn shows(tab: Shown, current: Shown) -> bool {
     }
 }
 
-/// The rows whose `current` differs between `old` and `new`.
 fn changed_rows(old: &[Source], new: &[Source]) -> Vec<i32> {
     (0..)
         .zip(old.iter().zip(new))

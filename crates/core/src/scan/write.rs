@@ -36,7 +36,6 @@ pub(crate) struct FoundFile {
     pub(crate) known: bool,
 }
 
-/// Reads the tags of `files` and hands them to `write` in batches.
 pub(super) fn read_and_write(
     files: Vec<FoundFile>,
     reader: &(impl Fn(&Path) -> Result<TrackMeta> + Sync),
@@ -158,7 +157,6 @@ impl Batch {
     }
 }
 
-/// Saves the tracks read and deletes the known ones found unplayable.
 pub(super) fn save_read(
     tx: &Transaction<'_>,
     tracks: &[(FoundFile, TrackMeta)],

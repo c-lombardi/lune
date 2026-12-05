@@ -1,6 +1,3 @@
-//! The bridge to Qt for [`crate::api::library`]: the properties, signals, and
-//! methods QML sees.
-
 #![expect(
     unsafe_code,
     reason = "the CXX-Qt bridge below generates its FFI glue as unsafe code"
@@ -65,7 +62,6 @@ pub mod qobject {
         #[qinvokable]
         fn rescan(self: Pin<&mut LibraryManager>);
 
-        /// Deletes the unavailable track `id` from the library.
         #[qinvokable]
         #[cxx_name = "forgetMissing"]
         fn forget_missing(self: Pin<&mut LibraryManager>, id: i64);

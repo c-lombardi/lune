@@ -67,7 +67,6 @@ impl Album<'_> {
         self.part.start == self.range.start
     }
 
-    /// Which of the tracks shown is playing, if one is.
     pub fn playing_index(&self) -> Option<usize> {
         let playing = self.playing?;
         self.shown().iter().position(|t| t.id == playing)
@@ -125,7 +124,6 @@ pub struct AlbumListModelRust {
     rows: Vec<Row>,
     /// The rows showing each cover, so a finished cover doesn't scan every album.
     cover_rows: CoverRows,
-    /// The track the rows mark as playing.
     playing: Option<i64>,
     shown_columns: Vec<SortColumn>,
 }
@@ -275,7 +273,6 @@ fn row_at<'a>(
     })
 }
 
-/// The `rows` that show any of tracks `ids`.
 pub fn rows_showing(catalog: Option<&Catalog>, view: &View, rows: &[Row], ids: &[i64]) -> Vec<i32> {
     (0..)
         .zip(rows)
@@ -284,14 +281,12 @@ pub fn rows_showing(catalog: Option<&Catalog>, view: &View, rows: &[Row], ids: &
         .collect()
 }
 
-/// The albums of `view` that hold any of tracks `ids`.
 pub fn albums_showing(catalog: Option<&Catalog>, view: &View, ids: &[i64]) -> Vec<usize> {
     (0..view.albums.len())
         .filter(|&album| shows(catalog, view, &view.albums[album], ids))
         .collect()
 }
 
-/// Whether the view's `tracks` hold any of tracks `ids`.
 fn shows(catalog: Option<&Catalog>, view: &View, tracks: &Range<usize>, ids: &[i64]) -> bool {
     let (Some(catalog), Some(tracks)) = (catalog, view.tracks.get(tracks.clone())) else {
         return false;

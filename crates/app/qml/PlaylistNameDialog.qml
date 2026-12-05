@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 
-// Asks for a playlist's name. Made with createObject, and gone once closed.
+// Made with createObject, and gone once closed.
 AppDialog {
     id: nameDialog
     property alias name: field.text

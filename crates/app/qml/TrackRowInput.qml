@@ -1,8 +1,7 @@
 import QtQuick
 import com.lune.player
 
-// What a track row does with the mouse: select, play, open the menu, and
-// drag to reorder. Fills the row; declare it after the row's content.
+// Fills the row; declare it after the row's content.
 Item {
     id: input
     required property int row
@@ -14,7 +13,6 @@ Item {
     readonly property bool hovered: area.containsMouse
 
     signal playRequested()
-    // For `selection`'s rows.
     signal menuRequested()
     // `y` is in this item's coordinates.
     signal dragMoved(real y)

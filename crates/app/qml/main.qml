@@ -251,15 +251,13 @@ ApplicationWindow {
             onDismissed: Library.clearError()
         }
 
-        // The settings could not be saved.
         ErrorBanner {
             Layout.fillWidth: true
             message: Preferences.error
             onDismissed: Preferences.clearError()
         }
 
-        // Quick filters: picks which grouping the filter pane lists. Scrolls
-        // sideways when the window is too narrow for every tab.
+        // Scrolls sideways when the window is too narrow for every tab.
         Flickable {
             Layout.fillWidth: true
             Layout.leftMargin: 6

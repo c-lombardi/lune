@@ -182,8 +182,8 @@ fn a_file_whose_name_isnt_utf8_is_left_out_by_its_path() {
     );
 }
 
-// Taking away read permission needs `std::os::unix`. Root (as in the Linux
-// CI container) reads the folder anyway, so there it checks nothing.
+// Taking away read permission needs `std::os::unix`. Root reads the folder
+// anyway, so run as root this checks nothing.
 #[cfg(unix)]
 #[test]
 fn a_folder_that_cant_be_listed_is_left_out_with_why() {

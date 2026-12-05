@@ -30,7 +30,6 @@ impl LogFile {
 
 static LOG: OnceLock<LogFile> = OnceLock::new();
 
-/// The log file this run writes, if one could be opened.
 pub fn log_path() -> Option<&'static Path> {
     LOG.get().map(|log| log.path.as_path())
 }
@@ -48,7 +47,6 @@ fn read_last_lines(file: &mut (impl Read + Seek)) -> io::Result<String> {
     Ok(String::from_utf8_lossy(&tail?).into_owned())
 }
 
-/// Starts at the end and reads back until it has the shown lines.
 fn read_tail(file: &mut (impl Read + Seek)) -> io::Result<Vec<u8>> {
     let len = file.seek(SeekFrom::End(0))?;
     let mut size = 8 * 1024;

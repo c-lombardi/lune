@@ -4,8 +4,6 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import com.lune.player
 
-// Everything the library knows about one track: its file, audio, every tag,
-// and its pictures. Opens when TrackProperties is asked for a track.
 AppDialog {
     id: properties
     title: qsTr("Properties")

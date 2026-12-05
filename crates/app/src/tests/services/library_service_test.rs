@@ -1237,8 +1237,7 @@ fn a_folder_unavailable_at_startup_is_watched_once_it_is_scanned() {
 }
 
 // inotify refuses a folder it can't read; making one needs `std::os::unix`.
-// Root (as in the Linux CI container) reads it anyway, so there it checks
-// nothing.
+// Root reads it anyway, so run as root this checks nothing.
 #[cfg(target_os = "linux")]
 /// With a thorough scan on record the startup scan is quick, and without one
 /// it is thorough: either way it is one scan.

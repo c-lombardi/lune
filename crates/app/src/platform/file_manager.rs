@@ -136,8 +136,6 @@ mod linux {
 
     pub type Step<'a> = (&'a str, &'a dyn Fn() -> io::Result<()>);
 
-    /// Runs `steps` in order until one works; the last one's error if none
-    /// does.
     pub fn first_that_works(steps: &[Step]) -> io::Result<()> {
         let mut last = io::Error::other("there is no way to show it");
         for (name, step) in steps {
@@ -239,9 +237,8 @@ mod linux {
         }
     }
 
-    /// Taking the call only means the portal will try, so the next way is
-    /// tried only if it answers that it failed. Dismissed by the user (1)
-    /// and no answer count as asked, as in [`asked`].
+    /// Taking the call only means the portal will try, so the next way is tried
+    /// only if it answers that it failed: a dismissal (1) or no answer isn't one.
     pub fn answered(response: Option<u32>) -> io::Result<()> {
         match response {
             None | Some(0 | 1) => Ok(()),

@@ -10,7 +10,6 @@ use crate::{CoreError, Result};
 /// a music file.
 const EXTENSIONS: [&str; 2] = ["m3u8", "m3u"];
 
-/// One track to write.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry<'a> {
     pub path: &'a Path,
@@ -75,7 +74,6 @@ fn is_playlist_file(path: &Path) -> bool {
         .is_some_and(|ext| EXTENSIONS.iter().any(|e| ext.eq_ignore_ascii_case(e)))
 }
 
-/// The paths the playlist file `file` lists, in order.
 pub fn read(file: &Path) -> Result<Vec<PathBuf>> {
     let bytes = std::fs::read(file).map_err(|source| CoreError::Io {
         path: file.to_path_buf(),
