@@ -46,13 +46,16 @@ ApplicationWindow {
                 shortcut: StandardKey.Preferences
                 onTriggered: settings.open()
             }
-            Action {
-                text: qsTr("&Unavailable Tracks (%1)…").arg(Library.missingCount)
-                onTriggered: unavailableList.open()
-            }
-            Action {
-                text: qsTr("Files &Not Added (%1)…").arg(Library.leftOutCount)
-                onTriggered: leftOutList.open()
+            Menu {
+                title: qsTr("&Library Errors")
+                Action {
+                    text: qsTr("&Unavailable Tracks (%1)…").arg(Library.missingCount)
+                    onTriggered: unavailableList.open()
+                }
+                Action {
+                    text: qsTr("Files &Not Added (%1)…").arg(Library.leftOutCount)
+                    onTriggered: leftOutList.open()
+                }
             }
             MenuSeparator {}
             Action {
