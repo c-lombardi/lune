@@ -17,6 +17,10 @@ fn files(dir: &str, extension: &str) -> std::io::Result<Vec<PathBuf>> {
     Ok(files)
 }
 
+#[expect(
+    unsafe_code,
+    reason = "cc_builder is unsafe because it exposes cxx-qt's cc::Build"
+)]
 fn main() -> std::io::Result<()> {
     // Every QML file and icon in `qml/` is built in, so a new one can't be left out.
     println!("cargo::rerun-if-changed=qml");
@@ -33,7 +37,19 @@ fn main() -> std::io::Result<()> {
         .depend("QtQml")
         .qml_files(components)
         .qml_files(SINGLETONS.map(|path| QmlFile::from(path).singleton(true)));
-    CxxQtBuilder::new_qml_module(module)
+    let builder = CxxQtBuilder::new_qml_module(module);
+    // qmlcachegen writes QML string literals into C++ as UTF-8, which MSVC
+    // otherwise reads in the system code page, turning "·" into "Â·".
+    let builder = if std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc") {
+        unsafe {
+            builder.cc_builder(|cc| {
+                cc.flag("/utf-8");
+            })
+        }
+    } else {
+        builder
+    };
+    builder
         .files([
             "src/qml/album_grid.rs",
             "src/qml/albums.rs",
