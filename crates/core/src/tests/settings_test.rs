@@ -34,6 +34,7 @@ fn settings_survive_a_save_and_load_and_create_the_folder() {
         replaygain_untagged_db: -2.0,
         startup_scan: ScanMode::Thorough,
         daily_thorough_scan: false,
+        color_scheme: ColorScheme::Dark,
         ..Settings::default()
     };
     settings.save(&path).unwrap();
@@ -216,6 +217,50 @@ fn the_replaygain_mode_loads_from_its_name_and_an_unreadable_one_is_off() {
         let settings = Settings::load(&path).unwrap().unwrap();
         assert_eq!(settings.replaygain, mode, "{text}");
         assert_eq!(folders(&settings), ["/a"], "{text}");
+    }
+}
+
+#[test]
+fn the_color_scheme_loads_from_its_name_and_an_unreadable_one_follows_the_system() {
+    let dir = TempDir::new();
+    let cases = [
+        ("color_scheme = \"system\"", ColorScheme::System),
+        ("color_scheme = \"light\"", ColorScheme::Light),
+        ("color_scheme = \"dark\"", ColorScheme::Dark),
+        ("color_scheme = \"Dark\"", ColorScheme::System),
+        ("color_scheme = \"sepia\"", ColorScheme::System),
+        ("color_scheme = true", ColorScheme::System),
+        ("color_scheme = 2", ColorScheme::System),
+    ];
+    for (text, scheme) in cases {
+        let path = dir.write(
+            "config.toml",
+            format!("library_folders = [\"/a\"]\n{text}\n").as_bytes(),
+        );
+        let settings = Settings::load(&path).unwrap().unwrap();
+        assert_eq!(settings.color_scheme, scheme, "{text}");
+        assert_eq!(folders(&settings), ["/a"], "{text}");
+    }
+}
+
+#[test]
+fn every_color_scheme_is_saved_under_its_name_and_found_by_it() {
+    let dir = TempDir::new();
+    let path = dir.path().join("config.toml");
+    for scheme in ColorScheme::ALL {
+        Settings {
+            color_scheme: scheme,
+            ..Settings::default()
+        }
+        .save(&path)
+        .unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let line = format!("color_scheme = \"{}\"", scheme.name());
+        assert!(text.contains(&line), "{text}");
+        assert_eq!(ColorScheme::from_name(scheme.name()), Some(scheme));
+    }
+    for name in ["", "Dark", "sepia", " light"] {
+        assert_eq!(ColorScheme::from_name(name), None, "{name:?}");
     }
 }
 

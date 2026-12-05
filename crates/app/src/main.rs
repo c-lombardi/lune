@@ -83,6 +83,9 @@ fn run(started: Instant) -> anyhow::Result<()> {
         })
         .release();
     engine_ref.load(&QUrl::from(MAIN_QML));
+    platform::color_scheme::apply(api::preferences::with_store(|store| {
+        store.settings().color_scheme
+    }));
     platform::single_instance::listen(&crate::config().instance_address);
 
     let Some(app_ref) = app.as_mut() else {

@@ -353,6 +353,33 @@ AppDialog {
             SectionDivider {}
 
             Label {
+                text: qsTr("Appearance")
+                font.bold: true
+            }
+
+            RowLayout {
+                component SchemeButton: PlainRadioButton {
+                    required property string scheme
+                    checked: Preferences.colorScheme === scheme
+                    onToggled: Preferences.colorScheme = scheme
+                }
+                SchemeButton {
+                    scheme: "system"
+                    text: qsTr("System")
+                }
+                SchemeButton {
+                    scheme: "light"
+                    text: qsTr("Light")
+                }
+                SchemeButton {
+                    scheme: "dark"
+                    text: qsTr("Dark")
+                }
+            }
+
+            SectionDivider {}
+
+            Label {
                 text: qsTr("Scrolling")
                 font.bold: true
             }

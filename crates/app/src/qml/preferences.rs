@@ -54,6 +54,8 @@ pub mod qobject {
         /// The startup scan is thorough; otherwise quick.
         #[qproperty(bool, thorough_startup_scan, cxx_name = "thoroughStartupScan", READ, WRITE = set_thorough_startup_scan, NOTIFY)]
         #[qproperty(bool, daily_thorough_scan, cxx_name = "dailyThoroughScan", READ, WRITE = set_daily_thorough_scan, NOTIFY)]
+        /// "system", "light", or "dark"; setting another name changes nothing.
+        #[qproperty(QString, color_scheme, cxx_name = "colorScheme", READ, WRITE = set_color_scheme, NOTIFY)]
         type Preferences = super::PreferencesRust;
     }
 
@@ -84,6 +86,9 @@ pub mod qobject {
 
         #[cxx_name = "setDailyThoroughScan"]
         fn set_daily_thorough_scan(self: Pin<&mut Preferences>, daily: bool);
+
+        #[cxx_name = "setColorScheme"]
+        fn set_color_scheme(self: Pin<&mut Preferences>, name: QString);
 
         /// Lists the connected devices again, in the background (slow on
         /// some systems).

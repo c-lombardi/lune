@@ -10,12 +10,12 @@ use std::pin::Pin;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
 use lune_core::{
-    PREAMP_DB, ReplayGainMode, SCROLL_SPEEDS, ScanMode, Settings, UNTAGGED_DB, clamp_db,
-    clamp_scroll_speed,
+    ColorScheme, PREAMP_DB, ReplayGainMode, SCROLL_SPEEDS, ScanMode, Settings, UNTAGGED_DB,
+    clamp_db, clamp_scroll_speed,
 };
 use lune_engine::OutputDevice;
 
-use crate::platform::clipboard;
+use crate::platform::{clipboard, color_scheme};
 use crate::qml::preferences::qobject;
 use crate::services::format::qml_int;
 use crate::services::property::set;
@@ -43,6 +43,7 @@ pub struct PreferencesRust {
     pub(crate) max_untagged: f64,
     pub(crate) thorough_startup_scan: bool,
     pub(crate) daily_thorough_scan: bool,
+    pub(crate) color_scheme: QString,
     /// Only one listing runs at a time, so a sound server that never answers
     /// holds one thread rather than one per refresh.
     listing_outputs: bool,
@@ -80,6 +81,7 @@ impl Default for PreferencesRust {
                 store.settings().startup_scan == ScanMode::Thorough
             }),
             daily_thorough_scan: with_store(|store| store.settings().daily_thorough_scan),
+            color_scheme: with_store(|store| QString::from(store.settings().color_scheme.name())),
             listing_outputs: false,
         }
     }
@@ -196,6 +198,19 @@ impl qobject::Preferences {
             daily_thorough_scan_changed,
             daily
         );
+        self.show_save_error(saved);
+    }
+
+    pub(crate) fn set_color_scheme(mut self: Pin<&mut Self>, name: QString) {
+        let Some(scheme) = ColorScheme::from_name(&name.to_string()) else {
+            tracing::warn!(%name, "unknown color scheme is ignored");
+            return;
+        };
+        let saved = save_setting(scheme, |s| &mut s.color_scheme);
+        if name != self.color_scheme {
+            set!(self, color_scheme, color_scheme_changed, name);
+            color_scheme::apply(scheme);
+        }
         self.show_save_error(saved);
     }
 

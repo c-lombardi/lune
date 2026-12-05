@@ -8,6 +8,7 @@ pub mod album_grid;
 pub mod albums;
 pub mod bench;
 pub mod clipboard;
+pub mod color_scheme;
 pub mod columns;
 pub mod desktop_entry;
 pub mod filters;

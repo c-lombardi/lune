@@ -42,6 +42,7 @@ fn main() -> std::io::Result<()> {
             "src/qml/albums.rs",
             "src/qml/bench.rs",
             "src/qml/clipboard.rs",
+            "src/qml/color_scheme.rs",
             "src/qml/columns.rs",
             "src/qml/desktop_entry.rs",
             "src/qml/filters.rs",

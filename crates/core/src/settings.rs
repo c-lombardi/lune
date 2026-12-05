@@ -13,6 +13,34 @@ const FOLDERS_KEY: &str = "library_folders";
 pub const SCROLL_SPEEDS: RangeInclusive<u32> = 1..=10;
 pub const DEFAULT_SCROLL_SPEED: u32 = 3;
 
+/// Whether the app is light or dark.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColorScheme {
+    /// Follows the system's light or dark mode.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl ColorScheme {
+    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+
+    /// As the settings file has it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.name() == name)
+    }
+}
+
 /// With [`Settings::daily_thorough_scan`], how old a folder's last thorough
 /// scan may be before its launch scan is thorough.
 pub const THOROUGH_SCAN_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -50,6 +78,7 @@ pub struct Settings {
     /// Makes the launch scan of a folder thorough when it hasn't had a
     /// thorough scan within [`THOROUGH_SCAN_EVERY`].
     pub daily_thorough_scan: bool,
+    pub color_scheme: ColorScheme,
     /// Whether the file lists the library folders. One that doesn't (left
     /// empty by a crash, or edited by hand) leaves the library as it is
     /// rather than pruning it to no folders, and is saved without the list
@@ -74,6 +103,7 @@ impl Default for Settings {
             replaygain_untagged_db: 0.0,
             startup_scan: ScanMode::Quick,
             daily_thorough_scan: true,
+            color_scheme: ColorScheme::System,
             folders_listed: true,
             extra: toml::Table::new(),
         }

@@ -35,4 +35,4 @@ Lune focuses only on playing music. It never edits tags or touches your files.
 * Media keys and the system's Now Playing controls
 * Watches your library folders and picks up changes automatically
 * Read-only: your music files are never modified
-* Follows your system's light or dark mode
+* Follows your system's light or dark mode, or stays light or dark
