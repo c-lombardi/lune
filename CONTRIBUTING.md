@@ -68,11 +68,11 @@ symphonia (no system FFmpeg), cpal, rubato, rtrb, lofty, rusqlite (`bundled`, FT
 
 ## Conventions
 
-- No `unwrap()`/`expect()` in non-test code except true invariants (comment why).
+- No `unwrap()`/`expect()` in non-test code except true invariants; the `expect` message states the invariant, so no comment is needed.
 - `thiserror` in libraries, `anyhow` in binaries only.
 - Logging via `tracing`, never from the audio callback.
 - Use inclusive language in code, comments, docs, and UI text.
-- Avoid extra comments. Only comment when something is done in a non-obvious way, and say why (a workaround, an invariant, a safety or realtime constraint). Don't write comments or doc comments that restate what the code or its name already says.
+- Avoid extra comments. Only comment when a reader would likely change the code wrongly without one (a workaround, a safety or realtime constraint, code that looks like a mistake but isn't), and say why in a line or two. Don't write comments or doc comments that restate what the code or its name already says.
 - The settings and window-state files must load files written by newer versions: an unknown key or a value this version can't read never makes the file unreadable, and an unreadable value falls back to its default. Settings keep unknown keys so saving writes them back. The exception is `library_folders`: an unreadable list is an error, so the app never saves over the user's folders. A file without the list (empty after a crash, or edited by hand) leaves the library as it is instead of pruning it to no folders.
 
 ## Adding a browsable field
