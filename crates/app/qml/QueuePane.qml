@@ -76,31 +76,6 @@ ColumnLayout {
                 text: qsTr("%L1 tracks · %2").arg(queueModel.count).arg(queueModel.totalDuration)
             }
         }
-        ToggleToolButton {
-            id: shuffleButton
-            contentItem: ToolIcon {
-                button: shuffleButton
-                name: "shuffle"
-            }
-            icon.color: checked ? palette.highlight : palette.buttonText
-            toggledOn: Player.shuffle
-            onToggleRequested: on => Player.setShuffle(on)
-            ToolTip.visible: hovered
-            ToolTip.text: checked ? qsTr("Shuffle is on") : qsTr("Shuffle is off")
-        }
-        // Steps through off, all, and one; checked while either repeat is on.
-        ToggleToolButton {
-            id: repeatButton
-            contentItem: ToolIcon {
-                button: repeatButton
-                name: Player.repeat === 2 ? "repeat-one" : "repeat"
-            }
-            icon.color: checked ? palette.highlight : palette.buttonText
-            toggledOn: Player.repeat !== 0
-            onToggleRequested: Player.cycleRepeat()
-            ToolTip.visible: hovered
-            ToolTip.text: [qsTr("Repeat is off"), qsTr("Repeating the queue"), qsTr("Repeating this track")][Player.repeat]
-        }
         KeyToolButton {
             text: qsTr("Clear")
             enabled: queueModel.count > 0

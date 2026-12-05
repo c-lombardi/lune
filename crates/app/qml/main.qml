@@ -11,6 +11,16 @@ ApplicationWindow {
     height: WindowLayout.height
     visibility: WindowLayout.maximized ? Window.Maximized : Window.Windowed
     title: Player.hasTrack ? qsTr("%1 – %2").arg(Player.title).arg(Player.artist) : qsTr("Lune")
+    // macOS gives tool tips a see-through background, with black text even in
+    // dark mode; draw them in the window's colors, as PlainToolTip does.
+    palette.toolTipBase: appPalette.window
+    palette.toolTipText: appPalette.windowText
+
+    // The app's palette, read apart from the window's so the tool tip colors
+    // don't bind to themselves.
+    SystemPalette {
+        id: appPalette
+    }
 
     property bool queueShown: WindowLayout.queueShown
     // The size while not maximized, which is what gets saved.

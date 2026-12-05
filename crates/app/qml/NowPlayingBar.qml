@@ -11,6 +11,18 @@ Pane {
 
     signal queueToggled(bool shown)
 
+    component TransportToggle: ToggleToolButton {
+        id: transportToggle
+        required property string iconName
+        contentItem: ToolIcon {
+            button: transportToggle
+            name: transportToggle.iconName
+        }
+        icon.width: 20
+        icon.height: 20
+        icon.color: checked ? palette.highlight : palette.buttonText
+    }
+
     component TransportButton: KeyToolButton {
         id: transportButton
         required property string iconName
@@ -111,6 +123,13 @@ Pane {
                 id: transport
                 anchors.centerIn: parent
                 spacing: 6
+                TransportToggle {
+                    iconName: "shuffle"
+                    toggledOn: Player.shuffle
+                    onToggleRequested: on => Player.setShuffle(on)
+                    ToolTip.visible: hovered
+                    ToolTip.text: checked ? qsTr("Shuffle is on") : qsTr("Shuffle is off")
+                }
                 TransportButton {
                     iconName: "previous"
                     onClicked: Player.previous()
@@ -149,6 +168,14 @@ Pane {
                     onClicked: Player.next()
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("Next")
+                }
+                // Steps through off, all, and one; checked while either repeat is on.
+                TransportToggle {
+                    iconName: Player.repeat === 2 ? "repeat-one" : "repeat"
+                    toggledOn: Player.repeat !== 0
+                    onToggleRequested: Player.cycleRepeat()
+                    ToolTip.visible: hovered
+                    ToolTip.text: [qsTr("Repeat is off"), qsTr("Repeating the queue"), qsTr("Repeating this track")][Player.repeat]
                 }
             }
 
