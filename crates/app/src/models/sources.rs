@@ -15,7 +15,7 @@ use crate::services::session::{self, Change};
 
 /// One button of the grouping bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tab {
+pub(crate) enum Tab {
     Grouping(Grouping),
     Playlists,
 }
@@ -45,11 +45,22 @@ impl Tab {
         }
     }
 
-    fn id(self) -> &'static str {
+    pub(crate) fn id(self) -> &'static str {
         match self {
             Self::Grouping(grouping) => grouping.name(),
             Self::Playlists => "playlists",
         }
+    }
+
+    pub(crate) fn from_id(source_id: &str) -> Option<Tab> {
+        Tab::all_tabs().find(|&t| t.id() == source_id)
+    }
+
+    pub(crate) fn all_tabs() -> impl Iterator<Item = Tab> {
+        Grouping::ALL
+            .into_iter()
+            .map(Tab::Grouping)
+            .chain([Tab::Playlists])
     }
 }
 
@@ -69,8 +80,8 @@ struct Source {
     current: bool,
 }
 
-/// `kind` and `sourceId` are what QML passes back when a source is chosen.
-/// `sourceId` is a grouping's `Grouping::name` or "playlists".
+/// `sourceId` is what QML passes back when a source is chosen: a grouping's
+/// `Grouping::name` or "playlists".
 const ROLES: &[Role<Source>] = &[
     ("title", |s| text(s.tab.title())),
     ("kind", |s| text(kind(s.tab.source()))),
@@ -81,10 +92,7 @@ const ROLES: &[Role<Source>] = &[
 const CURRENT_ROLE: i32 = list_model::role_id(ROLES, "current");
 
 fn sources(current: Shown) -> Vec<Source> {
-    Grouping::ALL
-        .into_iter()
-        .map(Tab::Grouping)
-        .chain([Tab::Playlists])
+    Tab::all_tabs()
         .map(|tab| Source {
             tab,
             current: shows(tab.source(), current),

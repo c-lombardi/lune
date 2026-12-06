@@ -2,11 +2,11 @@ use super::*;
 
 #[test]
 fn every_grouping_then_playlists_is_listed_once_with_only_the_shown_one_current() {
-    let tabs: Vec<Tab> = Grouping::ALL
-        .map(Tab::Grouping)
-        .into_iter()
-        .chain([Tab::Playlists])
-        .collect();
+    let tabs: Vec<Tab> = Tab::all_tabs().collect();
+    assert_eq!(
+        tabs.split_last(),
+        Some((&Tab::Playlists, &Grouping::ALL.map(Tab::Grouping)[..]))
+    );
     let playlists = [None, Some("7".parse().unwrap())].map(|id| Shown::Playlist { id });
     for shown in Grouping::ALL
         .map(Shown::Library)
@@ -58,5 +58,15 @@ fn every_tab_has_a_title_and_an_id_of_its_own() {
         for (i, name) in names.iter().enumerate() {
             assert!(!name.is_empty() && !names[..i].contains(name), "{name:?}");
         }
+    }
+}
+
+#[test]
+fn every_tab_is_found_by_its_id_and_nothing_else_is() {
+    for tab in Tab::all_tabs() {
+        assert_eq!(Tab::from_id(tab.id()), Some(tab), "{tab:?}");
+    }
+    for id in ["", "playlist", "Playlists", "albums", "Album"] {
+        assert_eq!(Tab::from_id(id), None, "{id:?}");
     }
 }

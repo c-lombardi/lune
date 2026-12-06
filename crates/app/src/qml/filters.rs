@@ -50,20 +50,15 @@ pub mod qobject {
     }
 
     unsafe extern "RustQt" {
-        /// Groupings go by `Grouping::name`.
+        /// Shows a grouping bar tab, going by its `SourcesModel` `sourceId`.
         #[qinvokable]
-        #[cxx_name = "setGrouping"]
-        fn set_grouping_from_qml(self: Pin<&mut FilterModel>, grouping: &QString);
+        #[cxx_name = "showSource"]
+        fn show_source(self: Pin<&mut FilterModel>, source_id: &QString);
 
         /// Playlists go by their `ListId` as text.
         #[qinvokable]
         #[cxx_name = "showPlaylist"]
         fn show_playlist(self: Pin<&mut FilterModel>, id: &QString);
-
-        /// Shows the playlist shown last in this run, or the first by name.
-        #[qinvokable]
-        #[cxx_name = "showPlaylists"]
-        fn show_playlists(self: Pin<&mut FilterModel>);
 
         #[qinvokable]
         fn select(self: Pin<&mut FilterModel>, row: i32);

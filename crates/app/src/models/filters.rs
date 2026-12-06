@@ -15,7 +15,7 @@ use lune_core::{
 };
 
 use crate::models::list_model::{self, Role, text};
-use crate::models::sources;
+use crate::models::sources::{self, Tab};
 use crate::qml::filters::qobject;
 use crate::services::connections;
 use crate::services::format;
@@ -116,12 +116,18 @@ impl qobject::FilterModel {
         self.recompute(true);
     }
 
-    pub(crate) fn set_grouping_from_qml(mut self: Pin<&mut Self>, grouping: &QString) {
-        let Some(grouping) = Grouping::from_name(&grouping.to_string()) else {
+    pub(crate) fn show_source(mut self: Pin<&mut Self>, source_id: &QString) {
+        let id = source_id.to_string();
+        let Some(tab) = Tab::from_id(&id) else {
             return;
         };
-        self.as_mut()
-            .show(Source::Library(grouping), FilterValue::All);
+        match tab {
+            Tab::Grouping(grouping) => {
+                self.as_mut()
+                    .show(Source::Library(grouping), FilterValue::All);
+            }
+            Tab::Playlists => self.show_playlists(),
+        }
     }
 
     pub(crate) fn show_playlist(mut self: Pin<&mut Self>, id: &QString) {
@@ -132,7 +138,7 @@ impl qobject::FilterModel {
             .show(Source::Playlist { id: Some(id) }, FilterValue::All);
     }
 
-    pub(crate) fn show_playlists(mut self: Pin<&mut Self>) {
+    fn show_playlists(mut self: Pin<&mut Self>) {
         let id = self.last_playlist;
         self.as_mut()
             .show(Source::Playlist { id }, FilterValue::All);
