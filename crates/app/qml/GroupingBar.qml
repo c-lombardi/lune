@@ -38,7 +38,7 @@ RowLayout {
                 font.bold: entry.current
                 toggledOn: entry.current
                 onToggleRequested: {
-                    sources.choose(entry.index)
+                    sources.choose(entry.sourceId)
                     if (entry.kind === "grouping") {
                         Filters.setGrouping(entry.sourceId)
                     } else if (entry.kind === "playlists") {

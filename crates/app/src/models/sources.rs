@@ -5,7 +5,7 @@ use std::pin::Pin;
 
 use cxx_qt::casting::Upcast;
 use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QVariant};
+use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QString, QModelIndex, QVariant};
 use lune_core::Grouping;
 use lune_core::Source as Shown;
 
@@ -135,8 +135,8 @@ impl qobject::SourcesModel {
     /// Marks the chosen row current at once: the `Change::Browse` that the
     /// choice causes arrives queued, and until then the bar would still
     /// show the old source.
-    pub(crate) fn choose(self: Pin<&mut Self>, row: i32) {
-        let Some(source) = list_model::item(&self.sources, row) else {
+    pub(crate) fn choose(self: Pin<&mut Self>, source_id: &QString) {
+        let Some(source) = (&self.sources).iter().find(|&&src| src.tab.id() == source_id.to_string()) else {
             return;
         };
         let shown = source.tab.source();
