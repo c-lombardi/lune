@@ -1,72 +1,86 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import com.lune.player
 
 RowLayout {
     spacing: 2
+    SourcesModel {
+        id: sources
+    }
 
+    component VerticalSectionDivider: Divider {
+        Layout.fillWidth: false
+        Layout.fillHeight: true
+        color: Theme.tint(palette, 0.45)
+        Layout.topMargin: 8
+        Layout.bottomMargin: 8
+    }
     Repeater {
-        model: SourcesModel {
-            id: sources
-        }
-        ToggleToolButton {
-            id: tab
+        model: sources
+        RowLayout {
+            id: entry
+            spacing: 0
             required property int index
             required property string kind
             required property string sourceId
             required property bool current
             required property string title
-            implicitHeight: 34
-            leftPadding: 12
-            rightPadding: 12
-            text: tab.title
-            font.bold: current
-            toggledOn: current
-            onToggleRequested: {
-                sources.choose(index)
-                if (kind === "grouping") {
-                    Filters.setGrouping(sourceId)
-                } else if (kind === "playlists") {
-                    Filters.showPlaylists()
-                }
+            VerticalSectionDivider {
+                visible: entry.kind === "playlists"
             }
-            contentItem: Item {
-                implicitWidth: widest.implicitWidth
-                implicitHeight: label.implicitHeight
-                // Sized for bold text, so choosing a tab doesn't shift the others.
-                Text {
-                    id: widest
-                    visible: false
-                    text: tab.text
-                    font.family: tab.font.family
-                    font.pointSize: tab.font.pointSize
-                    font.bold: true
+            ToggleToolButton {
+                id: tab
+                implicitHeight: 34
+                leftPadding: 12
+                rightPadding: 12
+                text: entry.title
+                font.bold: entry.current
+                toggledOn: entry.current
+                onToggleRequested: {
+                    sources.choose(entry.index)
+                    if (entry.kind === "grouping") {
+                        Filters.setGrouping(entry.sourceId)
+                    } else if (entry.kind === "playlists") {
+                        Filters.showPlaylists()
+                    }
                 }
-                Text {
-                    id: label
-                    anchors.centerIn: parent
-                    text: tab.text
-                    font: tab.font
-                    color: tab.palette.buttonText
-                    opacity: tab.current || tab.hovered ? 1 : 0.7
+                contentItem: Item {
+                    implicitWidth: widest.implicitWidth
+                    implicitHeight: label.implicitHeight
+                    // Sized for bold text, so choosing a tab doesn't shift the others.
+                    Text {
+                        id: widest
+                        visible: false
+                        text: tab.text
+                        font.family: tab.font.family
+                        font.pointSize: tab.font.pointSize
+                        font.bold: true
+                    }
+                    Text {
+                        id: label
+                        anchors.centerIn: parent
+                        text: tab.text
+                        font: tab.font
+                        color: tab.palette.buttonText
+                        opacity: entry.current || tab.hovered ? 1 : 0.7
+                    }
                 }
-            }
-            background: Rectangle {
-                color: tab.down || tab.hovered ? Theme.tint(tab.palette, 0.07)
-                                               : "transparent"
-                radius: 4
-                border.width: tab.visualFocus ? 1 : 0
-                border.color: tab.palette.highlight
-                Rectangle {
-                    anchors.bottom: parent.bottom
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: parent.width - 16
-                    height: 2
-                    radius: 1
-                    visible: tab.current
-                    color: tab.palette.highlight
+                background: Rectangle {
+                    color: tab.down || tab.hovered ? Theme.tint(tab.palette, 0.07)
+                                                : "transparent"
+                    radius: 4
+                    border.width: tab.visualFocus ? 1 : 0
+                    border.color: tab.palette.highlight
+                    Rectangle {
+                        anchors.bottom: parent.bottom
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: parent.width - 16
+                        height: 2
+                        radius: 1
+                        visible: entry.current
+                        color: tab.palette.highlight
+                    }
                 }
             }
         }
