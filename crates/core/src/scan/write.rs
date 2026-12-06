@@ -1,15 +1,17 @@
 //! Saving tracks: the scan's tag-reading pipeline, and the track and album
-//! writes it shares with pruning and synthetic libraries.
+//! writes it shares with pruning and every other source of tracks.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::sync_channel;
+use std::time::SystemTime;
 
 use rusqlite::{OptionalExtension, Transaction, named_params};
 
 use super::checkpoint::Checkpoints;
 use super::report::{LeftOutReason, ScanProgress, ScanReport};
 use super::{ScanApplied, ScanWrite, Write};
+use crate::db::unix_ns;
 use crate::error::guarded;
 use crate::normalize;
 use crate::query::ALBUM_TRACK_ORDER;
@@ -20,20 +22,61 @@ pub(super) const BATCH_SIZE: usize = 500;
 
 /// Rows a scan changed, for [`refresh_albums`] to bring up to date.
 #[derive(Default)]
-pub(crate) struct Touched {
-    pub(crate) albums: HashSet<i64>,
+pub(super) struct Touched {
+    pub(super) albums: HashSet<i64>,
     /// Covers that may have lost their last track.
-    pub(crate) art: HashSet<i64>,
+    pub(super) art: HashSet<i64>,
 }
 
-/// A file on disk, as [`upsert_track`] saves it.
-pub(crate) struct FoundFile {
-    pub(crate) path: String,
-    pub(crate) mtime_ns: i64,
-    pub(crate) size: i64,
-    pub(crate) added_ns: Option<i64>,
-    /// Whether the DB already has a row for this path.
-    pub(crate) known: bool,
+/// A file a walk found, before its tags are read.
+pub(super) struct FoundFile {
+    pub(super) path: String,
+    pub(super) modified: Option<SystemTime>,
+    pub(super) size: u64,
+    pub(super) added: Option<SystemTime>,
+}
+
+/// A track to save, from any source: a file whose tags were read, or one
+/// made up, such as a generated library's.
+#[derive(Debug, Clone)]
+pub struct NewTrack {
+    /// As stored, so always UTF-8.
+    pub path: String,
+    /// When its source last changed, and its size: a quick scan reads a
+    /// file again when either differs.
+    pub modified: Option<SystemTime>,
+    pub size: u64,
+    pub added: Option<SystemTime>,
+    pub meta: TrackMeta,
+}
+
+/// A [`NewTrack`] as the DB stores it.
+pub(super) struct TrackRow {
+    pub(super) path: String,
+    mtime_ns: i64,
+    size: i64,
+    added_ns: Option<i64>,
+    meta: TrackMeta,
+}
+
+impl From<NewTrack> for TrackRow {
+    fn from(track: NewTrack) -> Self {
+        Self {
+            path: track.path,
+            mtime_ns: mtime_ns(track.modified),
+            size: size(track.size),
+            added_ns: track.added.map(unix_ns),
+            meta: track.meta,
+        }
+    }
+}
+
+pub(super) fn mtime_ns(modified: Option<SystemTime>) -> i64 {
+    modified.map_or(0, unix_ns)
+}
+
+pub(super) fn size(size: u64) -> i64 {
+    i64::try_from(size).unwrap_or(i64::MAX)
 }
 
 pub(super) fn read_and_write(
@@ -91,7 +134,7 @@ pub(super) fn read_and_write(
 #[derive(Default)]
 struct Batch {
     files: usize,
-    tracks: Vec<(FoundFile, TrackMeta)>,
+    tracks: Vec<NewTrack>,
     unplayable: Vec<String>,
     dirs: Vec<(String, i64)>,
 }
@@ -109,9 +152,7 @@ impl Batch {
         match meta {
             Ok(meta) if !PLAYABLE_CODECS.contains(&meta.codec.as_str()) => {
                 tracing::info!(path, codec = meta.codec, "skipping unplayable file");
-                if file.known {
-                    self.unplayable.push(file.path);
-                }
+                self.unplayable.push(file.path);
                 // Its directory isn't marked failed, unlike for a tags
                 // failure: reading it again can't help until it changes.
                 report.left_out(
@@ -119,7 +160,13 @@ impl Batch {
                     LeftOutReason::UnsupportedCodec(meta.codec),
                 );
             }
-            Ok(meta) => self.tracks.push((file, meta)),
+            Ok(meta) => self.tracks.push(NewTrack {
+                path: file.path,
+                modified: file.modified,
+                size: file.size,
+                added: file.added,
+                meta,
+            }),
             Err(err) => {
                 tracing::warn!(%err, "skipping unreadable file");
                 checkpoints.fail(&path);
@@ -149,7 +196,7 @@ impl Batch {
             ..
         } = std::mem::take(self);
         report.count(write(ScanWrite(Write::Read {
-            tracks,
+            tracks: tracks.into_iter().map(TrackRow::from).collect(),
             unplayable,
             dirs,
         }))?);
@@ -159,7 +206,7 @@ impl Batch {
 
 pub(super) fn save_read(
     tx: &Transaction<'_>,
-    tracks: &[(FoundFile, TrackMeta)],
+    tracks: &[TrackRow],
     unplayable: &[String],
     touched: &mut Touched,
     applied: &mut ScanApplied,
@@ -169,12 +216,11 @@ pub(super) fn save_read(
             applied.removed += 1;
         }
     }
-    for (file, meta) in tracks {
-        upsert_track(tx, file, meta, touched)?;
-        if file.known {
-            applied.updated += 1;
-        } else {
+    for track in tracks {
+        if upsert_track(tx, track, touched)? {
             applied.added += 1;
+        } else {
+            applied.updated += 1;
         }
     }
     Ok(())
@@ -195,12 +241,15 @@ fn delete_track(tx: &Transaction<'_>, path: &str, touched: &mut Touched) -> Resu
     Ok(deleted.is_some())
 }
 
-pub(crate) fn upsert_track(
-    tx: &Transaction<'_>,
-    file: &FoundFile,
-    meta: &TrackMeta,
-    touched: &mut Touched,
-) -> Result<()> {
+/// Returns whether the track is new.
+fn upsert_track(tx: &Transaction<'_>, track: &TrackRow, touched: &mut Touched) -> Result<bool> {
+    let TrackRow {
+        path,
+        mtime_ns,
+        size,
+        added_ns,
+        meta,
+    } = track;
     let album_artist = meta
         .album_artist
         .as_deref()
@@ -241,17 +290,17 @@ pub(crate) fn upsert_track(
         None => None,
     };
 
-    if file.known {
-        let old: Option<(i64, Option<i64>)> = tx
-            .prepare_cached("SELECT album_id, art_id FROM tracks WHERE path = :path")?
-            .query_row(named_params! { ":path": file.path }, |row| {
-                Ok((row.get("album_id")?, row.get("art_id")?))
-            })
-            .optional()?;
-        if let Some((old_album, old_art)) = old {
-            touched.albums.insert(old_album);
-            touched.art.extend(old_art);
-        }
+    // RETURNING below only sees the new row, so the album and cover the
+    // track leaves are read first.
+    let old: Option<(i64, Option<i64>)> = tx
+        .prepare_cached("SELECT album_id, art_id FROM tracks WHERE path = :path")?
+        .query_row(named_params! { ":path": path }, |row| {
+            Ok((row.get("album_id")?, row.get("art_id")?))
+        })
+        .optional()?;
+    if let Some((old_album, old_art)) = old {
+        touched.albums.insert(old_album);
+        touched.art.extend(old_art);
     }
     touched.albums.insert(album_id);
 
@@ -283,9 +332,9 @@ pub(crate) fn upsert_track(
         )?
         .query_row(
             named_params! {
-                ":path": file.path,
-                ":mtime_ns": file.mtime_ns,
-                ":size": file.size,
+                ":path": path,
+                ":mtime_ns": mtime_ns,
+                ":size": size,
                 ":title": meta.title,
                 ":artist": meta.artist,
                 ":album_artist": meta.album_artist,
@@ -298,7 +347,7 @@ pub(crate) fn upsert_track(
                 ":sample_rate": meta.sample_rate,
                 ":art_id": art_id,
                 ":album": meta.album,
-                ":added_ns": file.added_ns,
+                ":added_ns": added_ns,
                 ":bitrate_kbps": meta.bitrate_kbps,
                 ":reader_version": READER_VERSION,
                 ":genre": meta.genre,
@@ -317,13 +366,13 @@ pub(crate) fn upsert_track(
         ":track_id": track_id,
         ":json": serde_json::to_string(&meta.details)?,
     })?;
-    Ok(())
+    Ok(old.is_none())
 }
 
 /// Display strings come from the album's first track in album order (the
 /// same fallback as identity: album artist, else track artist), so a tag fix
 /// such as a capitalization change shows up on rescan.
-pub(crate) fn refresh_albums(tx: &Transaction<'_>, touched: &Touched) -> Result<()> {
+pub(super) fn refresh_albums(tx: &Transaction<'_>, touched: &Touched) -> Result<()> {
     let mut delete_art = tx.prepare_cached(
         "DELETE FROM art WHERE id = :id AND NOT EXISTS (SELECT 1 FROM tracks WHERE art_id = :id)",
     )?;

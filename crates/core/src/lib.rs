@@ -17,8 +17,6 @@ mod queue;
 mod replaygain;
 mod scan;
 mod settings;
-#[cfg(feature = "synthetic")]
-mod synthetic;
 mod tag_details;
 mod tags;
 #[cfg(test)]
@@ -45,8 +43,8 @@ pub use replaygain::{
     clamp_db, gain_source,
 };
 pub use scan::{
-    FolderScan, LeftOut, LeftOutCounts, LeftOutReason, ScanApplied, ScanMode, ScanProgress,
-    ScanReport, ScanWrite, tracks_outside,
+    FolderScan, LeftOut, LeftOutCounts, LeftOutReason, NewTrack, ScanApplied, ScanMode,
+    ScanProgress, ScanReport, ScanWrite, tracks_outside,
 };
 pub use settings::{
     ColorScheme, DEFAULT_SCROLL_SPEED, SCROLL_SPEEDS, Settings, THOROUGH_SCAN_EVERY, add_folder,

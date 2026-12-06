@@ -114,13 +114,6 @@ impl Library {
         prune::forget_missing(&mut self.conn, None)
     }
 
-    /// Fills an empty library with `tracks` fake rows (no media files) for
-    /// UI benchmarks. The paths are relative, so no scan root ever covers them.
-    #[cfg(feature = "synthetic")]
-    pub fn generate_synthetic(&mut self, tracks: usize) -> Result<()> {
-        crate::synthetic::generate(&mut self.conn, tracks)
-    }
-
     pub fn stats(&self) -> Result<LibraryStats> {
         query::stats(&self.conn)
     }

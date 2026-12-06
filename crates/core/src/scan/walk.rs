@@ -201,10 +201,9 @@ fn list_dir(
         };
         walked.files.push(FoundFile {
             path,
-            mtime_ns: mtime_ns(mtime),
-            size: i64::try_from(size).unwrap_or(i64::MAX),
-            added_ns: added.map(unix_ns),
-            known: false,
+            modified: mtime.ok(),
+            size,
+            added,
         });
     }
     complete
@@ -217,10 +216,6 @@ fn walk_error(report: &mut ScanReport, unreadable: &mut Unreadable, path: &Path,
         LeftOutReason::Unreadable(err.to_string()),
     );
     unreadable.paths.push(path.to_path_buf());
-}
-
-fn mtime_ns(modified: io::Result<SystemTime>) -> i64 {
-    modified.map_or(0, unix_ns)
 }
 
 /// When the file arrived: the earlier of its created and modified times, as

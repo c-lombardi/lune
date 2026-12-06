@@ -1790,3 +1790,29 @@ proptest::proptest! {
         proptest::prop_assert_eq!(rescanned(Some(stop_after)), rescanned(None));
     }
 }
+
+fn new_track(path: &str, album: &str) -> NewTrack {
+    NewTrack {
+        path: path.to_owned(),
+        modified: None,
+        size: 0,
+        added: None,
+        meta: meta("A", album, 1),
+    }
+}
+
+#[test]
+fn new_tracks_add_new_paths_and_update_the_stored_ones() {
+    let mut conn = db::open_in_memory().unwrap();
+    let tracks = |album| ScanWrite::new_tracks([new_track("x/1.flac", album)]);
+    let added = apply(&mut conn, tracks("Old")).unwrap();
+    let updated = apply(&mut conn, tracks("New")).unwrap();
+    assert_eq!((added.added, added.updated), (1, 0));
+    assert_eq!((updated.added, updated.updated), (0, 1));
+    let albums: Vec<_> = query::albums(&conn)
+        .unwrap()
+        .into_iter()
+        .map(|album| album.title)
+        .collect();
+    assert_eq!(albums, ["New"]);
+}

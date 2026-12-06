@@ -9,7 +9,7 @@ mod checkpoint;
 pub(crate) mod prune;
 mod report;
 mod walk;
-pub(crate) mod write;
+mod write;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -21,7 +21,8 @@ use self::checkpoint::Checkpoints;
 pub use self::prune::{FolderScan, tracks_outside};
 pub use self::report::{LeftOut, LeftOutCounts, LeftOutReason, ScanMode, ScanProgress, ScanReport};
 use self::walk::{Unreadable, Walked, walk};
-use self::write::{FoundFile, Touched, read_and_write, refresh_albums};
+pub use self::write::NewTrack;
+use self::write::{FoundFile, Touched, TrackRow, read_and_write, refresh_albums};
 use crate::db::unix_ns;
 use crate::tags::{READER_VERSION, TrackMeta, read_track_meta};
 use crate::{CoreError, Result};
@@ -82,6 +83,16 @@ pub(crate) fn scan_to(
 pub struct ScanWrite(Write);
 
 impl ScanWrite {
+    /// Saves `tracks`, adding the new ones and updating those already
+    /// stored at their paths.
+    pub fn new_tracks(tracks: impl IntoIterator<Item = NewTrack>) -> Self {
+        Self(Write::Read {
+            tracks: tracks.into_iter().map(TrackRow::from).collect(),
+            unplayable: Vec::new(),
+            dirs: Vec::new(),
+        })
+    }
+
     /// Drops what isn't under one of `roots`, the library folders as
     /// configured and with links resolved, such as a scan's writes for a
     /// folder removed while it ran.
@@ -105,7 +116,7 @@ impl ScanWrite {
                 unplayable,
                 dirs,
             } => {
-                tracks.retain(|(file, _)| keep(&file.path));
+                tracks.retain(|track| keep(&track.path));
                 unplayable.retain(|path| keep(path));
                 dirs.retain(|(path, _)| keep(path));
             }
@@ -122,10 +133,10 @@ enum Write {
         forget_dirs: Vec<String>,
         dirs: Vec<(String, i64)>,
     },
-    /// Tracks whose tags were read, known files that turned out unplayable,
-    /// and the directories they finished.
+    /// Tracks to save, files that turned out unplayable, and the
+    /// directories they finished.
     Read {
-        tracks: Vec<(FoundFile, TrackMeta)>,
+        tracks: Vec<TrackRow>,
         unplayable: Vec<String>,
         dirs: Vec<(String, i64)>,
     },
@@ -288,12 +299,12 @@ fn compare(
 ) -> Changes {
     let mut changes = Changes::default();
     let mut found = files.len();
-    for mut file in files {
+    for file in files {
         match known.remove(&file.path) {
             Some(stored)
                 if !stored.stale
-                    && stored.mtime_ns == file.mtime_ns
-                    && stored.size == file.size =>
+                    && stored.mtime_ns == write::mtime_ns(file.modified)
+                    && stored.size == write::size(file.size) =>
             {
                 if stored.missing_ns.is_some() {
                     changes.marks.restored.push(file.path.clone());
@@ -304,14 +315,10 @@ fn compare(
                     changes
                         .marks
                         .undated
-                        .extend(file.added_ns.map(|added| (file.path, added)));
+                        .extend(file.added.map(|added| (file.path, unix_ns(added))));
                 }
             }
-            Some(_) => {
-                file.known = true;
-                changes.to_read.push(file);
-            }
-            None => changes.to_read.push(file),
+            _ => changes.to_read.push(file),
         }
     }
     // Whatever is left in `known` was not seen on disk: it is in a skipped

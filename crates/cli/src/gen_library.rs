@@ -1,13 +1,9 @@
-//! Fake library rows for UI benchmarks, written through the scanner's insert path.
+//! Fake library rows for UI benchmarks, saved like scanned tracks.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::time::{Duration, UNIX_EPOCH};
 
-use rusqlite::Connection;
-
-use crate::scan::write::{FoundFile, Touched, refresh_albums, upsert_track};
-use crate::tags::TrackMeta;
-use crate::{CoreError, Result};
+use lune_core::{Library, NewTrack, ScanWrite, TrackMeta};
 
 const BATCH_SIZE: usize = 5000;
 
@@ -69,31 +65,23 @@ impl Rng {
     }
 }
 
-pub(crate) fn generate(conn: &mut Connection, tracks: usize) -> Result<()> {
-    let existing: i64 =
-        conn.query_row("SELECT COUNT(*) AS n FROM tracks", [], |row| row.get("n"))?;
+/// Fills an empty library with `tracks` fake rows (no media files). The
+/// paths are relative, so no scan root ever covers them.
+pub fn generate(library: &mut Library, tracks: usize) -> anyhow::Result<()> {
+    let existing = library.stats()?.tracks;
     if existing > 0 {
-        return Err(CoreError::NotEmpty(existing.unsigned_abs()));
+        anyhow::bail!("the library already has {existing} tracks; gen-library needs an empty one");
     }
-
-    let rows = rows(tracks);
-    let mut touched = Touched::default();
-    for batch in rows.chunks(BATCH_SIZE) {
-        let tx = conn.transaction()?;
-        for (file, meta) in batch {
-            upsert_track(&tx, file, meta, &mut touched)?;
-        }
-        tx.commit()?;
+    let mut rows = rows(tracks).into_iter().peekable();
+    while rows.peek().is_some() {
+        library.apply_scan_write(ScanWrite::new_tracks(rows.by_ref().take(BATCH_SIZE)))?;
     }
-    let tx = conn.transaction()?;
-    refresh_albums(&tx, &touched)?;
-    tx.commit()?;
     Ok(())
 }
 
 /// Artists with 1 to 10 albums of 6 to 15 tracks, some on two discs, with
 /// varied string lengths, featured artists, and a few missing titles and years.
-fn rows(tracks: usize) -> Vec<(FoundFile, TrackMeta)> {
+fn rows(tracks: usize) -> Vec<NewTrack> {
     let mut rng = Rng(0x5eed);
     let mut out = Vec::with_capacity(tracks);
     let mut artist = 0;
@@ -135,18 +123,15 @@ fn rows(tracks: usize) -> Vec<(FoundFile, TrackMeta)> {
                         bitrate_kbps: Some(900 + rng.below(300) as u32),
                         ..Default::default()
                     };
-                    let path = PathBuf::from("synthetic")
-                        .join(format!("artist-{artist}"))
-                        .join(format!("album-{album}"))
-                        .join(format!("{disc}-{track:02}.flac"));
-                    let file = FoundFile {
-                        path: path.to_string_lossy().into_owned(),
-                        mtime_ns: 0,
+                    out.push(NewTrack {
+                        path: format!(
+                            "synthetic/artist-{artist}/album-{album}/{disc}-{track:02}.flac"
+                        ),
+                        modified: None,
                         size: 0,
-                        added_ns: i64::try_from(out.len()).ok(),
-                        known: false,
-                    };
-                    out.push((file, meta));
+                        added: Some(UNIX_EPOCH + Duration::from_nanos(out.len() as u64)),
+                        meta,
+                    });
                 }
             }
         }
@@ -155,5 +140,5 @@ fn rows(tracks: usize) -> Vec<(FoundFile, TrackMeta)> {
 }
 
 #[cfg(test)]
-#[path = "tests/synthetic_test.rs"]
+#[path = "tests/gen_library_test.rs"]
 mod tests;

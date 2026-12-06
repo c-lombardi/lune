@@ -19,7 +19,7 @@ tracing-subscriber.workspace = true
 
 [features]
 # `gen-library`: fake library rows for UI benchmarks.
-synthetic = ["dep:lune-core", "lune-core/synthetic"]
+synthetic = ["dep:lune-core"]
 
 [lints]
 workspace = true
