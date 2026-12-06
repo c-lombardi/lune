@@ -1,4 +1,6 @@
-//! The decoder thread. It keeps the ring buffer full: when a track ends it
+//! The decoder thread. Each [`Source::next_chunk`] decodes a packet of the
+//! file here, which the [`Converter`] turns into the output's rate and
+//! channels for the ring. It keeps the ring buffer full: when a track ends it
 //! asks the [`PlayQueue`] for the next entry and keeps decoding straight into
 //! the same ring, so the next track is pre-buffered behind the current one
 //! and the output stream never stops (gapless). With gapless off, it waits
@@ -76,8 +78,9 @@ pub(crate) struct Decoder {
     shared: Arc<Shared>,
     timeline: Arc<Mutex<Timeline>>,
     spec: OutputSpec,
-    producer: Producer<f32>,
-    discards: Producer<DiscardRange>,
+    /// Audio in the output's rate and channels, for the renderer to play.
+    ring: Producer<f32>,
+    discard_ring: Producer<DiscardRange>,
     /// Discards that didn't fit in the ring yet (kept in order).
     pending_discards: VecDeque<DiscardRange>,
     commands: Receiver<Command>,
@@ -91,8 +94,10 @@ pub(crate) struct Decoder {
     /// Timeline frame of the converter's output index 0.
     converter_base: u64,
     current: Option<Current>,
-    out: Vec<f32>,
-    out_pos: usize,
+    /// Converted audio that didn't fit in the ring yet.
+    pending: Vec<f32>,
+    /// Samples at the start of `pending` already in the ring.
+    pending_pushed: usize,
     /// True after a deliberate discard (play, seek, skip, stop, queue edit)
     /// until new audio reaches the ring. The silence meanwhile is expected,
     /// so it is not counted as an underrun.
@@ -119,8 +124,8 @@ impl Decoder {
         shared: Arc<Shared>,
         timeline: Arc<Mutex<Timeline>>,
         spec: OutputSpec,
-        producer: Producer<f32>,
-        discards: Producer<DiscardRange>,
+        ring: Producer<f32>,
+        discard_ring: Producer<DiscardRange>,
         commands: Receiver<Command>,
         wake: Waker,
         gapless: bool,
@@ -130,8 +135,8 @@ impl Decoder {
             shared,
             timeline,
             spec,
-            producer,
-            discards,
+            ring,
+            discard_ring,
             pending_discards: VecDeque::new(),
             commands,
             wake,
@@ -139,8 +144,8 @@ impl Decoder {
             converter: Converter::new(spec.rate, spec.channels),
             converter_base: 0,
             current: None,
-            out: Vec::new(),
-            out_pos: 0,
+            pending: Vec::new(),
+            pending_pushed: 0,
             refilling: false,
             resume_skip: None,
             playthroughs: 0,
@@ -179,9 +184,9 @@ impl Decoder {
             }
 
             self.flush_discards();
-            if self.out_pos < self.out.len() {
-                self.push_out();
-                if self.out_pos < self.out.len() {
+            if self.pending_pushed < self.pending.len() {
+                self.push_pending();
+                if self.pending_pushed < self.pending.len() {
                     // Ring full: wait for room, but wake for commands.
                     match self.commands.recv_timeout(RING_FULL_WAIT) {
                         Ok(command) => {
@@ -201,14 +206,14 @@ impl Decoder {
 
     fn has_work(&self) -> bool {
         self.current.is_some()
-            || self.out_pos < self.out.len()
+            || self.pending_pushed < self.pending.len()
             || self.resume_skip.is_some()
             || self.ended.is_some()
     }
 
     /// With gapless off, the playing track's audio is all in the ring.
     fn playing_out(&self) -> bool {
-        self.ended.is_some() && self.out_pos >= self.out.len()
+        self.ended.is_some() && self.pending_pushed >= self.pending.len()
     }
 
     /// The gap after a track has played out is silence on purpose, not an
@@ -407,8 +412,8 @@ impl Decoder {
             from: 0,
             to: self.written,
         });
-        self.out.clear();
-        self.out_pos = 0;
+        self.pending.clear();
+        self.pending_pushed = 0;
         self.converter = Converter::new(self.spec.rate, self.spec.channels);
         self.converter_base = self.written;
         self.current = None;
@@ -479,11 +484,12 @@ impl Decoder {
         }
         self.failed_since = None;
         // End of the queue: flush the resampler tail and mark where playback ends.
-        if let Err(err) = self.converter.finish(&mut self.out) {
+        if let Err(err) = self.converter.finish(&mut self.pending) {
             tracing::warn!(err = %err, "resampler flush failed");
         }
-        let pending = ((self.out.len() - self.out_pos) / self.spec.channels) as u64;
-        lock(&self.timeline).end = Some(self.written + pending);
+        let pending_frames =
+            ((self.pending.len() - self.pending_pushed) / self.spec.channels) as u64;
+        lock(&self.timeline).end = Some(self.written + pending_frames);
     }
 
     fn decode_step(&mut self) {
@@ -496,17 +502,18 @@ impl Decoder {
                 if chunk.samples.is_empty() {
                     return;
                 }
-                let index = match self
-                    .converter
-                    .prepare(chunk.rate, chunk.channels, &mut self.out)
-                {
-                    Ok(index) => index,
-                    Err(err) => {
-                        tracing::error!(err = %err, "cannot convert audio; skipping track");
-                        self.advance();
-                        return;
-                    }
-                };
+                let index =
+                    match self
+                        .converter
+                        .prepare(chunk.rate, chunk.channels, &mut self.pending)
+                    {
+                        Ok(index) => index,
+                        Err(err) => {
+                            tracing::error!(err = %err, "cannot convert audio; skipping track");
+                            self.advance();
+                            return;
+                        }
+                    };
                 if !current.started {
                     current.started = true;
                     self.converter.track_starts_at(index);
@@ -526,7 +533,7 @@ impl Decoder {
                 }
                 if let Err(err) =
                     self.converter
-                        .process(chunk.samples, current.entry.gain, &mut self.out)
+                        .process(chunk.samples, current.entry.gain, &mut self.pending)
                 {
                     tracing::error!(err = %err, "cannot convert audio; skipping track");
                     self.advance();
@@ -547,7 +554,7 @@ impl Decoder {
             Some(id) if !self.gapless => {
                 // Each track gets its own resampler stream, so its tail
                 // plays out with it.
-                if let Err(err) = self.converter.finish(&mut self.out) {
+                if let Err(err) = self.converter.finish(&mut self.pending) {
                     tracing::warn!(err = %err, "resampler flush failed");
                 }
                 self.ended = Some(id);
@@ -610,7 +617,7 @@ impl Decoder {
     }
 
     /// `from` can be past `written`: with the ring full, the end of the track
-    /// before `from` may still be waiting in `out`, or even in the resampler.
+    /// before `from` may still be waiting in `pending`, or even in the resampler.
     /// Those frames are kept (and flushed); only what lies at or after `from`
     /// is dropped.
     fn truncate_from(&mut self, from: u64, next: Option<QueueEntry>) {
@@ -625,21 +632,21 @@ impl Decoder {
             timeline.end = None;
         }
         let channels = self.spec.channels;
-        let pending = (self.out.len() - self.out_pos) / channels;
+        let pending_frames = (self.pending.len() - self.pending_pushed) / channels;
         let keep = usize::try_from(from.saturating_sub(self.written))
             .unwrap_or(usize::MAX)
-            .min(pending);
-        self.out.drain(..self.out_pos);
-        self.out.truncate(keep * channels);
-        self.out_pos = 0;
+            .min(pending_frames);
+        self.pending.drain(..self.pending_pushed);
+        self.pending.truncate(keep * channels);
+        self.pending_pushed = 0;
         // The resampler may still hold the end of that track; flush it out.
         if let Some(target) = from.checked_sub(self.converter_base)
-            && let Err(err) = self.converter.finish_at(target, &mut self.out)
+            && let Err(err) = self.converter.finish_at(target, &mut self.pending)
         {
             tracing::warn!(err = %err, "resampler flush failed");
         }
         self.converter = Converter::new(self.spec.rate, self.spec.channels);
-        self.converter_base = self.written + (self.out.len() / channels) as u64;
+        self.converter_base = self.written + (self.pending.len() / channels) as u64;
         self.current = None;
         self.ended = None;
         self.start_entry(next, Duration::ZERO);
@@ -655,7 +662,7 @@ impl Decoder {
     fn flush_discards(&mut self) {
         let mut pushed = false;
         while let Some(&range) = self.pending_discards.front() {
-            if self.discards.push(range).is_err() {
+            if self.discard_ring.push(range).is_err() {
                 break; // full; retried on the next loop
             }
             self.pending_discards.pop_front();
@@ -666,20 +673,20 @@ impl Decoder {
         }
     }
 
-    fn push_out(&mut self) {
+    fn push_pending(&mut self) {
         let channels = self.spec.channels;
-        let remaining = self.out.len() - self.out_pos;
-        let n = remaining.min(self.producer.slots() / channels * channels);
+        let remaining = self.pending.len() - self.pending_pushed;
+        let n = remaining.min(self.ring.slots() / channels * channels);
         if n == 0 {
             return;
         }
-        if let Ok(mut chunk) = self.producer.write_chunk(n) {
+        if let Ok(mut chunk) = self.ring.write_chunk(n) {
             let (a, b) = chunk.as_mut_slices();
-            let src = &self.out[self.out_pos..self.out_pos + n];
+            let src = &self.pending[self.pending_pushed..self.pending_pushed + n];
             a.copy_from_slice(&src[..a.len()]);
             b.copy_from_slice(&src[a.len()..]);
             chunk.commit_all();
-            self.out_pos += n;
+            self.pending_pushed += n;
             self.written += (n / channels) as u64;
             if self.refilling {
                 self.refilling = false;
@@ -688,9 +695,9 @@ impl Decoder {
                 self.wake.wake();
             }
         }
-        if self.out_pos == self.out.len() {
-            self.out.clear();
-            self.out_pos = 0;
+        if self.pending_pushed == self.pending.len() {
+            self.pending.clear();
+            self.pending_pushed = 0;
         }
     }
 }

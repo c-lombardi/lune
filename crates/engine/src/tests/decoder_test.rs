@@ -32,7 +32,7 @@ impl Sim {
 
     fn with_gapless(queue: Arc<dyn PlayQueue>, ring_frames: usize, gapless: bool) -> Self {
         let shared = Arc::new(Shared::new());
-        let (producer, samples) = RingBuffer::new(ring_frames * 2);
+        let (ring, samples) = RingBuffer::new(ring_frames * 2);
         let (discards_tx, discards_rx) = RingBuffer::new(64);
         let (commands, command_rx) = mpsc::channel();
         let spec = OutputSpec {
@@ -47,7 +47,7 @@ impl Sim {
                 Arc::clone(&shared),
                 timeline,
                 spec,
-                producer,
+                ring,
                 discards_tx,
                 command_rx,
                 wake,
@@ -81,9 +81,9 @@ impl Sim {
         }
         let d = &mut self.decoder;
         d.flush_discards();
-        if d.out_pos < d.out.len() {
-            d.push_out();
-            if d.out_pos < d.out.len() {
+        if d.pending_pushed < d.pending.len() {
+            d.push_pending();
+            if d.pending_pushed < d.pending.len() {
                 return;
             }
         }
@@ -107,7 +107,7 @@ impl Sim {
         d.current.is_none()
             && d.resume_skip.is_none()
             && d.ended.is_none()
-            && d.out_pos >= d.out.len()
+            && d.pending_pushed >= d.pending.len()
             && self.renderer.available_frames() == 0
     }
 
