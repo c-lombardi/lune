@@ -49,8 +49,9 @@ pub struct Source {
 
 impl Source {
     /// `open`, `next_chunk`, and `seek` catch panics from Symphonia (a
-    /// malformed file must not kill the decoder thread) and report them as
-    /// [`EngineError::DecoderPanic`]. After a panic, drop the source.
+    /// malformed file must not kill the output buffer handler thread) and
+    /// report them as [`EngineError::DecoderPanic`]. After a panic, drop the
+    /// source.
     pub fn open(path: &Path) -> Result<Self> {
         catch_unwind(|| Self::open_inner(path)).unwrap_or_else(|_| {
             Err(EngineError::DecoderPanic {

@@ -1,7 +1,7 @@
 //! This crate must stay free of Qt types and platform-specific (`std::os::*`) APIs.
 
+mod audio_output_buffer_handler;
 mod convert;
-mod decoder;
 mod error;
 mod mp4_gapless;
 mod output;

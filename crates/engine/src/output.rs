@@ -52,7 +52,8 @@ pub enum OutputKind {
         rate: u32,
         channels: usize,
         /// Pace rendering in real time (like a device). When false, renders as
-        /// fast as the decoder can supply audio, without counting underruns.
+        /// fast as the output buffer handler can supply audio, without
+        /// counting underruns.
         realtime: bool,
     },
 }
@@ -565,8 +566,8 @@ fn run_capture(
         let wait = if realtime {
             (started + block_time * rendered_blocks).saturating_duration_since(Instant::now())
         } else if renderer.available_frames() < CAPTURE_BLOCK_FRAMES {
-            // As fast as possible, but never ahead of the decoder (and no
-            // busy loop while idle).
+            // As fast as possible, but never ahead of the output buffer
+            // handler (and no busy loop while idle).
             Duration::from_millis(1)
         } else {
             Duration::ZERO

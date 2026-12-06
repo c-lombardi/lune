@@ -1,10 +1,10 @@
-//! The decoder thread. Each [`Source::next_chunk`] decodes a packet of the
-//! file here, which the [`Converter`] turns into the output's rate and
-//! channels for the ring. It keeps the ring buffer full: when a track ends it
-//! asks the [`PlayQueue`] for the next entry and keeps decoding straight into
-//! the same ring, so the next track is pre-buffered behind the current one
-//! and the output stream never stops (gapless). With gapless off, it waits
-//! for the ring to play out first.
+//! The thread that keeps the audio output buffer (the ring) full. Each
+//! [`Source::next_chunk`] decodes a packet of the file here, which the
+//! [`Converter`] turns into the output's rate and channels for the ring.
+//! When a track ends it asks the [`PlayQueue`] for the next entry and keeps
+//! decoding straight into the same ring, so the next track is pre-buffered
+//! behind the current one and the output stream never stops (gapless). With
+//! gapless off, it waits for the ring to play out first.
 
 use std::collections::VecDeque;
 use std::sync::atomic::Ordering;
@@ -45,7 +45,7 @@ pub(crate) enum Command {
     Shutdown,
 }
 
-/// How the decoder loop waits for a command before its next step.
+/// How the handler loop waits for a command before its next step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Wait {
     /// It has work: only takes a command already sent.
@@ -73,7 +73,7 @@ struct Playing {
     playthrough: u64,
 }
 
-pub(crate) struct Decoder {
+pub(crate) struct AudioOutputBufferHandler {
     queue: Arc<dyn PlayQueue>,
     shared: Arc<Shared>,
     timeline: Arc<Mutex<Timeline>>,
@@ -114,7 +114,7 @@ pub(crate) struct Decoder {
     ended: Option<EntryId>,
 }
 
-impl Decoder {
+impl AudioOutputBufferHandler {
     #[expect(
         clippy::too_many_arguments,
         reason = "independent handles, each set up by the player"
@@ -260,7 +260,7 @@ impl Decoder {
         }
         match self.resume_skip.take() {
             Some(entry) => self.start_entry(Some(entry), Duration::ZERO),
-            None => self.decode_step(),
+            None => self.read_one_chunk(),
         }
     }
 
@@ -492,7 +492,8 @@ impl Decoder {
         lock(&self.timeline).end = Some(self.written + pending_frames);
     }
 
-    fn decode_step(&mut self) {
+    /// At the end of the track, or if it can't be read, moves on instead.
+    fn read_one_chunk(&mut self) {
         let Some(current) = self.current.as_mut() else {
             return;
         };
@@ -703,5 +704,5 @@ impl Decoder {
 }
 
 #[cfg(test)]
-#[path = "tests/decoder_test.rs"]
+#[path = "tests/audio_output_buffer_handler_test.rs"]
 mod tests;

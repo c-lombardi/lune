@@ -1,8 +1,8 @@
 //! State shared by the QML-facing objects. QML creates those objects without
 //! constructor arguments, so what they share lives here: the catalog and
-//! current view (UI thread only), and the queue (shared with the decoder
-//! thread through [`EngineQueue`]). Objects that show it subscribe to its
-//! [`Change`]s with [`on_change`].
+//! current view (UI thread only), and the queue (shared with the output
+//! buffer handler thread through [`EngineQueue`]). Objects that show it
+//! subscribe to its [`Change`]s with [`on_change`].
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashSet};
@@ -620,8 +620,8 @@ impl QueueSaveFailures {
 }
 
 /// Copies what `write` needs out of the queue, then writes it with the lock
-/// released: the database can be busy for seconds (a scan), and the decoder
-/// and the UI need the lock meanwhile.
+/// released: the database can be busy for seconds (a scan), and the output
+/// buffer handler and the UI need the lock meanwhile.
 fn save_from_queue<T>(
     queue: &Mutex<Queue>,
     copy: impl FnOnce(&Queue) -> T,
