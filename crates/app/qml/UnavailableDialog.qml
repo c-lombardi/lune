@@ -74,14 +74,15 @@ AppDialog {
                             text: qsTr("Remove")
                             flat: true
                             onClicked: {
-                                if (Library.missingIsListed(row.trackId))
+                                if (Library.missingIsListed(row.trackId)) {
                                     confirmRemoveOne.createObject(unavailable, {
                                         trackId: row.trackId,
                                         label: row.label,
                                         listed: Library.listedMissing(row.trackId)
                                     }).open()
-                                else
+                                } else {
                                     Library.forgetMissing(row.trackId)
+                                }
                             }
                         }
                     }

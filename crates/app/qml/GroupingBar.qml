@@ -26,10 +26,11 @@ RowLayout {
             toggledOn: current
             onToggleRequested: {
                 sources.choose(index)
-                if (kind === "grouping")
+                if (kind === "grouping") {
                     Filters.setGrouping(sourceId)
-                else if (kind === "playlists")
+                } else if (kind === "playlists") {
                     Filters.showPlaylists()
+                }
             }
             contentItem: Item {
                 implicitWidth: widest.implicitWidth

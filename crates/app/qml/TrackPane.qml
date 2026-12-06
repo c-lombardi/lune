@@ -42,11 +42,13 @@ ColumnLayout {
     // A hidden ListView still makes delegates, so the list has no model
     // while the grid shows. It comes back where it was.
     function showList(shown: bool) {
-        if (!shown)
+        if (!shown) {
             albumList.keepPosition()
+        }
         albumList.model = shown ? albums : null
-        if (shown)
+        if (shown) {
             albumList.restorePosition()
+        }
     }
 
     Component.onCompleted: showList(!grid)
@@ -57,17 +59,22 @@ ColumnLayout {
 
     AlbumListModel {
         id: albums
-        onModelAboutToBeReset: if (albumList.model) albumList.keepPosition()
+        onModelAboutToBeReset: if (albumList.model) {
+            albumList.keepPosition()
+        }
         onRefreshed: reset => {
             trackSelection.clear()
-            if (reset)
+            if (reset) {
                 albumList.keptY = 0
-            if (!albumList.model)
+            }
+            if (!albumList.model) {
                 return
-            if (reset)
+            }
+            if (reset) {
                 albumList.positionViewAtBeginning()
-            else
+            } else {
                 albumList.restorePosition()
+            }
         }
     }
 
@@ -90,8 +97,9 @@ ColumnLayout {
         }
         onOpenAlbumIdChanged: {
             trackSelection.clear()
-            if (openAlbumId >= 0)
+            if (openAlbumId >= 0) {
                 trackPane.shownAlbumId = openAlbumId
+            }
         }
     }
 
@@ -383,10 +391,11 @@ ColumnLayout {
                         duration: 180
                         easing.type: Easing.OutCubic
                         onFinished: {
-                            if (panel.open)
+                            if (panel.open) {
                                 albumRows.positionViewAtIndex(gridRow.index, ListView.Contain)
-                            else if (gridModel.openAlbumId < 0)
+                            } else if (gridModel.openAlbumId < 0) {
                                 trackPane.shownAlbumId = -1
+                            }
                         }
                     }
                 }

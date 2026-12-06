@@ -23,6 +23,8 @@ AppDialog {
     TextField {
         id: field
         width: parent.width
-        onAccepted: if (text.trim() !== "") nameDialog.accept()
+        onAccepted: if (text.trim() !== "") {
+            nameDialog.accept()
+        }
     }
 }

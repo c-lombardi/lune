@@ -27,8 +27,12 @@ ApplicationWindow {
     property real normalWidth: WindowLayout.width
     property real normalHeight: WindowLayout.height
 
-    onWidthChanged: if (visibility === Window.Windowed) normalWidth = width
-    onHeightChanged: if (visibility === Window.Windowed) normalHeight = height
+    onWidthChanged: if (visibility === Window.Windowed) {
+        normalWidth = width
+    }
+    onHeightChanged: if (visibility === Window.Windowed) {
+        normalHeight = height
+    }
 
     Component.onCompleted: WindowLayout.fit(Screen.desktopAvailableWidth, Screen.desktopAvailableHeight,
                                             mainPane.SplitView.minimumWidth)

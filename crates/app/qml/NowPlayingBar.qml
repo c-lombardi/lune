@@ -95,7 +95,9 @@ Pane {
                 running: nowPlayingLine.scrolls
                 loops: Animation.Infinite
                 // Stopping leaves the line where it was; a paused or changed track reads from the start.
-                onRunningChanged: if (!running) ticker.x = 0
+                onRunningChanged: if (!running) {
+                    ticker.x = 0
+                }
                 PauseAnimation {
                     duration: 2000
                 }
@@ -110,8 +112,9 @@ Pane {
 
             onTextChanged: {
                 ticker.x = 0
-                if (tickerAnimation.running)
+                if (tickerAnimation.running) {
                     tickerAnimation.restart()
+                }
             }
         }
 
@@ -225,7 +228,9 @@ Pane {
                     when: !seekBar.pressed
                     value: Player.position
                 }
-                onPressedChanged: if (!pressed) Player.seek(value)
+                onPressedChanged: if (!pressed) {
+                    Player.seek(value)
+                }
             }
             Label {
                 Layout.preferredWidth: clockWidth.width

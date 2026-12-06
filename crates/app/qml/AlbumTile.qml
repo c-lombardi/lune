@@ -91,10 +91,11 @@ Item {
         cursorShape: Qt.PointingHandCursor
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: mouse => {
-            if (mouse.button === Qt.RightButton)
+            if (mouse.button === Qt.RightButton) {
                 tile.menuRequested(tile.firstIndex, tile.trackCount)
-            else
+            } else {
                 tile.opened(tile.albumId)
+            }
         }
     }
 

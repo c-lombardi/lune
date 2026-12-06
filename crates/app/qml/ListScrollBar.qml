@@ -12,8 +12,9 @@ ScrollBar {
     // gets the full text color.
     Component.onCompleted: {
         (contentItem as Rectangle).color = Qt.binding(() => {
-            if (Application.styleHints.accessibility.contrastPreference === Qt.HighContrast)
+            if (Application.styleHints.accessibility.contrastPreference === Qt.HighContrast) {
                 return pressed ? palette.highlight : palette.text
+            }
             return Theme.tint(palette, pressed ? 0.65 : 0.45)
         })
     }

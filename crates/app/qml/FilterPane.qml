@@ -41,8 +41,9 @@ ColumnLayout {
             filterList.keepPosition()
         }
         function onRefreshed(reset: bool) {
-            if (!reset)
+            if (!reset) {
                 filterList.restorePosition()
+            }
         }
     }
 
@@ -191,8 +192,9 @@ ColumnLayout {
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onClicked: mouse => {
                     if (mouse.button === Qt.RightButton) {
-                        if (filterPane.listsPlaylists)
+                        if (filterPane.listsPlaylists) {
                             playlistMenu.show(filterRow.index)
+                        }
                         return
                     }
                     filterPane.rows.select(filterRow.index)

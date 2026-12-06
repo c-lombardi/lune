@@ -101,7 +101,9 @@ ColumnLayout {
         visible: queueModel.count > 0
         // No model while hidden: delegates would still be made, and ask for covers.
         model: queuePane.visible ? queueModel : null
-        onModelChanged: if (model) queuePane.showCurrent()
+        onModelChanged: if (model) {
+            queuePane.showCurrent()
+        }
         onMoveRequested: (rows, to) => Player.moveQueueRows(rows, to)
 
         delegate: QueueDelegate {

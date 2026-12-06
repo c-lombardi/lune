@@ -291,7 +291,9 @@ AppDialog {
                     value: Preferences.replayGainPreamp
                     // Each change decodes the playing track again, so it is saved
                     // once per drag, and once keyboard steps pause.
-                    onMoved: if (!pressed) preampSave.restart()
+                    onMoved: if (!pressed) {
+                        preampSave.restart()
+                    }
                     onPressedChanged: if (!pressed) {
                         preampSave.stop()
                         Preferences.replayGainPreamp = value
@@ -328,7 +330,9 @@ AppDialog {
                     value: Preferences.replayGainUntagged
                     // Each change decodes the playing track again, so it is saved
                     // once per drag, and once keyboard steps pause.
-                    onMoved: if (!pressed) untaggedSave.restart()
+                    onMoved: if (!pressed) {
+                        untaggedSave.restart()
+                    }
                     onPressedChanged: if (!pressed) {
                         untaggedSave.stop()
                         Preferences.replayGainUntagged = value
@@ -397,8 +401,12 @@ AppDialog {
                     snapMode: Slider.SnapAlways
                     value: Preferences.scrollSpeed
                     // Once per drag, not per step; keyboard steps aren't pressed.
-                    onMoved: if (!pressed) Preferences.scrollSpeed = value
-                    onPressedChanged: if (!pressed) Preferences.scrollSpeed = value
+                    onMoved: if (!pressed) {
+                        Preferences.scrollSpeed = value
+                    }
+                    onPressedChanged: if (!pressed) {
+                        Preferences.scrollSpeed = value
+                    }
                 }
                 Label {
                     text: qsTr("%1×").arg(scrollSpeedSlider.value)

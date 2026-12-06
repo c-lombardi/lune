@@ -59,8 +59,9 @@ Item {
             anchors.fill: parent
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             onDoubleClicked: mouse => {
-                if (mouse.button === Qt.LeftButton)
+                if (mouse.button === Qt.LeftButton) {
                     album.playRequested(album.firstIndex)
+                }
             }
             onClicked: mouse => {
                 if (mouse.button === Qt.RightButton) {

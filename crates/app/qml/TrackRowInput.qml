@@ -35,8 +35,9 @@ Item {
             }
         }
         onDoubleClicked: mouse => {
-            if (mouse.button === Qt.LeftButton)
+            if (mouse.button === Qt.LeftButton) {
                 input.playRequested()
+            }
         }
     }
 
@@ -53,7 +54,11 @@ Item {
         enabled: input.draggable
         target: null
         xAxis.enabled: false
-        onCentroidChanged: if (active) input.dragMoved(centroid.position.y)
-        onActiveChanged: if (!active) input.dragEnded()
+        onCentroidChanged: if (active) {
+            input.dragMoved(centroid.position.y)
+        }
+        onActiveChanged: if (!active) {
+            input.dragEnded()
+        }
     }
 }

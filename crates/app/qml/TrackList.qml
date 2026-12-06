@@ -9,8 +9,9 @@ ScrollingList {
     signal moveRequested(list<int> rows, int to)
 
     function endDrag(selection: TrackSelection, row: int) {
-        if (dropRow >= 0)
+        if (dropRow >= 0) {
             moveRequested(selection.dragged(row), dropRow)
+        }
         dropRow = -1
     }
 
@@ -19,8 +20,9 @@ ScrollingList {
     function dropTarget(item: Item, y: real): int {
         const p = item.mapToItem(contentItem, 0, y)
         const row = indexAt(0, p.y)
-        if (row < 0)
+        if (row < 0) {
             return p.y < 0 ? 0 : count
+        }
         const under = itemAtIndex(row)
         return p.y - under.y > under.height / 2 ? row + 1 : row
     }

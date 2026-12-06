@@ -13,8 +13,9 @@ Menu {
     function show(row: int) {
         playlistId = Playlists.idAt(row)
         name = Playlists.nameAt(row)
-        if (playlistId !== "")
+        if (playlistId !== "") {
             popup()
+        }
     }
 
     MenuItem {
@@ -59,8 +60,9 @@ Menu {
             defaultSuffix: "m3u8"
             onAccepted: {
                 const message = Playlists.exportPlaylist(playlistId, selectedFile)
-                if (message !== "")
+                if (message !== "") {
                     notice.createObject(playlistMenu.parent, { title: qsTr("Export Playlist"), text: message }).open()
+                }
                 dialog.destroy()
             }
             onRejected: dialog.destroy()

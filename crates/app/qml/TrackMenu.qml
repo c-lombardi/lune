@@ -18,8 +18,9 @@ Menu {
     signal playRequested(int row)
 
     function show(rows: list<int>) {
-        if (rows.length === 0)
+        if (rows.length === 0) {
             return
+        }
         trackMenu.rows = rows
         trackIds = Player.trackIds(source, rows)
         trackId = Player.trackId(source, rows[0])

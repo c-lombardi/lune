@@ -11,7 +11,8 @@ PlaylistNameDialog {
     name: Playlists.suggestedName(qsTr("New Playlist"))
     onChosen: name => {
         const id = Playlists.create(name, trackIds)
-        if (showMade)
+        if (showMade) {
             Filters.showPlaylist(id)
+        }
     }
 }

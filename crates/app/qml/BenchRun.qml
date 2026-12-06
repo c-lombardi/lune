@@ -72,8 +72,9 @@ Item {
         property int done: 0
         onTriggered: {
             benchRun.list.positionViewAtIndex(Math.floor(Math.random() * benchRun.list.count), ListView.Beginning)
-            if (++done === 20)
+            if (++done === 20) {
                 stop()
+            }
         }
     }
 }
