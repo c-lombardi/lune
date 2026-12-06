@@ -105,7 +105,7 @@ impl Sim {
     fn finished(&self) -> bool {
         let d = &self.handler;
         d.current.is_none()
-            && d.resume_skip.is_none()
+            && d.next_track_attempt_to_play.is_none()
             && d.ended.is_none()
             && d.pending_pushed >= d.pending.len()
             && self.renderer.available_frames() == 0
@@ -221,7 +221,10 @@ fn skipping_many_unplayable_entries_yields_between_batches() {
             .handle(Command::Play(queue.first().unwrap(), Duration::ZERO))
     );
     assert_eq!(
-        sim.handler.resume_skip.as_ref().map(|e| e.id),
+        sim.handler
+            .next_track_attempt_to_play
+            .as_ref()
+            .map(|e| e.id),
         Some(EntryId(32))
     );
     sim.run_to_end();

@@ -102,12 +102,12 @@ pub(crate) struct AudioOutputBufferHandler {
     /// until new audio reaches the ring. The silence meanwhile is expected,
     /// so it is not counted as an underrun.
     refilling: bool,
-    resume_skip: Option<QueueEntry>,
+    next_track_attempt_to_play: Option<QueueEntry>,
     /// Playthroughs started so far; each new one gets the next number.
     playthroughs: u64,
     /// The first of the unplayable entries skipped in a row, so a repeating
     /// queue of them stops after one lap instead of going round forever.
-    failed_since: Option<EntryId>,
+    first_failed_entry: Option<EntryId>,
     gapless: bool,
     /// With gapless off, the entry whose audio is all decoded: the next one
     /// opens once the ring has played it out.
@@ -147,9 +147,9 @@ impl AudioOutputBufferHandler {
             pending: Vec::new(),
             pending_pushed: 0,
             refilling: false,
-            resume_skip: None,
+            next_track_attempt_to_play: None,
             playthroughs: 0,
-            failed_since: None,
+            first_failed_entry: None,
             gapless,
             ended: None,
         }
@@ -207,7 +207,7 @@ impl AudioOutputBufferHandler {
     fn has_work(&self) -> bool {
         self.current.is_some()
             || self.pending_pushed < self.pending.len()
-            || self.resume_skip.is_some()
+            || self.next_track_attempt_to_play.is_some()
             || self.ended.is_some()
     }
 
@@ -258,7 +258,7 @@ impl AudioOutputBufferHandler {
             }
             return;
         }
-        match self.resume_skip.take() {
+        match self.next_track_attempt_to_play.take() {
             Some(entry) => self.start_entry(Some(entry), Duration::ZERO),
             None => self.read_one_chunk(),
         }
@@ -320,7 +320,7 @@ impl AudioOutputBufferHandler {
             Command::QueueChanged => {
                 // The lap's first entry may have been removed, and a lap that
                 // waits for it would never end.
-                self.failed_since = None;
+                self.first_failed_entry = None;
                 self.revalidate_next();
             }
             Command::Regain => {
@@ -335,7 +335,7 @@ impl AudioOutputBufferHandler {
                         self.seek(entry, playing.position, playing.playthrough);
                     }
                     None => {
-                        self.failed_since = None;
+                        self.first_failed_entry = None;
                         self.revalidate_next();
                     }
                 }
@@ -417,8 +417,8 @@ impl AudioOutputBufferHandler {
         self.converter = Converter::new(self.spec.rate, self.spec.channels);
         self.converter_base = self.written;
         self.current = None;
-        self.resume_skip = None;
-        self.failed_since = None;
+        self.next_track_attempt_to_play = None;
+        self.first_failed_entry = None;
         self.ended = None;
         let mut timeline = lock(&self.timeline);
         timeline.boundaries.clear();
@@ -461,28 +461,28 @@ impl AudioOutputBufferHandler {
     /// tried again. With no entry left, or every one unplayable, finishes the
     /// stream.
     fn start_entry(&mut self, mut entry: Option<QueueEntry>, offset: Duration) {
-        self.resume_skip = None;
+        self.next_track_attempt_to_play = None;
         let mut attempts = 0;
         while let Some(e) = entry {
             if attempts == MAX_OPEN_ATTEMPTS {
-                self.resume_skip = Some(e);
+                self.next_track_attempt_to_play = Some(e);
                 return;
             }
             attempts += 1;
             match Source::open(&e.path) {
                 Ok(source) => {
-                    self.failed_since = None;
+                    self.first_failed_entry = None;
                     self.begin(e, source, offset);
                     return;
                 }
                 Err(err) => {
                     tracing::warn!(err = %err, "skipping unplayable track");
-                    let first = *self.failed_since.get_or_insert(e.id);
+                    let first = *self.first_failed_entry.get_or_insert(e.id);
                     entry = self.queue.skip_after(e.id).filter(|next| next.id != first);
                 }
             }
         }
-        self.failed_since = None;
+        self.first_failed_entry = None;
         // End of the queue: flush the resampler tail and mark where playback ends.
         if let Err(err) = self.converter.finish(&mut self.pending) {
             tracing::warn!(err = %err, "resampler flush failed");
