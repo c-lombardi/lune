@@ -5,7 +5,7 @@ use std::pin::Pin;
 
 use cxx_qt::casting::Upcast;
 use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QString, QModelIndex, QVariant};
+use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
 use lune_core::Grouping;
 use lune_core::Source as Shown;
 
@@ -136,7 +136,8 @@ impl qobject::SourcesModel {
     /// choice causes arrives queued, and until then the bar would still
     /// show the old source.
     pub(crate) fn choose(self: Pin<&mut Self>, source_id: &QString) {
-        let Some(source) = (&self.sources).iter().find(|&&src| src.tab.id() == source_id.to_string()) else {
+        let id = source_id.to_string();
+        let Some(source) = self.sources.iter().find(|&&src| src.tab.id() == id) else {
             return;
         };
         let shown = source.tab.source();

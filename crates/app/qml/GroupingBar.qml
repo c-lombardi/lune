@@ -21,7 +21,6 @@ RowLayout {
         RowLayout {
             id: entry
             spacing: 0
-            required property int index
             required property string kind
             required property string sourceId
             required property bool current

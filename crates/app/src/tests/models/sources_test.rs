@@ -49,15 +49,14 @@ fn a_new_current_source_changes_only_the_old_and_new_rows() {
 }
 
 #[test]
-fn every_tab_has_a_title_of_its_own() {
-    let titles: Vec<&str> = sources(Shown::default())
-        .iter()
-        .map(|s| s.tab.title())
-        .collect();
-    for (i, title) in titles.iter().enumerate() {
-        assert!(
-            !title.is_empty() && !titles[..i].contains(title),
-            "{title:?}"
-        );
+fn every_tab_has_a_title_and_an_id_of_its_own() {
+    for name in [Tab::title, Tab::id] {
+        let names: Vec<&str> = sources(Shown::default())
+            .iter()
+            .map(|s| name(s.tab))
+            .collect();
+        for (i, name) in names.iter().enumerate() {
+            assert!(!name.is_empty() && !names[..i].contains(name), "{name:?}");
+        }
     }
 }
