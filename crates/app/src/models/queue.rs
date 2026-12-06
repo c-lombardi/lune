@@ -1,152 +1,105 @@
-//! The queue panel. It shows a copy of the queue's track ids, taken on
-//! `refresh()` after every edit; the playing row comes from the player
-//! controller through the `currentRow` property. Queued tracks whose files
-//! are missing are flagged, as playback skips them.
+//! The queue panel. It shows the rows the Queue API resolves, taken on
+//! `refresh()` after every change; the playing row comes from the session
+//! through the same view. Queued tracks whose files are missing are
+//! flagged, as playback skips them.
 
-use std::collections::{HashMap, HashSet};
 use std::pin::Pin;
-use std::rc::Rc;
+use std::sync::Arc;
 
+use api_queue_contracts::QueueRow;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
-use lune_core::{Catalog, ListTrack, MissingTrack};
 
-use crate::models::list_model::{self, text};
+use crate::api::domain::data::covers::{self, CoverRows};
+use crate::api::queue;
+use crate::models::list_model::{self, Role, text};
+use crate::qml::property::set;
 use crate::qml::queue::qobject;
-use crate::services::covers::{self, CoverRows};
-use crate::services::format;
-use crate::services::property::set;
-use crate::services::session::{self, Change};
+use library_player_preferences_queue_track_properties_format as format;
 
-/// A queued track: in the library, missing its file, or removed from the
-/// library (still listed until the queue is loaded again).
-enum Queued<'a> {
-    Listed(&'a ListTrack),
-    Missing(&'a MissingTrack),
-    Removed,
-}
-
-/// Not [`list_model::Role`], whose row type can't borrow for any lifetime.
-type Role = (&'static str, fn(&Queued<'_>) -> QVariant);
-
-const ROLES: &[Role] = &[
-    ("title", |q| match q {
-        Queued::Listed(t) => text(&t.title),
-        Queued::Missing(t) => text(&t.title),
-        Queued::Removed => text("(missing)"),
+const ROLES: &[Role<QueueRow>] = &[
+    ("title", |row| text(&row.title)),
+    ("artist", |row| {
+        row.artist
+            .as_deref()
+            .map_or_else(QVariant::default, |artist| text(&format::artist(artist)))
     }),
-    ("artist", |q| match q {
-        Queued::Listed(ListTrack { artist, .. }) | Queued::Missing(MissingTrack { artist, .. }) => {
-            text(&format::artist(artist.as_deref().unwrap_or_default()))
-        }
-        Queued::Removed => QVariant::default(),
+    ("duration", |row| {
+        row.duration_ms
+            .map_or_else(QVariant::default, |ms| text(&format::duration(ms)))
     }),
-    ("duration", |q| match q {
-        Queued::Listed(t) => text(&format::duration(t.duration_ms)),
-        _ => QVariant::default(),
-    }),
-    ("cover", |q| match q {
-        Queued::Listed(t) => covers::url(t.art_id),
-        _ => QVariant::default(),
-    }),
-    ("missing", |q| {
-        QVariant::from(&matches!(q, Queued::Missing(_)))
-    }),
+    ("cover", |row| covers::url(row.art_id)),
+    ("missing", |row| QVariant::from(&row.missing)),
 ];
 
 const COVER_ROLE: i32 = list_model::role_id(ROLES, "cover");
 
-pub struct QueueModelRust {
+pub struct QueueRust {
     pub(crate) current_row: i32,
     pub(crate) count: i32,
     pub(crate) total_duration: QString,
-    track_ids: Vec<i64>,
-    catalog: Option<Rc<Catalog>>,
-    /// The queued tracks whose files are missing (not in the catalog).
-    missing: HashMap<i64, MissingTrack>,
+    rows: Vec<QueueRow>,
     /// The rows showing each cover, so a finished cover doesn't scan the queue.
     cover_rows: CoverRows,
 }
 
-impl Default for QueueModelRust {
+impl Default for QueueRust {
     fn default() -> Self {
+        let view = queue::view();
+        let cover_rows = cover_rows(&view.rows);
         Self {
-            current_row: -1,
-            count: 0,
-            total_duration: QString::default(),
-            track_ids: Vec::new(),
-            catalog: None,
-            missing: HashMap::new(),
-            cover_rows: CoverRows::new(),
+            current_row: row_index(view.current),
+            count: i32::try_from(view.rows.len()).unwrap_or(i32::MAX),
+            total_duration: QString::from(&format::long_duration(view.total_ms)),
+            rows: view.rows,
+            cover_rows,
         }
     }
 }
 
-impl cxx_qt::Initialize for qobject::QueueModel {
+impl cxx_qt::Initialize for qobject::Queue {
     fn initialize(self: Pin<&mut Self>) {
         covers::update_rows_on_ready(self.qt_thread(), |model| &model.cover_rows, COVER_ROLE);
-        for change in [Change::Catalog, Change::Missing, Change::Queue] {
-            session::on_change(self.qt_thread(), change, Self::refresh);
-        }
+        // The API pings on every queue, library, or current-row change.
+        let thread = self.qt_thread();
+        queue::subscribe(Arc::new(move || {
+            let _ = thread.queue(|mut model| model.refresh());
+        }));
     }
 }
 
-impl qobject::QueueModel {
+impl qobject::Queue {
     fn refresh(mut self: Pin<&mut Self>) {
-        let track_ids: Vec<i64> = session::lock_queue()
-            .items()
-            .iter()
-            .map(|item| item.track_id)
-            .collect();
-        let catalog = session::catalog();
-        let total: u64 = catalog.as_ref().map_or(0, |c| {
-            track_ids
-                .iter()
-                .filter_map(|&id| c.by_id(id))
-                .map(|t| t.duration_ms)
-                .sum()
-        });
-        let cover_rows = cover_rows(catalog.as_deref(), &track_ids);
-        let missing = queued_missing(&session::missing(), &track_ids);
-        let count = i32::try_from(track_ids.len()).unwrap_or(i32::MAX);
+        let view = queue::view();
+        let current_row = row_index(view.current);
+        if view.rows == self.rows {
+            // Only the row the player is on moved: no reset, so the queue
+            // keeps its selection and scroll position.
+            set!(self, current_row, current_row_changed, current_row);
+            return;
+        }
+        let cover_rows = cover_rows(&view.rows);
+        let count = i32::try_from(view.rows.len()).unwrap_or(i32::MAX);
+        let total_duration = QString::from(&format::long_duration(view.total_ms));
         self.as_mut().begin_reset_model();
         {
             let mut rust = self.as_mut().rust_mut();
-            rust.track_ids = track_ids;
-            rust.catalog = catalog;
-            rust.missing = missing;
+            rust.rows = view.rows;
             rust.cover_rows = cover_rows;
         }
         self.as_mut().end_reset_model();
         set!(self, count, count_changed, count);
-        set!(
-            self,
-            total_duration,
-            total_duration_changed,
-            QString::from(&format::long_duration(total))
-        );
+        set!(self, total_duration, total_duration_changed, total_duration);
+        set!(self, current_row, current_row_changed, current_row);
         self.refreshed();
     }
 
-    fn queued(&self, row: i32) -> Option<Queued<'_>> {
-        let &id = list_model::item(&self.track_ids, row)?;
-        Some(
-            if let Some(track) = self.catalog.as_ref().and_then(|c| c.by_id(id)) {
-                Queued::Listed(track)
-            } else if let Some(track) = self.missing.get(&id) {
-                Queued::Missing(track)
-            } else {
-                Queued::Removed
-            },
-        )
-    }
-
     pub(crate) fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
-        list_model::data(ROLES, self.queued(index.row()).as_ref(), role)
+        list_model::data(ROLES, list_model::item(&self.rows, index.row()), role)
     }
 
     pub(crate) fn row_count(&self, parent: &QModelIndex) -> i32 {
-        list_model::row_count(self.track_ids.len(), parent)
+        list_model::row_count(self.rows.len(), parent)
     }
 
     pub(crate) fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
@@ -154,20 +107,15 @@ impl qobject::QueueModel {
     }
 }
 
-fn cover_rows(catalog: Option<&Catalog>, track_ids: &[i64]) -> CoverRows {
-    covers::rows_by_cover(track_ids.iter().map(|&id| catalog?.by_id(id)?.art_id))
+/// The API's row number as QML's: `-1` when there is none.
+fn row_index(current: Option<usize>) -> i32 {
+    current
+        .and_then(|row| i32::try_from(row).ok())
+        .unwrap_or(-1)
 }
 
-fn queued_missing(missing: &[MissingTrack], track_ids: &[i64]) -> HashMap<i64, MissingTrack> {
-    if missing.is_empty() {
-        return HashMap::new();
-    }
-    let queued: HashSet<i64> = track_ids.iter().copied().collect();
-    missing
-        .iter()
-        .filter(|track| queued.contains(&track.id))
-        .map(|track| (track.id, track.clone()))
-        .collect()
+fn cover_rows(rows: &[QueueRow]) -> CoverRows {
+    covers::rows_by_cover(rows.iter().map(|row| row.art_id))
 }
 
 #[cfg(test)]

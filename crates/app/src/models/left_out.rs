@@ -7,9 +7,9 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QVariant};
 use lune_core::{LeftOut, LeftOutReason};
 
+use crate::api::domain::session::{self, Change};
 use crate::models::list_model::{self, Role, text};
 use crate::qml::left_out::qobject;
-use crate::services::session::{self, Change};
 
 const ROLES: &[Role<LeftOut>] = &[
     ("path", |f| text(&f.path.display().to_string())),

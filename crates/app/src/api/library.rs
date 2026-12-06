@@ -8,24 +8,25 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use api_library_contracts::FolderView;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QUrl, QVariant};
 use lune_core::{Catalog, FolderScan, MissingTrack};
 
-use crate::api::preferences::with_store;
-use crate::qml::library::qobject;
-use crate::services::connections;
-use crate::services::covers;
-use crate::services::format;
-use crate::services::library_service::{
+use crate::api::domain::data::connections;
+use crate::api::domain::data::covers;
+use crate::api::domain::data::library::library_service::{
     Folder, Job, LibraryService, PUBLISH_DELAY, STALL_DEADLINE, StartupScan, Update,
     left_out_summary, watch_folder,
 };
-use crate::services::property::set;
-use crate::services::session;
+use crate::api::domain::session::{self, SessionForWriter};
+use crate::api::preferences::with_store;
+use crate::qml::library::qobject;
+use crate::qml::property::set;
+use library_player_preferences_queue_track_properties_format as format;
 
 #[derive(Default)]
-pub struct LibraryManagerRust {
+pub struct LibraryRust {
     pub(crate) folders: QList<QVariant>,
     pub(crate) busy: bool,
     pub(crate) status: QString,
@@ -38,7 +39,7 @@ pub struct LibraryManagerRust {
     service: Option<LibraryService>,
 }
 
-impl cxx_qt::Initialize for qobject::LibraryManager {
+impl cxx_qt::Initialize for qobject::Library {
     fn initialize(mut self: Pin<&mut Self>) {
         let qt_thread = self.qt_thread();
         let (folders, startup_scan, load_error) = with_store(|store| {
@@ -59,6 +60,7 @@ impl cxx_qt::Initialize for qobject::LibraryManager {
             SystemTime::now,
             Arc::new(watch_folder),
             Arc::new(|folder: &Path| std::fs::canonicalize(folder)),
+            Arc::new(SessionForWriter),
             move |update| {
                 if let Update::Loaded(_, _, playlists) = &update {
                     opening.opened(playlists.is_some());
@@ -82,7 +84,7 @@ impl cxx_qt::Initialize for qobject::LibraryManager {
     }
 }
 
-impl qobject::LibraryManager {
+impl qobject::Library {
     fn apply(mut self: Pin<&mut Self>, update: Update) {
         match update {
             Update::Loaded(catalog, queue, playlists) => {
@@ -235,22 +237,29 @@ fn shown_folder<'a>(folders: &'a [PathBuf], shown: &str) -> Option<&'a PathBuf> 
 }
 
 fn folder_entry(folder: &Folder) -> QVariant {
+    folder_view(&FolderView {
+        path: shown_path(&folder.path),
+        last_scanned_ms: folder.scan.as_ref().map(|scan| scan.scanned_ns / 1_000_000),
+        scan_times: folder.scan.as_ref().and_then(scan_times),
+    })
+}
+
+/// The `QVariant` object QML reads for `view`: the contract's fields as the
+/// keys `Library.folders` documents.
+fn folder_view(view: &FolderView) -> QVariant {
     let mut entry = QMap::<QMapPair_QString_QVariant>::default();
     entry.insert(
         QString::from("path"),
-        QVariant::from(&QString::from(&shown_path(&folder.path))),
+        QVariant::from(&QString::from(view.path.as_str())),
     );
-    if let Some(scan) = folder.scan {
+    if let Some(ms) = view.last_scanned_ms {
+        entry.insert(QString::from("lastScanned"), QVariant::from(&(ms as f64)));
+    }
+    if let Some(times) = &view.scan_times {
         entry.insert(
-            QString::from("lastScanned"),
-            QVariant::from(&format::epoch_ms(scan.scanned_ns)),
+            QString::from("scanTimes"),
+            QVariant::from(&QString::from(times.as_str())),
         );
-        if let Some(times) = scan_times(&scan) {
-            entry.insert(
-                QString::from("scanTimes"),
-                QVariant::from(&QString::from(&times)),
-            );
-        }
     }
     QVariant::from(&entry)
 }

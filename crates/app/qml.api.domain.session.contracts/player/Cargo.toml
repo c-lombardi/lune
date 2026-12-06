@@ -1,0 +1,14 @@
+[package]
+name = "domain-session-player-contracts"
+description = "The port the Player API uses for the state the whole UI shares."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts.workspace = true
+
+[lints]
+workspace = true

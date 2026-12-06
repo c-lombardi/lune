@@ -3,7 +3,7 @@
     reason = "the CXX-Qt bridge below generates its FFI glue as unsafe code"
 )]
 
-use crate::models::queue::QueueModelRust;
+use crate::models::queue::QueueRust;
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -28,37 +28,37 @@ pub mod qobject {
         #[qproperty(i32, current_row, cxx_name = "currentRow")]
         #[qproperty(i32, count, READ, NOTIFY)]
         #[qproperty(QString, total_duration, cxx_name = "totalDuration", READ, NOTIFY)]
-        type QueueModel = super::QueueModelRust;
+        type Queue = super::QueueRust;
     }
 
     unsafe extern "RustQt" {
         /// After each reset, which keeps the queue's place.
         #[qsignal]
-        fn refreshed(self: Pin<&mut QueueModel>);
+        fn refreshed(self: Pin<&mut Queue>);
 
         #[qinvokable]
         #[cxx_override]
-        fn data(self: &QueueModel, index: &QModelIndex, role: i32) -> QVariant;
+        fn data(self: &Queue, index: &QModelIndex, role: i32) -> QVariant;
 
         #[qinvokable]
         #[cxx_override]
         #[cxx_name = "rowCount"]
-        fn row_count(self: &QueueModel, parent: &QModelIndex) -> i32;
+        fn row_count(self: &Queue, parent: &QModelIndex) -> i32;
 
         #[qinvokable]
         #[cxx_override]
         #[cxx_name = "roleNames"]
-        fn role_names(self: &QueueModel) -> QHash_i32_QByteArray;
+        fn role_names(self: &Queue) -> QHash_i32_QByteArray;
 
         #[inherit]
         #[cxx_name = "beginResetModel"]
-        fn begin_reset_model(self: Pin<&mut QueueModel>);
+        fn begin_reset_model(self: Pin<&mut Queue>);
 
         #[inherit]
         #[cxx_name = "endResetModel"]
-        fn end_reset_model(self: Pin<&mut QueueModel>);
+        fn end_reset_model(self: Pin<&mut Queue>);
     }
 
-    impl cxx_qt::Threading for QueueModel {}
-    impl cxx_qt::Initialize for QueueModel {}
+    impl cxx_qt::Threading for Queue {}
+    impl cxx_qt::Initialize for Queue {}
 }

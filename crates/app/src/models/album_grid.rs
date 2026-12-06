@@ -13,11 +13,11 @@ use cxx_qt_lib::{
 };
 use lune_core::{Catalog, View};
 
+use crate::api::domain::data::covers::{self, CoverRows};
+use crate::api::domain::session::{self, Change};
 use crate::models::albums::{self, Album, album_at};
 use crate::models::list_model;
 use crate::qml::album_grid::qobject;
-use crate::services::covers::{self, CoverRows};
-use crate::services::session::{self, Change};
 
 /// The roles of [`albums::ROLES`] a tile shows. The track columns are
 /// left out: building them for every album in view would be wasted. A tile

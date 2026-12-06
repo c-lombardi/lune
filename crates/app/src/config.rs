@@ -9,12 +9,14 @@ use std::time::Instant;
 use anyhow::bail;
 use clap::Parser;
 
+#[derive(Clone)]
 pub struct Config {
     pub db_path: PathBuf,
     pub config_path: PathBuf,
     pub window_state_path: PathBuf,
     pub thumbnail_dir: PathBuf,
     pub bench: bool,
+    pub self_test: bool,
     pub started: Instant,
     /// Where the app running on this library listens for later launches.
     pub instance_address: String,
@@ -40,6 +42,7 @@ pub fn config() -> &'static Config {
         window_state_path: PathBuf::new(),
         thumbnail_dir: PathBuf::new(),
         bench: false,
+        self_test: false,
         started: Instant::now(),
         instance_address: String::new(),
         activation_token: String::new(),
@@ -60,6 +63,10 @@ struct Args {
     /// Scroll the track list automatically, print timings and memory, and quit
     #[arg(long)]
     bench: bool,
+    /// Run the GUI self-test: play a track and check the queue, filters,
+    /// search and settings, then exit 0 or 1
+    #[arg(long)]
+    self_test: bool,
 }
 
 struct Env {
@@ -85,6 +92,7 @@ fn config_from(args: Args, env: Env, started: Instant) -> anyhow::Result<Config>
         db_path,
         config_path,
         bench,
+        self_test,
     } = args;
     let db_path = match db_path {
         Some(path) => path,
@@ -94,6 +102,9 @@ fn config_from(args: Args, env: Env, started: Instant) -> anyhow::Result<Config>
         Some(path) => path,
         None => lune_core::default_config_path()?,
     };
+    if self_test {
+        software_rendering();
+    }
     Ok(Config {
         window_state_path: lune_core::window_state_path(&db_path),
         thumbnail_dir: lune_core::thumbnail_dir(&db_path),
@@ -101,10 +112,24 @@ fn config_from(args: Args, env: Env, started: Instant) -> anyhow::Result<Config>
         db_path,
         config_path,
         bench,
+        self_test,
         started,
         activation_token: env.activation_token,
         in_flatpak: env.in_flatpak,
     })
+}
+
+/// `--self-test` checks behavior, not the GPU path, and software rendering
+/// keeps QML's timers running when the window isn't exposed, as on a machine
+/// running the app through a script with no display attached.
+fn software_rendering() {
+    #[expect(
+        unsafe_code,
+        reason = "Rust 2024 makes setting an environment variable unsafe"
+    )]
+    unsafe {
+        std::env::set_var("QT_QUICK_BACKEND", "software");
+    }
 }
 
 /// The local socket the app on `db_path` listens on. On Linux it's in the

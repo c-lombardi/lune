@@ -3,7 +3,7 @@
     reason = "the CXX-Qt bridge below generates its FFI glue as unsafe code"
 )]
 
-use crate::api::player::PlayerControllerRust;
+use crate::api::player::PlayerRust;
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -37,31 +37,31 @@ pub mod qobject {
         #[qproperty(i32, repeat, READ, NOTIFY)]
         #[qproperty(f64, volume, READ, NOTIFY)]
         #[qproperty(bool, muted, READ, NOTIFY)]
-        type PlayerController = super::PlayerControllerRust;
+        type Player = super::PlayerRust;
     }
 
-    // Each `source` is a list of tracks by its name in `Selection::new`, and
+    // Each `source` is a list of tracks by its name in `Source::from_name`, and
     // `rows` are some of its rows, in any order.
     unsafe extern "RustQt" {
         /// From the main pane, replaces the queue with the whole view and
         /// plays from `row`; from the queue, plays its `row`.
         #[qinvokable]
-        fn play(self: Pin<&mut PlayerController>, source: &QString, row: i32);
+        fn play(self: Pin<&mut Player>, source: &QString, row: i32);
 
         /// Inserts the rows' tracks after the current track.
         #[qinvokable]
         #[cxx_name = "playNext"]
-        fn play_next(self: Pin<&mut PlayerController>, source: &QString, rows: &QList_i32);
+        fn play_next(self: Pin<&mut Player>, source: &QString, rows: &QList_i32);
 
         #[qinvokable]
         #[cxx_name = "addToQueue"]
-        fn add_to_queue(self: Pin<&mut PlayerController>, source: &QString, rows: &QList_i32);
+        fn add_to_queue(self: Pin<&mut Player>, source: &QString, rows: &QList_i32);
 
         /// `playlist` is its `ListId` as text.
         #[qinvokable]
         #[cxx_name = "addToPlaylist"]
         fn add_to_playlist(
-            self: Pin<&mut PlayerController>,
+            self: Pin<&mut Player>,
             source: &QString,
             rows: &QList_i32,
             playlist: &QString,
@@ -70,68 +70,68 @@ pub mod qobject {
         /// The rows' track ids, in list order.
         #[qinvokable]
         #[cxx_name = "trackIds"]
-        fn track_ids(self: &PlayerController, source: &QString, rows: &QList_i32) -> QList_i64;
+        fn track_ids(self: &Player, source: &QString, rows: &QList_i32) -> QList_i64;
 
         /// The track at `row`, or -1 when it isn't in the library.
         #[qinvokable]
         #[cxx_name = "trackId"]
-        fn track_id(self: &PlayerController, source: &QString, row: i32) -> i64;
+        fn track_id(self: &Player, source: &QString, row: i32) -> i64;
 
         #[qinvokable]
         #[cxx_name = "removeQueueRows"]
-        fn remove_queue_rows(self: Pin<&mut PlayerController>, rows: &QList_i32);
+        fn remove_queue_rows(self: Pin<&mut Player>, rows: &QList_i32);
 
         /// Moves the queue's `rows`, keeping their order, to before the row
         /// now at `to`.
         #[qinvokable]
         #[cxx_name = "moveQueueRows"]
-        fn move_queue_rows(self: Pin<&mut PlayerController>, rows: &QList_i32, to: i32);
+        fn move_queue_rows(self: Pin<&mut Player>, rows: &QList_i32, to: i32);
 
         #[qinvokable]
         #[cxx_name = "clearQueue"]
-        fn clear_queue(self: Pin<&mut PlayerController>);
+        fn clear_queue(self: Pin<&mut Player>);
 
         #[qinvokable]
         #[cxx_name = "setShuffle"]
-        fn set_shuffle_from_qml(self: Pin<&mut PlayerController>, on: bool);
+        fn set_shuffle_from_qml(self: Pin<&mut Player>, on: bool);
 
         /// Steps to the next repeat mode: off, all, one, and off again.
         #[qinvokable]
         #[cxx_name = "cycleRepeat"]
-        fn cycle_repeat(self: Pin<&mut PlayerController>);
+        fn cycle_repeat(self: Pin<&mut Player>);
 
         #[qinvokable]
         #[cxx_name = "togglePause"]
-        fn toggle_pause(self: Pin<&mut PlayerController>);
+        fn toggle_pause(self: Pin<&mut Player>);
 
         #[qinvokable]
-        fn next(self: Pin<&mut PlayerController>);
+        fn next(self: Pin<&mut Player>);
 
         #[qinvokable]
-        fn previous(self: Pin<&mut PlayerController>);
+        fn previous(self: Pin<&mut Player>);
 
         #[qinvokable]
-        fn seek(self: Pin<&mut PlayerController>, seconds: f64);
+        fn seek(self: Pin<&mut Player>, seconds: f64);
 
         #[qinvokable]
         #[cxx_name = "seekBy"]
-        fn seek_by(self: Pin<&mut PlayerController>, seconds: f64);
+        fn seek_by(self: Pin<&mut Player>, seconds: f64);
 
         #[qinvokable]
         #[cxx_name = "setVolume"]
-        fn set_volume_from_qml(self: Pin<&mut PlayerController>, volume: f64);
+        fn set_volume_from_qml(self: Pin<&mut Player>, volume: f64);
 
         /// Silences output while keeping the volume; a volume change unmutes.
         #[qinvokable]
         #[cxx_name = "toggleMute"]
-        fn toggle_mute(self: Pin<&mut PlayerController>);
+        fn toggle_mute(self: Pin<&mut Player>);
 
         /// `seconds` as the now-playing bar shows a time.
         #[qinvokable]
-        fn clock(self: &PlayerController, seconds: f64) -> QString;
+        fn clock(self: &Player, seconds: f64) -> QString;
 
     }
 
-    impl cxx_qt::Threading for PlayerController {}
-    impl cxx_qt::Initialize for PlayerController {}
+    impl cxx_qt::Threading for Player {}
+    impl cxx_qt::Initialize for Player {}
 }

@@ -21,15 +21,71 @@ tracing-subscriber.workspace = true
 cxx.workspace = true
 cxx-qt.workspace = true
 cxx-qt-lib.workspace = true
-# Media keys and Now Playing; the default libdbus backend on Linux.
-souvlaki = "0.9.3"
+# The layers this package owns, one folder each named by its access path
+# from QML (`qml.api`, `qml.api.domain`, `qml.api.domain.session`,
+# `qml.api.domain.data`), holding their features' contracts and
+# implementations, and the helper crates named by the features that use them.
+# The remaining unsliced objects' contracts: one crate per QML object.
+api-columns-contracts.workspace = true
+api-library-contracts.workspace = true
+api-player-contracts.workspace = true
+api-preferences-contracts.workspace = true
+api-track-selection-contracts.workspace = true
+api-window-layout-contracts.workspace = true
+api-startup-contracts.workspace = true
+library-player-preferences-queue-track-properties-format.workspace = true
+player-preferences-startup-track-properties-uri.workspace = true
+domain-session-bench-library-player-preferences-queue-startup-window-layout.workspace = true
+domain-data-platform.workspace = true
+domain-data-library.workspace = true
+# The GroupingBar slice: its API and the contracts of the layers it
+# orchestrates. The layer implementations are wired in `src/qml.api/grouping_bar.rs`.
+api-grouping-bar.workspace = true
+api-grouping-bar-contracts.workspace = true
+domain-grouping-bar.workspace = true
+domain-grouping-bar-contracts.workspace = true
+domain-session-grouping-bar.workspace = true
+domain-session-grouping-bar-contracts.workspace = true
+domain-data-grouping-bar.workspace = true
+domain-data-grouping-bar-contracts.workspace = true
+# The Queue slice: its API and the layers' implementations and contracts. It
+# is wired in `src/qml.api/queue.rs`.
+api-queue.workspace = true
+api-queue-contracts.workspace = true
+domain-queue.workspace = true
+domain-queue-contracts.workspace = true
+domain-session-queue.workspace = true
+domain-session-queue-contracts.workspace = true
+domain-data-queue.workspace = true
+domain-data-queue-contracts.workspace = true
+# The Player slice: its API, its session over the session state, its data over
+# the queue and library, and the contracts of the layers it orchestrates. It
+# is wired in `src/api/player.rs`, whose `PlayerData` adapter is what the data
+# layer reads and edits.
+api-player.workspace = true
+domain-player.workspace = true
+domain-player-contracts.workspace = true
+domain-data-player.workspace = true
+domain-data-player-contracts.workspace = true
+domain-session-player.workspace = true
+domain-session-player-contracts.workspace = true
+api-columns.workspace = true
+domain-columns.workspace = true
+domain-columns-contracts.workspace = true
+api-track-selection.workspace = true
+domain-track-selection.workspace = true
+api-window-layout.workspace = true
+api-startup.workspace = true
+domain-window-layout.workspace = true
+domain-session-window-layout-contracts.workspace = true
+domain-window-layout-contracts.workspace = true
+domain-data-window-layout.workspace = true
+domain-data-window-layout-contracts.workspace = true
 
-# Show in Folder: the OpenURI portal and the file manager.
 [target.'cfg(target_os = "linux")'.dependencies]
-dbus = { version = "0.9.12", features = ["stdfd"] }
 lune-pulse-cookie.workspace = true
 
-# The hidden window Windows' media controls attach to, and the bench's memory reading.
+# The bench's memory reading.
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
     "Win32_Foundation",

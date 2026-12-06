@@ -69,6 +69,12 @@ fn each_library_has_its_own_thumbnails() {
 }
 
 #[test]
+fn the_self_test_flag_is_read() {
+    assert!(args(&["--self-test"]).unwrap().self_test);
+    assert!(!args(&[]).unwrap().self_test);
+}
+
+#[test]
 fn the_command_definition_is_valid() {
     Args::command().debug_assert();
 }
@@ -112,6 +118,7 @@ proptest! {
                 db_path: db.map(PathBuf::from),
                 config_path: config.map(PathBuf::from),
                 bench,
+                self_test: false,
             }
         );
     }

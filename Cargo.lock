@@ -96,6 +96,120 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
+name = "api-columns"
+version = "1.2.7"
+dependencies = [
+ "api-columns-contracts",
+ "domain-columns-contracts",
+ "lune-core",
+]
+
+[[package]]
+name = "api-columns-contracts"
+version = "1.2.7"
+
+[[package]]
+name = "api-grouping-bar"
+version = "1.2.7"
+dependencies = [
+ "api-grouping-bar-contracts",
+ "domain-data-grouping-bar-contracts",
+ "domain-grouping-bar-contracts",
+ "domain-session-grouping-bar-contracts",
+]
+
+[[package]]
+name = "api-grouping-bar-contracts"
+version = "1.2.7"
+dependencies = [
+ "domain-grouping-bar-contracts",
+]
+
+[[package]]
+name = "api-library-contracts"
+version = "1.2.7"
+
+[[package]]
+name = "api-player"
+version = "1.2.7"
+dependencies = [
+ "api-player-contracts",
+ "domain-data-player-contracts",
+ "domain-player",
+ "domain-player-contracts",
+ "domain-session-player-contracts",
+]
+
+[[package]]
+name = "api-player-contracts"
+version = "1.2.7"
+dependencies = [
+ "domain-data-player-contracts",
+ "domain-player-contracts",
+]
+
+[[package]]
+name = "api-preferences-contracts"
+version = "1.2.7"
+
+[[package]]
+name = "api-queue"
+version = "1.2.7"
+dependencies = [
+ "api-queue-contracts",
+ "domain-data-queue-contracts",
+ "domain-queue",
+ "domain-queue-contracts",
+ "domain-session-queue-contracts",
+]
+
+[[package]]
+name = "api-queue-contracts"
+version = "1.2.7"
+
+[[package]]
+name = "api-startup"
+version = "1.2.7"
+dependencies = [
+ "api-startup-contracts",
+]
+
+[[package]]
+name = "api-startup-contracts"
+version = "1.2.7"
+
+[[package]]
+name = "api-track-selection"
+version = "1.2.7"
+dependencies = [
+ "api-track-selection-contracts",
+ "domain-track-selection",
+ "domain-track-selection-contracts",
+]
+
+[[package]]
+name = "api-track-selection-contracts"
+version = "1.2.7"
+dependencies = [
+ "domain-track-selection-contracts",
+]
+
+[[package]]
+name = "api-window-layout"
+version = "1.2.7"
+dependencies = [
+ "api-window-layout-contracts",
+ "domain-data-window-layout-contracts",
+ "domain-session-window-layout-contracts",
+ "domain-window-layout-contracts",
+ "lune-core",
+]
+
+[[package]]
+name = "api-window-layout-contracts"
+version = "1.2.7"
+
+[[package]]
 name = "arrayvec"
 version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -675,6 +789,240 @@ dependencies = [
 ]
 
 [[package]]
+name = "domain-columns"
+version = "1.2.7"
+dependencies = [
+ "domain-columns-contracts",
+ "lune-core",
+ "proptest",
+]
+
+[[package]]
+name = "domain-columns-contracts"
+version = "1.2.7"
+dependencies = [
+ "lune-core",
+]
+
+[[package]]
+name = "domain-data-grouping-bar"
+version = "1.2.7"
+dependencies = [
+ "domain-data-grouping-bar-contracts",
+ "domain-grouping-bar-contracts",
+]
+
+[[package]]
+name = "domain-data-grouping-bar-contracts"
+version = "1.2.7"
+dependencies = [
+ "domain-grouping-bar-contracts",
+]
+
+[[package]]
+name = "domain-data-library"
+version = "1.2.7"
+dependencies = [
+ "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts",
+ "lune-core",
+ "tracing",
+]
+
+[[package]]
+name = "domain-data-platform"
+version = "1.2.7"
+dependencies = [
+ "dbus",
+ "domain-data-platform-contracts",
+ "player-preferences-startup-track-properties-uri",
+ "souvlaki",
+ "tracing",
+ "windows",
+]
+
+[[package]]
+name = "domain-data-platform-contracts"
+version = "1.2.7"
+
+[[package]]
+name = "domain-data-player"
+version = "1.2.7"
+dependencies = [
+ "domain-data-player-contracts",
+ "domain-player-contracts",
+ "lune-core",
+]
+
+[[package]]
+name = "domain-data-player-contracts"
+version = "1.2.7"
+dependencies = [
+ "domain-player-contracts",
+]
+
+[[package]]
+name = "domain-data-queue"
+version = "1.2.7"
+dependencies = [
+ "domain-data-queue-contracts",
+ "domain-queue-contracts",
+ "lune-core",
+]
+
+[[package]]
+name = "domain-data-queue-contracts"
+version = "1.2.7"
+dependencies = [
+ "domain-queue-contracts",
+]
+
+[[package]]
+name = "domain-data-window-layout"
+version = "1.2.7"
+dependencies = [
+ "domain-data-window-layout-contracts",
+ "lune-core",
+]
+
+[[package]]
+name = "domain-data-window-layout-contracts"
+version = "1.2.7"
+dependencies = [
+ "lune-core",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "domain-grouping-bar"
+version = "1.2.7"
+dependencies = [
+ "domain-grouping-bar-contracts",
+]
+
+[[package]]
+name = "domain-grouping-bar-contracts"
+version = "1.2.7"
+
+[[package]]
+name = "domain-player"
+version = "1.2.7"
+dependencies = [
+ "domain-player-contracts",
+ "library-player-preferences-queue-track-properties-format",
+]
+
+[[package]]
+name = "domain-player-contracts"
+version = "1.2.7"
+
+[[package]]
+name = "domain-queue"
+version = "1.2.7"
+dependencies = [
+ "domain-queue-contracts",
+]
+
+[[package]]
+name = "domain-queue-contracts"
+version = "1.2.7"
+
+[[package]]
+name = "domain-session-bench-library-player-preferences-queue-startup-window-layout"
+version = "1.2.7"
+dependencies = [
+ "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts",
+ "lune-core",
+ "lune-engine",
+ "tracing",
+]
+
+[[package]]
+name = "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts"
+version = "1.2.7"
+dependencies = [
+ "lune-core",
+]
+
+[[package]]
+name = "domain-session-grouping-bar"
+version = "1.2.7"
+dependencies = [
+ "domain-grouping-bar-contracts",
+ "domain-session-grouping-bar-contracts",
+]
+
+[[package]]
+name = "domain-session-grouping-bar-contracts"
+version = "1.2.7"
+dependencies = [
+ "domain-grouping-bar-contracts",
+]
+
+[[package]]
+name = "domain-session-player"
+version = "1.2.7"
+dependencies = [
+ "domain-session-bench-library-player-preferences-queue-startup-window-layout",
+ "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts",
+ "domain-session-player-contracts",
+]
+
+[[package]]
+name = "domain-session-player-contracts"
+version = "1.2.7"
+dependencies = [
+ "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts",
+]
+
+[[package]]
+name = "domain-session-queue"
+version = "1.2.7"
+dependencies = [
+ "domain-session-queue-contracts",
+]
+
+[[package]]
+name = "domain-session-queue-contracts"
+version = "1.2.7"
+
+[[package]]
+name = "domain-session-window-layout-contracts"
+version = "1.2.7"
+dependencies = [
+ "lune-core",
+]
+
+[[package]]
+name = "domain-track-selection"
+version = "1.2.7"
+dependencies = [
+ "domain-track-selection-contracts",
+ "proptest",
+]
+
+[[package]]
+name = "domain-track-selection-contracts"
+version = "1.2.7"
+
+[[package]]
+name = "domain-window-layout"
+version = "1.2.7"
+dependencies = [
+ "domain-columns",
+ "domain-columns-contracts",
+ "domain-window-layout-contracts",
+ "lune-core",
+ "proptest",
+]
+
+[[package]]
+name = "domain-window-layout-contracts"
+version = "1.2.7"
+dependencies = [
+ "lune-core",
+]
+
+[[package]]
 name = "embed-resource"
 version = "3.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1093,6 +1441,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "library-player-preferences-queue-track-properties-format"
+version = "1.2.7"
+dependencies = [
+ "lune-core",
+ "proptest",
+]
+
+[[package]]
 name = "libredox"
 version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1158,18 +1514,63 @@ name = "lune-app"
 version = "1.2.7"
 dependencies = [
  "anyhow",
+ "api-columns",
+ "api-columns-contracts",
+ "api-grouping-bar",
+ "api-grouping-bar-contracts",
+ "api-library-contracts",
+ "api-player",
+ "api-player-contracts",
+ "api-preferences-contracts",
+ "api-queue",
+ "api-queue-contracts",
+ "api-startup",
+ "api-startup-contracts",
+ "api-track-selection",
+ "api-track-selection-contracts",
+ "api-window-layout",
+ "api-window-layout-contracts",
  "clap",
  "cxx",
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
- "dbus",
+ "domain-columns",
+ "domain-columns-contracts",
+ "domain-data-grouping-bar",
+ "domain-data-grouping-bar-contracts",
+ "domain-data-library",
+ "domain-data-platform",
+ "domain-data-player",
+ "domain-data-player-contracts",
+ "domain-data-queue",
+ "domain-data-queue-contracts",
+ "domain-data-window-layout",
+ "domain-data-window-layout-contracts",
+ "domain-grouping-bar",
+ "domain-grouping-bar-contracts",
+ "domain-player",
+ "domain-player-contracts",
+ "domain-queue",
+ "domain-queue-contracts",
+ "domain-session-bench-library-player-preferences-queue-startup-window-layout",
+ "domain-session-grouping-bar",
+ "domain-session-grouping-bar-contracts",
+ "domain-session-player",
+ "domain-session-player-contracts",
+ "domain-session-queue",
+ "domain-session-queue-contracts",
+ "domain-session-window-layout-contracts",
+ "domain-track-selection",
+ "domain-window-layout",
+ "domain-window-layout-contracts",
  "embed-resource",
+ "library-player-preferences-queue-track-properties-format",
  "lune-core",
  "lune-engine",
  "lune-pulse-cookie",
+ "player-preferences-startup-track-properties-uri",
  "proptest",
- "souvlaki",
  "tracing",
  "tracing-subscriber",
  "windows",
@@ -1578,6 +1979,13 @@ name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
+
+[[package]]
+name = "player-preferences-startup-track-properties-uri"
+version = "1.2.7"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "png"

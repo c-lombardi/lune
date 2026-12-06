@@ -2,15 +2,27 @@ use std::path::{Path, PathBuf};
 
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 
-/// Joined with `/` on every platform: cxx-qt writes these paths into the
-/// qmldir as given, and a `\` there gives each QML file a URL that relative
-/// paths such as `icons/lune.png` don't resolve against.
+/// Every file under `dir`, subdirectories included, joined with `/` on
+/// every platform: cxx-qt writes these paths into the qmldir as given, and a
+/// `\` there gives each QML file a URL that `qrc:` paths don't resolve
+/// against.
+///
+/// The walk is recursive because the QML files are grouped by role in
+/// subdirectories (`panes/`, `dialogs/`, …): a walker that only read the top
+/// level would drop every view in them without saying so.
 fn files(dir: &str, extension: &str) -> std::io::Result<Vec<PathBuf>> {
     let mut files = Vec::new();
-    for entry in std::fs::read_dir(dir)? {
-        let name = PathBuf::from(entry?.file_name());
-        if name.extension().is_some_and(|ext| ext == extension) {
-            files.push(PathBuf::from(format!("{dir}/{}", name.display())));
+    let mut directories = vec![dir.to_owned()];
+    while let Some(directory) = directories.pop() {
+        for entry in std::fs::read_dir(&directory)? {
+            let entry = entry?;
+            let name = PathBuf::from(entry.file_name());
+            let path = format!("{directory}/{}", name.display());
+            if entry.file_type()?.is_dir() {
+                directories.push(path);
+            } else if name.extension().is_some_and(|ext| ext == extension) {
+                files.push(PathBuf::from(path));
+            }
         }
     }
     files.sort();
@@ -59,6 +71,7 @@ fn main() -> std::io::Result<()> {
             "src/qml/columns.rs",
             "src/qml/desktop_entry.rs",
             "src/qml/filters.rs",
+            "src/qml/grouping_bar.rs",
             "src/qml/left_out.rs",
             "src/qml/library.rs",
             "src/qml/list_model.rs",
@@ -67,10 +80,10 @@ fn main() -> std::io::Result<()> {
             "src/qml/player.rs",
             "src/qml/playlists.rs",
             "src/qml/preferences.rs",
-            "src/qml/properties.rs",
+            "src/qml/self_test.rs",
+            "src/qml/track_properties.rs",
             "src/qml/queue.rs",
             "src/qml/single_instance.rs",
-            "src/qml/sources.rs",
             "src/qml/track_selection.rs",
             "src/qml/window_layout.rs",
         ])

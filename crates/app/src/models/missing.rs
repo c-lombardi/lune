@@ -8,10 +8,10 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QVariant};
 use lune_core::MissingTrack;
 
+use crate::api::domain::session::{self, Change};
 use crate::models::list_model::{self, Role, text};
 use crate::qml::missing::qobject;
-use crate::services::format;
-use crate::services::session::{self, Change};
+use library_player_preferences_queue_track_properties_format as format;
 
 const ROLES: &[Role<MissingTrack>] = &[
     ("label", |t| text(&label(t))),

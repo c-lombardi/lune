@@ -1,0 +1,11 @@
+[package]
+name = "domain-grouping-bar-contracts"
+description = "The GroupingBar domain model and the port the API calls it through."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

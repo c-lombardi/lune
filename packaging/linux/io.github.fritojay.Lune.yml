@@ -13,7 +13,7 @@ finish-args:
   - --device=dri
   # cpal lists and plays the outputs of PulseAudio (or PipeWire's pipewire-pulse).
   - --socket=pulseaudio
-  # Where Lune creates the PulseAudio cookie if there's none (crates/pulse-cookie);
+  # Where Lune creates the PulseAudio cookie if there's none (crates/app/pulse-cookie);
   # /var/config is the app's own config directory.
   - --env=PULSE_COOKIE=/var/config/pulse/cookie
   # Music is only ever read. Other folders: `flatpak override` (DEVELOPMENT.md).

@@ -1,0 +1,18 @@
+[package]
+name = "domain-columns"
+description = "The main pane's columns: the table, their order, and what hiding one leaves."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+domain-columns-contracts.workspace = true
+lune-core.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

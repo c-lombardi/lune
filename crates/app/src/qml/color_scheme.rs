@@ -6,7 +6,7 @@
 #[cxx_qt::bridge]
 pub mod ffi {
     unsafe extern "C++" {
-        include!("lune-app/src/platform/color_scheme.h");
+        include!("lune-app/src/api/domain/data/platform/color_scheme.h");
         #[namespace = "lune"]
         #[cxx_name = "forceColorScheme"]
         fn force_color_scheme(dark: bool, set_palette: bool);

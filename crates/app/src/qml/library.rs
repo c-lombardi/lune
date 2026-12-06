@@ -3,7 +3,7 @@
     reason = "the CXX-Qt bridge below generates its FFI glue as unsafe code"
 )]
 
-use crate::api::library::LibraryManagerRust;
+use crate::api::library::LibraryRust;
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -39,59 +39,59 @@ pub mod qobject {
             READ,
             CONSTANT
         )]
-        type LibraryManager = super::LibraryManagerRust;
+        type Library = super::LibraryRust;
     }
 
     unsafe extern "RustQt" {
         /// `folder` is a local `file:` URL, as a folder picker returns.
         #[qinvokable]
         #[cxx_name = "addFolder"]
-        fn add_folder(self: Pin<&mut LibraryManager>, folder: &QUrl);
+        fn add_folder(self: Pin<&mut Library>, folder: &QUrl);
 
         /// `path` is a folder's `path` as `folders` shows it.
         #[qinvokable]
         #[cxx_name = "removeFolder"]
-        fn remove_folder(self: Pin<&mut LibraryManager>, path: &QString);
+        fn remove_folder(self: Pin<&mut Library>, path: &QString);
 
         /// What removing the folder `path` takes out of the queue and the
         /// playlists, as a sentence, or empty if nothing.
         #[qinvokable]
         #[cxx_name = "listedInFolder"]
-        fn listed_in_folder(self: &LibraryManager, path: &QString) -> QString;
+        fn listed_in_folder(self: &Library, path: &QString) -> QString;
 
         #[qinvokable]
-        fn rescan(self: Pin<&mut LibraryManager>);
+        fn rescan(self: Pin<&mut Library>);
 
         #[qinvokable]
         #[cxx_name = "forgetMissing"]
-        fn forget_missing(self: Pin<&mut LibraryManager>, id: i64);
+        fn forget_missing(self: Pin<&mut Library>, id: i64);
 
         #[qinvokable]
         #[cxx_name = "forgetAllMissing"]
-        fn forget_all_missing(self: Pin<&mut LibraryManager>);
+        fn forget_all_missing(self: Pin<&mut Library>);
 
         /// What removing the unavailable track `id` takes out of the queue
         /// and the playlists, as a sentence, or empty if nothing.
         #[qinvokable]
         #[cxx_name = "listedMissing"]
-        fn listed_missing(self: &LibraryManager, id: i64) -> QString;
+        fn listed_missing(self: &Library, id: i64) -> QString;
 
         /// Whether removing the unavailable track `id` takes it out of the
         /// queue or a playlist, so the user is asked first.
         #[qinvokable]
         #[cxx_name = "missingIsListed"]
-        fn missing_is_listed(self: &LibraryManager, id: i64) -> bool;
+        fn missing_is_listed(self: &Library, id: i64) -> bool;
 
         /// [`listedMissing`] for every unavailable track.
         #[qinvokable]
         #[cxx_name = "listedAllMissing"]
-        fn listed_all_missing(self: &LibraryManager) -> QString;
+        fn listed_all_missing(self: &Library) -> QString;
 
         #[qinvokable]
         #[cxx_name = "clearError"]
-        fn clear_error(self: Pin<&mut LibraryManager>);
+        fn clear_error(self: Pin<&mut Library>);
     }
 
-    impl cxx_qt::Threading for LibraryManager {}
-    impl cxx_qt::Initialize for LibraryManager {}
+    impl cxx_qt::Threading for Library {}
+    impl cxx_qt::Initialize for Library {}
 }

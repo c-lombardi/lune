@@ -3,6 +3,7 @@
 
 mod art;
 mod browse;
+mod contracts;
 mod db;
 mod error;
 mod id3_repair;
@@ -29,6 +30,7 @@ pub use browse::{
     Browsed, Catalog, Field, Filter, FilterValue, Grouping, MenuChoice, Sort, SortColumn, Source,
     TrackFilter, View, after_heading_click, file_type, menu_choice, sort_state,
 };
+pub use contracts::GainSource;
 pub use error::{CoreError, Result};
 pub use library::Library;
 pub use lists::{ListId, Playlist};
@@ -39,8 +41,8 @@ pub use paths::{
 pub use query::{AlbumRow, LibraryStats, ListTrack, MissingTrack, TrackProperties};
 pub use queue::{Queue, QueueCursor, QueueItem, QueueSnapshot, Repeat, SlotId, TrackRef};
 pub use replaygain::{
-    GainSource, Gains, PREAMP_DB, PreferredGain, ReplayGain, ReplayGainMode, UNTAGGED_DB, Unity,
-    clamp_db, gain_source,
+    Gains, PREAMP_DB, PreferredGain, ReplayGain, ReplayGainMode, UNTAGGED_DB, Unity, clamp_db,
+    gain_source,
 };
 pub use scan::{
     FolderScan, LeftOut, LeftOutCounts, LeftOutReason, NewTrack, ScanApplied, ScanMode,

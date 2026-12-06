@@ -1,34 +1,51 @@
-//! The player controller: transport, now playing, and every queue edit. Each
-//! edit tells the engine (`queue_changed`) so a pre-buffered next track that
-//! is no longer next is dropped, then emits `queueEdited` and saves.
+//! The Player's composition root: the QObject's own state, the ports the
+//! slice reads (the queue and library, the queue pane's notice, and the audio
+//! output), and the Qt-side pieces only this object has — opening and closing
+//! the output, polling it, media keys, and covers.
+//!
+//! The orchestration lives in `qml.api/player`: this module asks the API what
+//! a QML call means and copies what it reads back into the QObject's
+//! properties. The queue and catalog shaping is
+//! `qml.api.domain.data/player`'s, over the small [`PlayerData`] port below;
+//! the order of the [`Outgoing`] instructions is the contract's, and this
+//! module only carries each one out through the audio output.
 
 mod opening;
-mod volume;
+mod ticker;
 
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use api_player::Player as ApiPlayer;
+use api_player_contracts::{
+    AudioOutput, CurrentTrack, Outgoing, PlaybackUpdate, PlayerApi, PlayerState,
+};
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QList, QString, QUrl};
-use lune_core::{ListId, Queue, SlotId, TrackRef, gain_source};
-use lune_engine::{EntryId, OutputKind, PlaybackState, Player, PlayerConfig};
+use domain_data_player::{PlayerData, QueueState, SessionPlayer};
+use domain_data_player_contracts::{
+    CurrentRow, PlaybackState as SlicePlaybackState, TransportStatus,
+};
+use domain_player::StandardPlayerDomain;
+use domain_session_player::{CurrentRowNotice, SharedPlayerSession};
+use lune_core::{ListId, ListTrack, Queue, SlotId, TrackRef};
+use lune_engine::{EntryId, OutputKind, PlaybackState, Player, PlayerConfig, Status};
 
 use self::opening::{Finished, Opening, Resume, resume_from};
-use self::volume::Volume;
+use crate::api::domain::data::covers;
+use crate::api::domain::data::platform::media_controls::{
+    self, MediaCommand, MediaControls, NowPlaying, Playback,
+};
+use crate::api::domain::session::{self, Change};
 use crate::api::preferences::with_store;
-use crate::platform::media_controls::{self, MediaCommand, MediaControls, NowPlaying, Playback};
 use crate::qml::player::qobject;
-use crate::services::covers;
-use crate::services::format;
-use crate::services::property::set;
-use crate::services::selection::{Selection, index, queue_slots, selected_tracks, selection};
-use crate::services::session::{self, Change, Save};
-use crate::services::ticker;
+use crate::qml::property::set;
+use library_player_preferences_queue_track_properties_format as format;
 
-pub struct PlayerControllerRust {
+pub struct PlayerRust {
     pub(crate) available: bool,
     pub(crate) playing: bool,
     pub(crate) has_track: bool,
@@ -59,7 +76,7 @@ pub struct PlayerControllerRust {
     poll_fast: Arc<AtomicBool>,
 }
 
-impl Default for PlayerControllerRust {
+impl Default for PlayerRust {
     fn default() -> Self {
         let (volume, muted) = session::volume();
         Self {
@@ -92,14 +109,14 @@ impl Default for PlayerControllerRust {
     }
 }
 
-impl PlayerControllerRust {
+impl PlayerRust {
     /// If it can't close in the background, it closes here.
     fn close(&mut self, player: Player) {
         self.closing.extend(close(player));
     }
 }
 
-impl Drop for PlayerControllerRust {
+impl Drop for PlayerRust {
     /// The app is quitting: it doesn't wait for the output to close.
     fn drop(&mut self) {
         if let Some(player) = self.player.take() {
@@ -121,7 +138,182 @@ fn close(player: Player) -> Option<JoinHandle<()>> {
         .ok()
 }
 
-impl cxx_qt::Initialize for qobject::PlayerController {
+static API: OnceLock<ApiPlayer> = OnceLock::new();
+
+/// The player's API, built once, on first use: the rules are the standard
+/// ones, the data shapes the session state's queue and library, and the
+/// session port saves and publishes what it decides.
+fn api() -> &'static ApiPlayer {
+    API.get_or_init(|| {
+        ApiPlayer::new(
+            Box::new(StandardPlayerDomain),
+            Box::new(SharedPlayerSession::new(Arc::new(QueuePaneNotice))),
+            Box::new(SessionPlayer::new(Arc::new(SessionPlayerData))),
+        )
+    })
+}
+
+/// The queue's API object, as the player's session tells it which row is
+/// playing.
+struct QueuePaneNotice;
+
+impl CurrentRowNotice for QueuePaneNotice {
+    fn row_changed(&self, row: Option<usize>) {
+        crate::api::queue::current_changed(row);
+    }
+}
+
+/// The session state's queue and library, as the player's data reads and
+/// edits them: the main pane's view, the library that resolves it, and the
+/// queue the decoder thread plays.
+struct SessionPlayerData;
+
+impl PlayerData for SessionPlayerData {
+    fn view(&self) -> Option<Vec<TrackRef>> {
+        let catalog = session::catalog()?;
+        Some(
+            session::view()
+                .tracks
+                .iter()
+                .filter_map(|&index| catalog.track(index))
+                .map(|track| TrackRef {
+                    id: track.id,
+                    path: track.path.clone(),
+                    replaygain: track.replaygain,
+                })
+                .collect(),
+        )
+    }
+
+    fn track(&self, id: i64) -> Option<ListTrack> {
+        session::catalog()?.by_id(id).cloned()
+    }
+
+    fn queue(&self) -> Queue {
+        session::lock_queue().clone()
+    }
+
+    fn state(&self) -> QueueState {
+        let queue = session::lock_queue();
+        let current = queue.current_index().and_then(|row| {
+            let item = queue.items().get(row)?;
+            Some(CurrentRow {
+                row,
+                slot: item.slot.0,
+                track_id: Some(item.track_id),
+            })
+        });
+        QueueState {
+            current,
+            shuffle: queue.shuffle(),
+            repeat: queue.repeat(),
+            resume_secs: queue.resume_position().as_secs_f64(),
+        }
+    }
+
+    fn edit_queue(&self, edit: &mut dyn FnMut(&mut Queue)) {
+        edit(&mut session::lock_queue());
+    }
+
+    fn add_to_playlist(&self, playlist: i64, track_ids: &[i64]) {
+        let Ok(playlist) = playlist.to_string().parse::<ListId>() else {
+            return;
+        };
+        session::edit_playlists(|playlists| {
+            if let Some(playlist) = playlists.iter_mut().find(|p| p.id == playlist) {
+                playlist.track_ids.extend_from_slice(track_ids);
+            }
+        });
+    }
+}
+
+/// The bridge's audio output, as the contract's [`Outgoing::apply`] drives
+/// it: the engine when one is open, and the output that is still opening for
+/// a seek.
+struct Output<'a>(Pin<&'a mut qobject::Player>);
+
+impl AudioOutput for Output<'_> {
+    fn play(&mut self, slot: u64) {
+        let player = Pin::as_mut(&mut self.0);
+        if let (Some(entry), Some(engine)) = (session::entry_of(SlotId(slot)), &player.player) {
+            log_err(engine.play(entry));
+        }
+    }
+
+    fn play_from(&mut self, slot: u64, seconds: f64) {
+        let player = Pin::as_mut(&mut self.0);
+        if let (Some(entry), Some(engine)) = (session::entry_of(SlotId(slot)), &player.player) {
+            log_err(engine.play_from(entry, Duration::from_secs_f64(seconds)));
+        }
+    }
+
+    fn stop(&mut self) {
+        let player = Pin::as_mut(&mut self.0);
+        if let Some(engine) = &player.player {
+            log_err(engine.stop());
+        }
+    }
+
+    fn toggle_pause(&mut self) {
+        let player = Pin::as_mut(&mut self.0);
+        if let Some(engine) = &player.player {
+            engine.toggle_pause();
+        }
+    }
+
+    fn queue_changed(&mut self) {
+        let player = Pin::as_mut(&mut self.0);
+        if let Some(engine) = &player.player {
+            log_err(engine.queue_changed());
+        }
+    }
+
+    fn regain(&mut self) {
+        let player = Pin::as_mut(&mut self.0);
+        if let Some(engine) = &player.player {
+            log_err(engine.regain());
+        }
+    }
+
+    fn seek(&mut self, seconds: f64) {
+        let target = Duration::from_secs_f64(seconds);
+        let mut player = Pin::as_mut(&mut self.0);
+        if let Some(engine) = &player.player {
+            log_err(engine.seek(target));
+            let state = engine.status().state;
+            player.as_mut().report_playback(state, target);
+        } else {
+            player.as_mut().rust_mut().opening.seek_resume(target);
+        }
+    }
+
+    fn set_volume(&mut self, level: f64) {
+        let mut player = Pin::as_mut(&mut self.0);
+        if let Some(engine) = &player.player {
+            engine.set_volume(level as f32);
+        }
+        if let Some(media) = &mut player.as_mut().rust_mut().media {
+            media.set_volume(level);
+        }
+    }
+}
+
+/// The engine's status, as the slice reads it.
+fn transport_status(status: &Status) -> TransportStatus {
+    TransportStatus {
+        entry: status.entry.map(|EntryId(slot)| slot),
+        playthrough: status.playthrough,
+        state: match status.state {
+            PlaybackState::Stopped => SlicePlaybackState::Stopped,
+            PlaybackState::Paused => SlicePlaybackState::Paused,
+            PlaybackState::Playing => SlicePlaybackState::Playing,
+        },
+        position_secs: status.position.as_secs_f64(),
+        duration_secs: status.duration.map(|duration| duration.as_secs_f64()),
+    }
+}
+
+impl cxx_qt::Initialize for qobject::Player {
     fn initialize(mut self: Pin<&mut Self>) {
         apply_gain_source();
         self.as_mut().open_output(None);
@@ -144,13 +336,13 @@ impl cxx_qt::Initialize for qobject::PlayerController {
             let _ = qt_thread.queue(move |controller| controller.media_command(command));
         });
         self.as_mut().rust_mut().media = media;
-        let output = self.volume_state().output();
+        let level = if self.muted { 0.0 } else { self.volume };
         if let Some(media) = &mut self.as_mut().rust_mut().media {
-            media.set_volume(output);
+            media.set_volume(level);
         }
-        session::on_change(self.qt_thread(), Change::Catalog, Self::refresh);
+        session::on_change(self.qt_thread(), Change::Catalog, Self::catalog_changed);
         session::on_change(self.qt_thread(), Change::QueueForgot, |controller| {
-            controller.edited(Save::Queue);
+            controller.queue_forgotten();
         });
         session::on_change(self.qt_thread(), Change::OutputDevice, Self::reopen);
         session::on_change(self.qt_thread(), Change::Gapless, |controller| {
@@ -172,76 +364,31 @@ fn apply_gapless(player: &Player) {
 }
 
 fn apply_gain_source() {
-    session::set_gain_source(with_store(|store| gain_source(store.settings())));
+    session::set_gain_source(with_store(|store| lune_core::gain_source(store.settings())));
 }
 
-impl qobject::PlayerController {
-    pub(crate) fn play(self: Pin<&mut Self>, source: &QString, row: i32) {
-        match Selection::new(&source.to_string(), [row]) {
-            Some(Selection::View(rows)) if !rows.is_empty() => self.play_view(rows[0]),
-            Some(Selection::Queue(rows)) if !rows.is_empty() => self.play_queue_row(rows[0]),
-            _ => {}
+impl qobject::Player {
+    pub(crate) fn play(mut self: Pin<&mut Self>, source: &QString, row: i32) {
+        let outgoing = api().play(&source.to_string(), row);
+        if outgoing.play.is_some() {
+            self.as_mut().forget_resume();
         }
+        self.as_mut().apply(outgoing);
+        self.as_mut().show_current();
     }
 
-    fn play_view(mut self: Pin<&mut Self>, start: usize) {
-        let every_row = (0..session::view().len()).collect();
-        let Some(tracks) = selected_tracks(&Selection::View(every_row)) else {
-            return;
-        };
-        let mut queue = session::lock_queue();
-        let shuffled = queue.shuffle();
-        let entry = queue
-            .replace(tracks, start)
-            .map(|item| session::entry(item, shuffled));
-        drop(queue);
-        self.as_mut().forget_resume();
-        if let (Some(entry), Some(player)) = (entry, &self.player) {
-            log_err(player.play(entry));
-        }
-        self.as_mut().edited(Save::Queue);
+    pub(crate) fn play_next(mut self: Pin<&mut Self>, source: &QString, rows: &QList<i32>) {
+        let rows: Vec<i32> = rows.iter().copied().collect();
+        let outgoing = api().play_next(&source.to_string(), &rows);
+        self.as_mut().apply(outgoing);
+        self.as_mut().show_current();
     }
 
-    fn play_queue_row(mut self: Pin<&mut Self>, row: usize) {
-        let entry = {
-            let mut queue = session::lock_queue();
-            queue
-                .items()
-                .get(row)
-                .map(|item| item.slot)
-                .and_then(|slot| {
-                    queue.set_current(slot);
-                    let shuffled = queue.shuffle();
-                    queue.current().map(|item| session::entry(item, shuffled))
-                })
-        };
-        self.as_mut().forget_resume();
-        if let (Some(entry), Some(player)) = (entry, &self.player) {
-            log_err(player.play(entry));
-        }
-        session::save(Save::Cursor);
-        self.as_mut().update_now_playing();
-    }
-
-    pub(crate) fn play_next(self: Pin<&mut Self>, source: &QString, rows: &QList<i32>) {
-        self.insert(source, rows, Queue::play_next);
-    }
-
-    pub(crate) fn add_to_queue(self: Pin<&mut Self>, source: &QString, rows: &QList<i32>) {
-        self.insert(source, rows, Queue::add);
-    }
-
-    fn insert(
-        mut self: Pin<&mut Self>,
-        source: &QString,
-        rows: &QList<i32>,
-        insert: fn(&mut Queue, Vec<TrackRef>),
-    ) {
-        let Some(tracks) = selection(source, rows).and_then(|s| selected_tracks(&s)) else {
-            return;
-        };
-        insert(&mut session::lock_queue(), tracks);
-        self.as_mut().edited(Save::Queue);
+    pub(crate) fn add_to_queue(mut self: Pin<&mut Self>, source: &QString, rows: &QList<i32>) {
+        let rows: Vec<i32> = rows.iter().copied().collect();
+        let outgoing = api().add_to_queue(&source.to_string(), &rows);
+        self.as_mut().apply(outgoing);
+        self.as_mut().show_current();
     }
 
     pub(crate) fn add_to_playlist(
@@ -250,90 +397,54 @@ impl qobject::PlayerController {
         rows: &QList<i32>,
         playlist: &QString,
     ) {
-        let (Some(tracks), Ok(id)) = (
-            selection(source, rows).and_then(|s| selected_tracks(&s)),
-            playlist.to_string().parse::<ListId>(),
-        ) else {
-            return;
-        };
-        let track_ids: Vec<i64> = tracks.into_iter().map(|t| t.id).collect();
-        if !track_ids.is_empty() {
-            session::edit_playlists(|playlists| {
-                if let Some(playlist) = playlists.iter_mut().find(|p| p.id == id) {
-                    playlist.track_ids.extend(track_ids);
-                }
-            });
-        }
+        let rows: Vec<i32> = rows.iter().copied().collect();
+        api().add_to_playlist(&source.to_string(), &rows, &playlist.to_string());
     }
 
     pub(crate) fn track_ids(&self, source: &QString, rows: &QList<i32>) -> QList<i64> {
+        let rows: Vec<i32> = rows.iter().copied().collect();
         let mut ids = QList::<i64>::default();
-        for track in selection(source, rows)
-            .and_then(|s| selected_tracks(&s))
-            .unwrap_or_default()
-        {
-            ids.append(track.id);
+        for id in api().track_ids(&source.to_string(), &rows) {
+            ids.append(id);
         }
         ids
     }
 
     pub(crate) fn track_id(&self, source: &QString, row: i32) -> i64 {
-        let catalog = session::catalog();
-        Selection::new(&source.to_string(), [row])
-            .and_then(|selection| selected_tracks(&selection)?.first().map(|t| t.id))
-            .filter(|&id| catalog.is_some_and(|c| c.by_id(id).is_some()))
-            .unwrap_or(-1)
+        api().track_id(&source.to_string(), row)
     }
 
     pub(crate) fn remove_queue_rows(mut self: Pin<&mut Self>, rows: &QList<i32>) {
-        {
-            let mut queue = session::lock_queue();
-            let slots = queue_slots(&queue, rows);
-            queue.remove(&slots);
-        }
-        self.as_mut().edited(Save::Queue);
+        let rows: Vec<i32> = rows.iter().copied().collect();
+        let outgoing = api().remove_queue_rows(&rows);
+        self.as_mut().apply(outgoing);
+        self.as_mut().show_current();
     }
 
     pub(crate) fn move_queue_rows(mut self: Pin<&mut Self>, rows: &QList<i32>, to: i32) {
-        let Some(to) = index(to) else {
-            return;
-        };
-        {
-            let mut queue = session::lock_queue();
-            let slots = queue_slots(&queue, rows);
-            queue.move_to(&slots, to);
-        }
-        self.as_mut().edited(Save::Queue);
+        let rows: Vec<i32> = rows.iter().copied().collect();
+        let outgoing = api().move_queue_rows(&rows, to);
+        self.as_mut().apply(outgoing);
+        self.as_mut().show_current();
     }
 
     pub(crate) fn clear_queue(mut self: Pin<&mut Self>) {
-        session::lock_queue().clear();
+        let outgoing = api().clear_queue();
         self.as_mut().forget_resume();
-        if let Some(player) = &self.player {
-            log_err(player.stop());
-        }
-        self.as_mut().edited(Save::Queue);
+        self.as_mut().apply(outgoing);
+        self.as_mut().show_current();
     }
 
     pub(crate) fn set_shuffle_from_qml(mut self: Pin<&mut Self>, on: bool) {
-        session::lock_queue().set_shuffle(on);
-        // The queue is saved unshuffled, so only the shuffle flag changed.
-        self.as_mut().edited(Save::Cursor);
-        // "Album gain, track gain on shuffle" switches gain with shuffle, in the
-        // playing track too.
-        if let Some(player) = &self.player {
-            log_err(player.regain());
-        }
+        let outgoing = api().set_shuffle(on);
+        self.as_mut().apply(outgoing);
+        self.as_mut().show_current();
     }
 
     pub(crate) fn cycle_repeat(mut self: Pin<&mut Self>) {
-        {
-            let mut queue = session::lock_queue();
-            let repeat = queue.repeat().next();
-            queue.set_repeat(repeat);
-        }
-        // What plays next may change, so the engine re-checks it.
-        self.as_mut().edited(Save::Cursor);
+        let outgoing = api().cycle_repeat();
+        self.as_mut().apply(outgoing);
+        self.as_mut().show_current();
     }
 
     pub(crate) fn toggle_pause(mut self: Pin<&mut Self>) {
@@ -343,25 +454,10 @@ impl qobject::PlayerController {
             }
             return;
         };
-        if player.status().state != PlaybackState::Stopped {
-            player.toggle_pause();
-            return;
-        }
-        let (entry, resume) = {
-            let mut queue = session::lock_queue();
-            if queue.current().is_none()
-                && let Some(slot) = queue.items().first().map(|i| i.slot)
-            {
-                queue.set_current(slot);
-            }
-            let shuffled = queue.shuffle();
-            let entry = queue.current().map(|item| session::entry(item, shuffled));
-            (entry, queue.resume_position())
-        };
-        if let Some(entry) = entry {
-            log_err(player.play_from(entry, resume));
-        }
-        self.as_mut().update_now_playing();
+        let status = transport_status(&player.status());
+        let outgoing = api().toggle_pause(&status);
+        self.as_mut().apply(outgoing);
+        self.as_mut().show_current();
     }
 
     pub(crate) fn next(self: Pin<&mut Self>) {
@@ -377,54 +473,105 @@ impl qobject::PlayerController {
     }
 
     pub(crate) fn seek(mut self: Pin<&mut Self>, seconds: f64) {
-        if !seconds.is_finite() {
-            return;
-        }
-        let target = Duration::from_secs_f64(seconds.max(0.0));
-        let Some(player) = &self.player else {
-            self.as_mut().rust_mut().opening.seek_resume(target);
-            return;
-        };
-        log_err(player.seek(target));
-        // Tell the OS now: the engine reports the new position a moment later.
-        let state = player.status().state;
-        self.as_mut().report_playback(state, target);
+        let outgoing = api().seek(seconds);
+        self.as_mut().apply(outgoing);
     }
 
-    pub(crate) fn seek_by(self: Pin<&mut Self>, seconds: f64) {
-        let target = (self.position + seconds).clamp(0.0, self.duration.max(0.0));
-        self.seek(target);
+    pub(crate) fn seek_by(mut self: Pin<&mut Self>, seconds: f64) {
+        let (position, duration) = self.player.as_ref().map_or((0.0, 0.0), |player| {
+            let status = player.status();
+            (
+                status.position.as_secs_f64(),
+                status
+                    .duration
+                    .map(|length| length.as_secs_f64())
+                    .unwrap_or(0.0),
+            )
+        });
+        let outgoing = api().seek_by(seconds, position, duration);
+        self.as_mut().apply(outgoing);
     }
 
-    pub(crate) fn set_volume_from_qml(self: Pin<&mut Self>, volume: f64) {
-        let mut state = self.volume_state();
-        state.set_level(volume);
-        self.apply_volume(state);
+    pub(crate) fn set_volume_from_qml(mut self: Pin<&mut Self>, volume: f64) {
+        let outgoing = api().set_volume(volume);
+        self.as_mut().apply(outgoing);
+        self.as_mut().show_volume();
     }
 
-    pub(crate) fn toggle_mute(self: Pin<&mut Self>) {
-        let mut state = self.volume_state();
-        state.toggle_mute();
-        self.apply_volume(state);
+    pub(crate) fn toggle_mute(mut self: Pin<&mut Self>) {
+        let outgoing = api().toggle_mute();
+        self.as_mut().apply(outgoing);
+        self.as_mut().show_volume();
     }
 
-    fn volume_state(&self) -> Volume {
-        Volume {
-            level: self.volume,
-            muted: self.muted,
-        }
+    /// Hands the API's instructions to the audio output. What each one means
+    /// and the order they go in are the contract's; this only carries them
+    /// out.
+    fn apply(mut self: Pin<&mut Self>, outgoing: Outgoing) {
+        outgoing.apply(&mut Output(self.as_mut()));
     }
 
-    fn apply_volume(mut self: Pin<&mut Self>, state: Volume) {
-        set!(self, volume, volume_changed, state.level);
+    /// Copies the API's modes, row, volume, and current track into the
+    /// properties QML reads.
+    fn show_current(mut self: Pin<&mut Self>) {
+        let state = api().state();
+        set!(self, shuffle, shuffle_changed, state.shuffle);
+        set!(self, repeat, repeat_changed, state.repeat);
+        set!(self, volume, volume_changed, state.volume);
         set!(self, muted, muted_changed, state.muted);
-        session::set_volume(state.level, state.muted);
-        let output = state.output();
-        if let Some(player) = &self.player {
-            player.set_volume(output as f32);
+        self.as_mut().show_track(api().current_track());
+    }
+
+    fn show_volume(mut self: Pin<&mut Self>) {
+        let PlayerState { volume, muted, .. } = api().state();
+        set!(self, volume, volume_changed, volume);
+        set!(self, muted, muted_changed, muted);
+    }
+
+    /// Shows the queue's current track, whether or not it is playing.
+    fn show_track(mut self: Pin<&mut Self>, current: CurrentTrack) {
+        let queue_index = current
+            .queue_index
+            .and_then(|row| i32::try_from(row).ok())
+            .unwrap_or(-1);
+        set!(self, queue_index, queue_index_changed, queue_index);
+        set!(
+            self,
+            current_track_id,
+            current_track_id_changed,
+            current.track_id.unwrap_or(-1)
+        );
+        set!(self, has_track, has_track_changed, current.view.is_some());
+        let (title, artist, album) = match &current.view {
+            Some(view) => (
+                QString::from(view.title.as_str()),
+                QString::from(view.artist.as_str()),
+                QString::from(view.album.as_str()),
+            ),
+            None => Default::default(),
+        };
+        set!(self, title, title_changed, title);
+        set!(self, artist, artist_changed, artist);
+        set!(self, album, album_changed, album);
+        if let Some(view) = &current.view {
+            set!(self, duration, duration_changed, view.duration_secs);
         }
+        self.as_mut().rust_mut().cover_id = current.art_id;
+        self.as_mut().show_cover();
+    }
+
+    pub(crate) fn clock(&self, seconds: f64) -> QString {
+        QString::from(&format::clock(seconds))
+    }
+
+    fn report_playback(mut self: Pin<&mut Self>, state: PlaybackState, position: Duration) {
+        self.as_mut().rust_mut().media_state = Some(state);
         if let Some(media) = &mut self.as_mut().rust_mut().media {
-            media.set_volume(output);
+            media.set_playback(match state {
+                PlaybackState::Stopped => Playback::Stopped,
+                PlaybackState::Paused => Playback::Paused(position),
+                PlaybackState::Playing => Playback::Playing(position),
+            });
         }
     }
 
@@ -457,21 +604,6 @@ impl qobject::PlayerController {
         }
     }
 
-    pub(crate) fn clock(&self, seconds: f64) -> QString {
-        QString::from(&format::clock(seconds))
-    }
-
-    fn report_playback(mut self: Pin<&mut Self>, state: PlaybackState, position: Duration) {
-        self.as_mut().rust_mut().media_state = Some(state);
-        if let Some(media) = &mut self.as_mut().rust_mut().media {
-            media.set_playback(match state {
-                PlaybackState::Stopped => Playback::Stopped,
-                PlaybackState::Paused => Playback::Paused(position),
-                PlaybackState::Playing => Playback::Playing(position),
-            });
-        }
-    }
-
     fn poll(mut self: Pin<&mut Self>) {
         let status = self.player.as_ref().map(Player::status);
         if self.opening.due(status.as_ref(), Instant::now()) {
@@ -481,47 +613,36 @@ impl qobject::PlayerController {
         let Some(status) = status else {
             return;
         };
-        // The same entry with a new playthrough is a repeat.
-        if status.entry != self.playing_entry || status.playthrough != self.playthrough {
-            if let (Some(stopped), None) = (self.playing_entry, status.entry) {
-                session::lock_queue().set_resume_position(SlotId(stopped.0), Duration::ZERO);
-            }
-            self.as_mut().rust_mut().playing_entry = status.entry;
-            self.as_mut().rust_mut().playthrough = status.playthrough;
-            if let Some(entry) = status.entry {
-                let track_id = {
-                    let mut queue = session::lock_queue();
-                    queue.set_current(SlotId(entry.0));
-                    queue.current().map(|item| item.track_id)
-                };
-                session::save(Save::TrackChanged);
-                if let Some(track_id) = track_id {
-                    session::record_play(track_id);
-                }
-            }
-            self.as_mut().update_now_playing();
+        let update: PlaybackUpdate = api().status(&transport_status(&status));
+        set!(self, playing, playing_changed, update.playing);
+        self.poll_fast.store(update.playing, Ordering::Relaxed);
+        set!(self, position, position_changed, update.position_secs);
+        if let Some(duration) = update.duration_secs {
+            set!(self, duration, duration_changed, duration);
         }
-        let playing = status.state == PlaybackState::Playing;
-        set!(self, playing, playing_changed, playing);
-        self.poll_fast.store(playing, Ordering::Relaxed);
-        let position = {
-            let mut queue = session::lock_queue();
-            match status.entry {
-                Some(entry) => {
-                    queue.set_resume_position(SlotId(entry.0), status.position);
-                    status.position
-                }
-                None => queue.resume_position(),
-            }
-        };
-        set!(self, position, position_changed, position.as_secs_f64());
-        if let Some(duration) = status.duration {
-            set!(self, duration, duration_changed, duration.as_secs_f64());
+        if let Some(current) = update.current {
+            self.as_mut().show_track(current);
         }
         // Only state changes: the OS extrapolates the position while playing.
         if self.media_state != Some(status.state) {
             self.report_playback(status.state, status.position);
         }
+    }
+
+    /// The library reloaded: show the current track again, and re-read the
+    /// queued tracks' ReplayGain.
+    fn catalog_changed(mut self: Pin<&mut Self>) {
+        let outgoing = api().catalog_changed();
+        self.as_mut().apply(outgoing);
+        self.as_mut().show_current();
+    }
+
+    /// Tracks were taken out of the queue by another object: tell the engine
+    /// and save it, as after the player's own edit.
+    fn queue_forgotten(mut self: Pin<&mut Self>) {
+        let outgoing = api().queue_edited();
+        self.as_mut().apply(outgoing);
+        self.as_mut().show_current();
     }
 
     /// Opens the output the settings choose, or the default in its place,
@@ -573,7 +694,7 @@ impl qobject::PlayerController {
                 self.open_output(None);
             }
             Finished::Opened(player, resume) => {
-                player.set_volume(self.volume_state().output() as f32);
+                player.set_volume(if self.muted { 0.0 } else { self.volume } as f32);
                 // It may have been toggled while the output opened.
                 apply_gapless(&player);
                 self.as_mut().rust_mut().player = Some(player);
@@ -619,106 +740,10 @@ impl qobject::PlayerController {
 
     fn go_on_from(self: Pin<&mut Self>, (entry, position, playing): Resume) {
         let slot = SlotId(entry.0);
-        let item = {
-            let mut queue = session::lock_queue();
-            queue.set_resume_position(slot, position);
-            let shuffled = queue.shuffle();
-            queue
-                .items()
-                .iter()
-                .find(|item| item.slot == slot)
-                .map(|item| session::entry(item, shuffled))
-        };
-        if playing && let (Some(item), Some(player)) = (item, &self.player) {
+        session::lock_queue().set_resume_position(slot, position);
+        if playing && let (Some(item), Some(player)) = (session::entry_of(slot), &self.player) {
             log_err(player.play_from(item, position));
         }
-    }
-
-    /// Re-reads the queue and now playing (after the library loads or
-    /// changes).
-    fn refresh(mut self: Pin<&mut Self>) {
-        self.as_mut().show_modes();
-        self.as_mut().update_now_playing();
-        // A rescan may have read new ReplayGain tags for queued tracks.
-        let Some(catalog) = session::catalog() else {
-            return;
-        };
-        let changed = session::lock_queue()
-            .refresh_gains(|id| catalog.by_id(id).map(|track| track.replaygain));
-        if changed && let Some(player) = &self.player {
-            log_err(player.regain());
-        }
-    }
-
-    fn show_modes(mut self: Pin<&mut Self>) {
-        let (shuffle, repeat) = {
-            let queue = session::lock_queue();
-            (queue.shuffle(), queue.repeat())
-        };
-        set!(self, shuffle, shuffle_changed, shuffle);
-        let repeat = i32::try_from(repeat.index()).unwrap_or(0);
-        set!(self, repeat, repeat_changed, repeat);
-    }
-
-    /// After a queue edit: the engine re-checks what's next, and `save` is saved.
-    fn edited(mut self: Pin<&mut Self>, save: Save) {
-        if let Some(player) = &self.player {
-            log_err(player.queue_changed());
-        }
-        session::save(save);
-        self.as_mut().show_modes();
-        self.as_mut().update_now_playing();
-        session::queue_edited();
-    }
-
-    /// Shows the queue's current track, whether or not it is playing.
-    fn update_now_playing(mut self: Pin<&mut Self>) {
-        let (track_id, queue_index) = {
-            let queue = session::lock_queue();
-            (
-                queue.current().map(|item| item.track_id),
-                queue.current_index(),
-            )
-        };
-        let track = track_id.and_then(|id| Some(session::catalog()?.by_id(id)?.clone()));
-        set!(
-            self,
-            queue_index,
-            queue_index_changed,
-            queue_index
-                .and_then(|i| i32::try_from(i).ok())
-                .unwrap_or(-1)
-        );
-        set!(
-            self,
-            current_track_id,
-            current_track_id_changed,
-            track_id.unwrap_or(-1)
-        );
-        session::set_now_playing(track_id);
-        set!(self, has_track, has_track_changed, track.is_some());
-        let (title, artist, album) = match &track {
-            Some(t) => (
-                t.title.clone(),
-                format::artist(t.artist.as_deref().unwrap_or_default()),
-                format::album(&t.album),
-            ),
-            None => Default::default(),
-        };
-        set!(self, title, title_changed, QString::from(&title));
-        set!(self, artist, artist_changed, QString::from(&artist));
-        set!(self, album, album_changed, QString::from(&album));
-        if let Some(t) = &track {
-            set!(
-                self,
-                duration,
-                duration_changed,
-                t.duration_ms as f64 / 1000.0
-            );
-        }
-        let cover_id = track.and_then(|t| t.art_id);
-        self.as_mut().rust_mut().cover_id = cover_id;
-        self.show_cover();
     }
 
     fn cover_ready(self: Pin<&mut Self>, art_id: i64) {

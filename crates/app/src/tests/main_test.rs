@@ -137,17 +137,24 @@ fn only_an_attached_tool_tip_picking_between_literals_is_allowed() {
     }
 }
 
+/// Every `.qml` file under `qml/`, role folders included: reading only the
+/// top level would check nothing but `main.qml` and `Theme.qml`.
 fn qml_sources() -> Vec<(PathBuf, String)> {
     let qml = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("qml");
-    std::fs::read_dir(qml)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "qml"))
-        .map(|path| {
-            let source = std::fs::read_to_string(&path).unwrap();
-            (path, source)
-        })
-        .collect()
+    let mut directories = vec![qml];
+    let mut sources = Vec::new();
+    while let Some(directory) = directories.pop() {
+        for entry in std::fs::read_dir(&directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                directories.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "qml") {
+                let source = std::fs::read_to_string(&path).unwrap();
+                sources.push((path, source));
+            }
+        }
+    }
+    sources
 }
 
 #[test]

@@ -3,7 +3,7 @@
     reason = "the CXX-Qt bridge below generates its FFI glue as unsafe code"
 )]
 
-use crate::models::filters::FilterModelRust;
+use crate::models::filters::FiltersRust;
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -32,7 +32,7 @@ pub mod qobject {
         #[qproperty(i32, track_count, cxx_name = "trackCount", READ, NOTIFY)]
         #[qproperty(QVariant, sort_menu, cxx_name = "sortMenu", READ, NOTIFY)]
         #[qproperty(QVariant, sort_headings, cxx_name = "sortHeadings", READ, NOTIFY)]
-        /// `SourcesModel`'s `kind` of the source.
+        /// `GroupingBar`'s `kind` of the source.
         #[qproperty(QString, source_kind, cxx_name = "sourceKind", READ, NOTIFY)]
         /// The main pane is a track list, not albums with covers.
         #[qproperty(bool, flat, READ, NOTIFY)]
@@ -46,82 +46,82 @@ pub mod qobject {
         #[qproperty(QString, empty_library, cxx_name = "emptyLibrary", READ, NOTIFY)]
         /// The empty library's screen offers to add a folder: there are none.
         #[qproperty(bool, offer_add_folder, cxx_name = "offerAddFolder", READ, NOTIFY)]
-        type FilterModel = super::FilterModelRust;
+        type Filters = super::FiltersRust;
     }
 
     unsafe extern "RustQt" {
         /// Groupings go by `Grouping::name`.
         #[qinvokable]
         #[cxx_name = "setGrouping"]
-        fn set_grouping_from_qml(self: Pin<&mut FilterModel>, grouping: &QString);
+        fn set_grouping_from_qml(self: Pin<&mut Filters>, grouping: &QString);
 
         /// Playlists go by their `ListId` as text.
         #[qinvokable]
         #[cxx_name = "showPlaylist"]
-        fn show_playlist(self: Pin<&mut FilterModel>, id: &QString);
+        fn show_playlist(self: Pin<&mut Filters>, id: &QString);
 
         /// Shows the playlist shown last in this run, or the first by name.
         #[qinvokable]
         #[cxx_name = "showPlaylists"]
-        fn show_playlists(self: Pin<&mut FilterModel>);
+        fn show_playlists(self: Pin<&mut Filters>);
 
         #[qinvokable]
-        fn select(self: Pin<&mut FilterModel>, row: i32);
+        fn select(self: Pin<&mut Filters>, row: i32);
 
         /// Selects track `track_id`'s album in the Albums grouping, and
         /// clears the search, which could hide it.
         #[qinvokable]
         #[cxx_name = "showAlbum"]
-        fn show_album(self: Pin<&mut FilterModel>, track_id: i64);
+        fn show_album(self: Pin<&mut Filters>, track_id: i64);
 
         /// The search was dropped here, so QML empties its field.
         #[qsignal]
         #[cxx_name = "searchCleared"]
-        fn search_cleared(self: Pin<&mut FilterModel>);
+        fn search_cleared(self: Pin<&mut Filters>);
 
         /// The rows were rebuilt and the current row set. `reset` is false
         /// when the list should keep its position (a rescan, or a play in
         /// Recently Played).
         #[qsignal]
-        fn refreshed(self: Pin<&mut FilterModel>, reset: bool);
+        fn refreshed(self: Pin<&mut Filters>, reset: bool);
 
         /// A click on column `column`'s heading. Columns go by
         /// `SortColumn::name`.
         #[qinvokable]
         #[cxx_name = "sortBy"]
-        fn sort_by(self: Pin<&mut FilterModel>, column: &QString);
+        fn sort_by(self: Pin<&mut Filters>, column: &QString);
 
         #[qinvokable]
         #[cxx_name = "setSort"]
-        fn set_sort(self: Pin<&mut FilterModel>, column: &QString, descending: bool);
+        fn set_sort(self: Pin<&mut Filters>, column: &QString, descending: bool);
 
         #[qinvokable]
         #[cxx_name = "setSearch"]
-        fn set_search(self: Pin<&mut FilterModel>, text: &QString);
+        fn set_search(self: Pin<&mut Filters>, text: &QString);
 
         #[qinvokable]
         #[cxx_override]
-        fn data(self: &FilterModel, index: &QModelIndex, role: i32) -> QVariant;
+        fn data(self: &Filters, index: &QModelIndex, role: i32) -> QVariant;
 
         #[qinvokable]
         #[cxx_override]
         #[cxx_name = "rowCount"]
-        fn row_count(self: &FilterModel, parent: &QModelIndex) -> i32;
+        fn row_count(self: &Filters, parent: &QModelIndex) -> i32;
 
         #[qinvokable]
         #[cxx_override]
         #[cxx_name = "roleNames"]
-        fn role_names(self: &FilterModel) -> QHash_i32_QByteArray;
+        fn role_names(self: &Filters) -> QHash_i32_QByteArray;
 
         #[inherit]
         #[cxx_name = "beginResetModel"]
-        fn begin_reset_model(self: Pin<&mut FilterModel>);
+        fn begin_reset_model(self: Pin<&mut Filters>);
 
         #[inherit]
         #[cxx_name = "endResetModel"]
-        fn end_reset_model(self: Pin<&mut FilterModel>);
+        fn end_reset_model(self: Pin<&mut Filters>);
     }
 
-    impl cxx_qt::Threading for FilterModel {}
-    impl cxx_qt::Initialize for FilterModel {}
+    impl cxx_qt::Threading for Filters {}
+    impl cxx_qt::Initialize for Filters {}
 }

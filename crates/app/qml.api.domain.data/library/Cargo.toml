@@ -1,0 +1,16 @@
+[package]
+name = "domain-data-library"
+description = "The library thread and the one connection that writes the library."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lune-core.workspace = true
+domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

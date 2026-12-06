@@ -283,7 +283,7 @@ ApplicationWindow {
             flickableDirection: Flickable.HorizontalFlick
             boundsBehavior: Flickable.StopAtBounds
 
-            GroupingBar {
+            GroupingTabs {
                 id: groupingBar
             }
         }
@@ -365,5 +365,10 @@ ApplicationWindow {
             bench.finish(window.screen.refreshRate)
             Qt.quit()
         }
+    }
+
+    SelfTestRun {
+        id: selfTestRun
+        queueCount: queuePane.queueCount
     }
 }

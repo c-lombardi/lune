@@ -9,10 +9,10 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QUrl, QVariant};
 use lune_core::{Catalog, ListId, MissingTrack, Playlist, Source, m3u};
 
+use crate::api::domain::session::{self, Change};
 use crate::models::list_model::{self, Role, text};
 use crate::qml::playlists::qobject;
-use crate::services::property::set;
-use crate::services::session::{self, Change};
+use crate::qml::property::set;
 
 /// `label`, `detail`, `count` and `all` are the filter pane's roles.
 const ROLES: &[Role<Playlist>] = &[
@@ -27,7 +27,7 @@ const ROLES: &[Role<Playlist>] = &[
 ];
 
 #[derive(Default)]
-pub struct PlaylistsModelRust {
+pub struct PlaylistsRust {
     pub(crate) count: i32,
     pub(crate) loaded: bool,
     pub(crate) current_row: i32,
@@ -35,7 +35,7 @@ pub struct PlaylistsModelRust {
     playlists: Vec<Playlist>,
 }
 
-impl cxx_qt::Initialize for qobject::PlaylistsModel {
+impl cxx_qt::Initialize for qobject::Playlists {
     fn initialize(mut self: Pin<&mut Self>) {
         self.as_mut().refresh();
         session::on_change(self.qt_thread(), Change::Playlists, Self::refresh);
@@ -43,7 +43,7 @@ impl cxx_qt::Initialize for qobject::PlaylistsModel {
     }
 }
 
-impl qobject::PlaylistsModel {
+impl qobject::Playlists {
     fn refresh(mut self: Pin<&mut Self>) {
         let playlists: Vec<Playlist> = Playlist::by_name(&session::playlists())
             .into_iter()

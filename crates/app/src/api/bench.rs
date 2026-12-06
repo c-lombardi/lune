@@ -6,8 +6,8 @@ use std::pin::Pin;
 
 use cxx_qt::{CxxQtType, Threading};
 
+use crate::api::domain::session::{self, Change};
 use crate::qml::bench::qobject;
-use crate::services::session::{self, Change};
 
 pub struct BenchProbeRust {
     pub(crate) enabled: bool,

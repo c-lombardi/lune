@@ -3,7 +3,7 @@
     reason = "the CXX-Qt bridge below generates its FFI glue as unsafe code"
 )]
 
-use crate::models::playlists::PlaylistsModelRust;
+use crate::models::playlists::PlaylistsRust;
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -36,93 +36,92 @@ pub mod qobject {
         #[qproperty(bool, loaded, READ, NOTIFY)]
         /// The shown playlist's row, or -1.
         #[qproperty(i32, current_row, cxx_name = "currentRow", READ, NOTIFY)]
-        type PlaylistsModel = super::PlaylistsModelRust;
+        type Playlists = super::PlaylistsRust;
     }
 
     // Playlists go by their `ListId` as text.
     unsafe extern "RustQt" {
         #[qinvokable]
-        fn select(self: Pin<&mut PlaylistsModel>, row: i32);
+        fn select(self: Pin<&mut Playlists>, row: i32);
 
         /// The id at `row`, or "".
         #[qinvokable]
         #[cxx_name = "idAt"]
-        fn id_at(self: &PlaylistsModel, row: i32) -> QString;
+        fn id_at(self: &Playlists, row: i32) -> QString;
 
         /// The name at `row`, or "".
         #[qinvokable]
         #[cxx_name = "nameAt"]
-        fn name_at(self: &PlaylistsModel, row: i32) -> QString;
+        fn name_at(self: &Playlists, row: i32) -> QString;
 
         #[qsignal]
         #[cxx_name = "playlistChosen"]
-        fn playlist_chosen(self: Pin<&mut PlaylistsModel>, id: QString);
+        fn playlist_chosen(self: Pin<&mut Playlists>, id: QString);
 
         /// Makes a playlist of `track_ids` and returns its id, or "" for a
         /// blank name or before the playlists have loaded.
         #[qinvokable]
-        fn create(self: Pin<&mut PlaylistsModel>, name: &QString, track_ids: &QList_i64)
-        -> QString;
+        fn create(self: Pin<&mut Playlists>, name: &QString, track_ids: &QList_i64) -> QString;
 
         #[qinvokable]
-        fn rename(self: Pin<&mut PlaylistsModel>, id: &QString, name: &QString);
+        fn rename(self: Pin<&mut Playlists>, id: &QString, name: &QString);
 
         #[qinvokable]
-        fn remove(self: Pin<&mut PlaylistsModel>, id: &QString);
+        fn remove(self: Pin<&mut Playlists>, id: &QString);
 
         /// Removes the tracks at the main pane's `rows` from the playlist it
         /// shows.
         #[qinvokable]
         #[cxx_name = "removeTracks"]
-        fn remove_tracks(self: Pin<&mut PlaylistsModel>, rows: &QList_i32);
+        fn remove_tracks(self: Pin<&mut Playlists>, rows: &QList_i32);
 
         /// Moves the tracks at the main pane's `rows`, keeping their order, to
         /// before its row `to`, or to the end when `to` is past the last.
         #[qinvokable]
         #[cxx_name = "moveTracks"]
-        fn move_tracks(self: Pin<&mut PlaylistsModel>, rows: &QList_i32, to: i32);
+        fn move_tracks(self: Pin<&mut Playlists>, rows: &QList_i32, to: i32);
 
         /// Writes playlist `id` to `file`, a local `file:` URL as a save
         /// dialog returns. Returns what to tell the user, or "" for a
         /// playlist or file that doesn't exist.
         #[qinvokable]
         #[cxx_name = "exportPlaylist"]
-        fn export_playlist(self: &PlaylistsModel, id: &QString, file: &QUrl) -> QString;
+        fn export_playlist(self: &Playlists, id: &QString, file: &QUrl) -> QString;
 
         /// Makes a playlist of the library tracks the playlist file `file`
         /// lists, shows it, and returns what to tell the user.
         #[qinvokable]
         #[cxx_name = "importPlaylist"]
-        fn import_playlist(self: Pin<&mut PlaylistsModel>, file: &QUrl) -> QString;
+        fn import_playlist(self: Pin<&mut Playlists>, file: &QUrl) -> QString;
 
         /// `base`, or `base` and a number when a playlist has that name.
         #[qinvokable]
         #[cxx_name = "suggestedName"]
-        fn suggested_name_from_qml(self: &PlaylistsModel, base: &QString) -> QString;
+        fn suggested_name_from_qml(self: &Playlists, base: &QString) -> QString;
 
         #[qinvokable]
         #[cxx_override]
-        fn data(self: &PlaylistsModel, index: &QModelIndex, role: i32) -> QVariant;
+        fn data(self: &Playlists, index: &QModelIndex, role: i32) -> QVariant;
 
         #[qinvokable]
         #[cxx_override]
         #[cxx_name = "rowCount"]
-        fn row_count(self: &PlaylistsModel, parent: &QModelIndex) -> i32;
+        fn row_count(self: &Playlists, parent: &QModelIndex) -> i32;
 
         #[qinvokable]
         #[cxx_override]
         #[cxx_name = "roleNames"]
-        fn role_names(self: &PlaylistsModel) -> QHash_i32_QByteArray;
+        fn role_names(self: &Playlists) -> QHash_i32_QByteArray;
 
         #[inherit]
         #[cxx_name = "beginResetModel"]
-        fn begin_reset_model(self: Pin<&mut PlaylistsModel>);
+        fn begin_reset_model(self: Pin<&mut Playlists>);
 
         #[inherit]
         #[cxx_name = "endResetModel"]
-        fn end_reset_model(self: Pin<&mut PlaylistsModel>);
+        fn end_reset_model(self: Pin<&mut Playlists>);
     }
 
-    impl cxx_qt::Threading for PlaylistsModel {}
-    impl cxx_qt::Initialize for PlaylistsModel {}
+    impl cxx_qt::Threading for Playlists {}
+    impl cxx_qt::Initialize for Playlists {}
 }

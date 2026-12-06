@@ -1,12 +1,14 @@
-//! The list models behind QML's views, and [`list_model`], what they share.
+//! The list models behind QML's views, one per view. The model they are built
+//! on is [`crate::models::list_model`].
 
 pub mod album_grid;
 pub mod albums;
 pub mod filters;
+pub mod grouping_bar;
 pub mod left_out;
 pub mod list_model;
 pub mod missing;
 pub mod playlists;
-pub mod properties;
 pub mod queue;
-pub mod sources;
+pub mod sort_menu;
+pub mod track_properties;

@@ -1,0 +1,20 @@
+[package]
+name = "api-player"
+description = "The Player API: orchestrates the domain, session, and data ports for the QML bridge."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+api-player-contracts.workspace = true
+domain-data-player-contracts.workspace = true
+domain-player-contracts.workspace = true
+domain-session-player-contracts.workspace = true
+
+[dev-dependencies]
+domain-player.workspace = true
+
+[lints]
+workspace = true

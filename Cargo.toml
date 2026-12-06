@@ -1,7 +1,70 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/engine", "crates/pulse-cookie", "crates/cli", "crates/app"]
-default-members = ["crates/core", "crates/engine", "crates/pulse-cookie", "crates/cli", "crates/app"]
+members = [
+    "crates/core",
+    "crates/app/engine",
+    "crates/app/pulse-cookie",
+    "crates/cli",
+    "crates/app",
+    # The app outcome owns the crates it uses, one folder per access path from
+    # the QML entry point: `qml.api`, then `qml.api.domain`, and
+    # `qml.api.domain.session` and `qml.api.domain.data` behind it. Each folder
+    # holds its features' implementation crates, and the matching
+    # `<path>.contracts` folder holds their contracts. Helpers below every
+    # layer sit in a directory named by the features that use them. `lune-core`
+    # stays at `crates/`, since both binaries use it.
+    "crates/app/qml.api.contracts/grouping_bar",
+    "crates/app/qml.api.contracts/columns",
+    "crates/app/qml.api.contracts/library",
+    "crates/app/qml.api.contracts/player",
+    "crates/app/qml.api.contracts/preferences",
+    "crates/app/qml.api.contracts/track_selection",
+    "crates/app/qml.api.contracts/window_layout",
+    "crates/app/qml.api.contracts/startup",
+    "crates/app/qml.api/grouping_bar",
+    "crates/app/qml.api/player",
+    "crates/app/qml.api.contracts/queue",
+    "crates/app/qml.api/queue",
+    "crates/app/qml.api/columns",
+    "crates/app/qml.api/track_selection",
+    "crates/app/qml.api/window_layout",
+    "crates/app/qml.api/startup",
+    "crates/app/qml.api.domain.contracts/grouping_bar",
+    "crates/app/qml.api.domain/grouping_bar",
+    "crates/app/qml.api.domain.contracts/player",
+    "crates/app/qml.api.domain/player",
+    "crates/app/qml.api.domain.contracts/queue",
+    "crates/app/qml.api.domain/queue",
+    "crates/app/qml.api.domain.contracts/columns",
+    "crates/app/qml.api.domain/columns",
+    "crates/app/qml.api.domain.contracts/track_selection",
+    "crates/app/qml.api.domain/track_selection",
+    "crates/app/qml.api.domain.contracts/window_layout",
+    "crates/app/qml.api.domain/window_layout",
+    "crates/app/qml.api.domain.data.contracts/window_layout",
+    "crates/app/qml.api.domain.data/window_layout",
+    "crates/app/qml.api.domain.session.contracts/bench+library+player+preferences+queue+startup+window_layout",
+    "crates/app/qml.api.domain.session/bench+library+player+preferences+queue+startup+window_layout",
+    "crates/app/qml.api.domain.session.contracts/grouping_bar",
+    "crates/app/qml.api.domain.session/grouping_bar",
+    "crates/app/qml.api.domain.session.contracts/player",
+    "crates/app/qml.api.domain.session.contracts/queue",
+    "crates/app/qml.api.domain.session.contracts/window_layout",
+    "crates/app/qml.api.domain.session/player",
+    "crates/app/qml.api.domain.session/queue",
+    "crates/app/qml.api.domain.data/library",
+    "crates/app/qml.api.domain.data.contracts/platform",
+    "crates/app/qml.api.domain.data/platform",
+    "crates/app/qml.api.domain.data.contracts/grouping_bar",
+    "crates/app/qml.api.domain.data/grouping_bar",
+    "crates/app/qml.api.domain.data.contracts/player",
+    "crates/app/qml.api.domain.data/player",
+    "crates/app/qml.api.domain.data.contracts/queue",
+    "crates/app/qml.api.domain.data/queue",
+    "crates/app/library+player+preferences+queue+track_properties/format",
+    "crates/app/player+preferences+startup+track_properties/uri",
+]
+default-members = ["crates/core", "crates/app/engine", "crates/app/pulse-cookie", "crates/cli", "crates/app"]
 
 [workspace.package]
 version = "1.2.7"
@@ -13,8 +76,77 @@ publish = false
 
 [workspace.dependencies]
 lune-core = { path = "crates/core" }
-lune-engine = { path = "crates/engine" }
-lune-pulse-cookie = { path = "crates/pulse-cookie" }
+lune-engine = { path = "crates/app/engine" }
+lune-pulse-cookie = { path = "crates/app/pulse-cookie" }
+
+# API-layer crates. Directories are the access path from QML, dotted
+# (`qml.api`, `qml.api.<layer>`, with the layer's contracts in
+# `qml.api.<layer>.contracts`); a package is `<layer>-<feature>`, with
+# `-contracts` for a crate in a `.contracts` folder. The layer is every segment
+# after `qml.api` up to `.contracts` (`api` for `qml.api.contracts`), joined
+# with hyphens: `qml.api.domain.data/library` is `domain-data-library` and
+# `qml.api.contracts/columns` is `api-columns-contracts`.
+# A crate that several features depend on names them in its directory, joined
+# with `+`, and in its package, joined with `-`; the name changes when the set
+# of consumers does. So `qml.api.domain.session/bench+library+player+...` is
+# `domain-session-bench-library-player-...`. That name is too long for the
+# Windows linker's path limit, so those crates set a short `[lib] name`
+# (`session_state`, `session_state_contracts`) as the name the linker sees.
+# The helper crates below every layer name their consumers the same way: the
+# display strings are used by the library, player, preferences, queue and
+# track-properties features, and the file URIs by the player, preferences,
+# startup and track-properties ones. Their packages stay short enough for the
+# linker, so they need no `[lib]` alias.
+library-player-preferences-queue-track-properties-format = { path = "crates/app/library+player+preferences+queue+track_properties/format" }
+player-preferences-startup-track-properties-uri = { path = "crates/app/player+preferences+startup+track_properties/uri" }
+api-columns-contracts = { path = "crates/app/qml.api.contracts/columns" }
+api-library-contracts = { path = "crates/app/qml.api.contracts/library" }
+api-player-contracts = { path = "crates/app/qml.api.contracts/player" }
+api-preferences-contracts = { path = "crates/app/qml.api.contracts/preferences" }
+api-track-selection-contracts = { path = "crates/app/qml.api.contracts/track_selection" }
+api-window-layout-contracts = { path = "crates/app/qml.api.contracts/window_layout" }
+api-startup-contracts = { path = "crates/app/qml.api.contracts/startup" }
+domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts = { path = "crates/app/qml.api.domain.session.contracts/bench+library+player+preferences+queue+startup+window_layout" }
+domain-session-bench-library-player-preferences-queue-startup-window-layout = { path = "crates/app/qml.api.domain.session/bench+library+player+preferences+queue+startup+window_layout" }
+domain-data-platform-contracts = { path = "crates/app/qml.api.domain.data.contracts/platform" }
+domain-data-platform = { path = "crates/app/qml.api.domain.data/platform" }
+domain-data-library = { path = "crates/app/qml.api.domain.data/library" }
+api-grouping-bar-contracts = { path = "crates/app/qml.api.contracts/grouping_bar" }
+api-grouping-bar = { path = "crates/app/qml.api/grouping_bar" }
+domain-grouping-bar-contracts = { path = "crates/app/qml.api.domain.contracts/grouping_bar" }
+domain-grouping-bar = { path = "crates/app/qml.api.domain/grouping_bar" }
+domain-session-grouping-bar-contracts = { path = "crates/app/qml.api.domain.session.contracts/grouping_bar" }
+domain-session-grouping-bar = { path = "crates/app/qml.api.domain.session/grouping_bar" }
+domain-data-grouping-bar-contracts = { path = "crates/app/qml.api.domain.data.contracts/grouping_bar" }
+domain-data-grouping-bar = { path = "crates/app/qml.api.domain.data/grouping_bar" }
+api-queue-contracts = { path = "crates/app/qml.api.contracts/queue" }
+api-queue = { path = "crates/app/qml.api/queue" }
+api-player = { path = "crates/app/qml.api/player" }
+domain-player-contracts = { path = "crates/app/qml.api.domain.contracts/player" }
+domain-player = { path = "crates/app/qml.api.domain/player" }
+domain-data-player-contracts = { path = "crates/app/qml.api.domain.data.contracts/player" }
+domain-data-player = { path = "crates/app/qml.api.domain.data/player" }
+domain-session-player-contracts = { path = "crates/app/qml.api.domain.session.contracts/player" }
+domain-session-player = { path = "crates/app/qml.api.domain.session/player" }
+api-columns = { path = "crates/app/qml.api/columns" }
+api-track-selection = { path = "crates/app/qml.api/track_selection" }
+api-window-layout = { path = "crates/app/qml.api/window_layout" }
+api-startup = { path = "crates/app/qml.api/startup" }
+domain-queue-contracts = { path = "crates/app/qml.api.domain.contracts/queue" }
+domain-queue = { path = "crates/app/qml.api.domain/queue" }
+domain-columns-contracts = { path = "crates/app/qml.api.domain.contracts/columns" }
+domain-columns = { path = "crates/app/qml.api.domain/columns" }
+domain-track-selection-contracts = { path = "crates/app/qml.api.domain.contracts/track_selection" }
+domain-track-selection = { path = "crates/app/qml.api.domain/track_selection" }
+domain-window-layout-contracts = { path = "crates/app/qml.api.domain.contracts/window_layout" }
+domain-window-layout = { path = "crates/app/qml.api.domain/window_layout" }
+domain-data-window-layout-contracts = { path = "crates/app/qml.api.domain.data.contracts/window_layout" }
+domain-data-window-layout = { path = "crates/app/qml.api.domain.data/window_layout" }
+domain-session-queue-contracts = { path = "crates/app/qml.api.domain.session.contracts/queue" }
+domain-session-window-layout-contracts = { path = "crates/app/qml.api.domain.session.contracts/window_layout" }
+domain-session-queue = { path = "crates/app/qml.api.domain.session/queue" }
+domain-data-queue-contracts = { path = "crates/app/qml.api.domain.data.contracts/queue" }
+domain-data-queue = { path = "crates/app/qml.api.domain.data/queue" }
 
 thiserror = "2.0.21"
 anyhow = "1.0.104"

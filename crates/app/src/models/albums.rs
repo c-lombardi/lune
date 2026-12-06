@@ -15,13 +15,15 @@ use cxx_qt_lib::{
 };
 use lune_core::{Catalog, ListTrack, SortColumn, View, file_type};
 
-use crate::api::columns;
+use domain_columns::StandardColumnsDomain;
+use domain_columns_contracts::ColumnsDomain;
+
+use crate::api::domain::data::covers::{self, CoverRows};
+use crate::api::domain::session::{self, Change};
 use crate::models::list_model::{self, text};
 use crate::qml::albums::qobject;
-use crate::services::covers::{self, CoverRows};
-use crate::services::format;
-use crate::services::property::set;
-use crate::services::session::{self, Change};
+use crate::qml::property::set;
+use library_player_preferences_queue_track_properties_format as format;
 
 /// Most tracks one row shows. An album is one delegate with a row per
 /// track, so a huge one (such as untagged files, which all share one album)
@@ -347,7 +349,9 @@ fn track_artist(track: &ListTrack) -> String {
 }
 
 fn shown_columns() -> Vec<SortColumn> {
-    columns::shown(&session::hidden_columns())
+    StandardColumnsDomain
+        .shown(&session::hidden_columns())
+        .iter()
         .map(|column| column.column)
         .collect()
 }

@@ -116,8 +116,8 @@ fn the_default_and_every_connected_device_can_be_chosen_and_a_saved_one_stays_li
             name: "HDMI".to_owned(),
         },
     ];
-    let ids = |choices: &[(Option<String>, String)]| -> Vec<Option<String>> {
-        choices.iter().map(|(id, _)| id.clone()).collect()
+    let ids = |choices: &[OutputChoice]| -> Vec<Option<String>> {
+        choices.iter().map(|choice| choice.id.clone()).collect()
     };
     let connected = vec![
         None,

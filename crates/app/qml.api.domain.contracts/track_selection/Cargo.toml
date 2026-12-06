@@ -1,0 +1,11 @@
+[package]
+name = "domain-track-selection-contracts"
+description = "What the selection's rules give their callers: the rows selected, and where a drop line lands."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

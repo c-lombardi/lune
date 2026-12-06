@@ -1,0 +1,14 @@
+[package]
+name = "domain-grouping-bar"
+description = "The GroupingBar's business rules: which tabs exist and what choosing one selects."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+domain-grouping-bar-contracts.workspace = true
+
+[lints]
+workspace = true

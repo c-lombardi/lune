@@ -1,0 +1,14 @@
+[package]
+name = "domain-columns-contracts"
+description = "What the columns' rules give their callers: one column's spec, and the domain's answers."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lune-core.workspace = true
+
+[lints]
+workspace = true

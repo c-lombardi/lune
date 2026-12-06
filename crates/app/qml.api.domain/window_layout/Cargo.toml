@@ -1,0 +1,20 @@
+[package]
+name = "domain-window-layout"
+description = "The window layout's rules: the saved state as QML lays it out, and how the columns size."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+domain-columns-contracts.workspace = true
+domain-window-layout-contracts.workspace = true
+lune-core.workspace = true
+
+[dev-dependencies]
+domain-columns.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

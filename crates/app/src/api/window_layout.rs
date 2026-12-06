@@ -1,18 +1,44 @@
-//! The main window's size and pane layout, restored from the last run and
-//! saved, with the browse position (`session::browse`), when the app quits.
+//! The `WindowLayout` bridge: QML's properties and invokables over the
+//! [`api_window_layout`] API.
+//!
+//! Fitting, sizing, and converting are the domain's rules
+//! (`crates/app/qml.api.domain/window_layout`). The state the layout is saved
+//! with, and the file it is written to, arrive as ports this module wires and
+//! implements — so all that is left here is reading QML's arguments and
+//! setting the properties QML reads.
 
 use std::collections::BTreeSet;
 use std::pin::Pin;
+use std::sync::OnceLock;
 
+use api_window_layout::WindowLayout;
+use api_window_layout_contracts::{WindowLayoutApi, WindowLayoutView, WindowSizes};
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QList, QString, QStringList};
-use lune_core::{MAX_VOLUME_PERCENT, SortColumn, WindowState};
+use domain_columns::StandardColumnsDomain;
+use domain_data_window_layout::FileWindowStore;
+use domain_session_window_layout_contracts::WindowLayoutSession;
+use domain_window_layout::StandardWindowLayoutDomain;
+use lune_core::{BrowseState, SortColumn, WindowState};
 
-use crate::api::columns::{self, Column, SPACING};
+use crate::api::domain::session;
+use crate::qml::property::set;
 use crate::qml::window_layout::qobject;
-use crate::services::format::qml_int;
-use crate::services::property::set;
-use crate::services::session;
+
+static LAYOUT: OnceLock<WindowLayout> = OnceLock::new();
+
+/// The layout's API, built once: it holds no state of its own.
+fn layout() -> &'static WindowLayout {
+    LAYOUT.get_or_init(|| {
+        WindowLayout::new(
+            Box::new(StandardWindowLayoutDomain::new(Box::new(
+                StandardColumnsDomain,
+            ))),
+            Box::new(SessionWindowLayout),
+            Box::new(FileWindowStore::new(&crate::config().window_state_path)),
+        )
+    })
+}
 
 pub struct WindowLayoutRust {
     pub(crate) width: i32,
@@ -25,54 +51,62 @@ pub struct WindowLayoutRust {
     pub(crate) album_grid: bool,
 }
 
-impl From<&WindowState> for WindowLayoutRust {
-    fn from(state: &WindowState) -> Self {
+impl From<&WindowLayoutView> for WindowLayoutRust {
+    fn from(view: &WindowLayoutView) -> Self {
         Self {
-            width: qml_int(state.width),
-            height: qml_int(state.height),
-            maximized: state.maximized,
-            filter_pane_width: qml_int(state.filter_pane_width),
-            queue_pane_width: qml_int(state.queue_pane_width),
-            queue_shown: state.queue_shown,
-            hidden_columns: names(&state.hidden_columns),
-            album_grid: state.album_grid,
+            width: view.width,
+            height: view.height,
+            maximized: view.maximized,
+            filter_pane_width: view.filter_pane_width,
+            queue_pane_width: view.queue_pane_width,
+            queue_shown: view.queue_shown,
+            hidden_columns: view
+                .hidden_columns
+                .iter()
+                .map(|column| QString::from(column.as_str()))
+                .collect(),
+            album_grid: view.album_grid,
         }
     }
 }
 
 impl Default for WindowLayoutRust {
     fn default() -> Self {
-        Self::from(session::saved_window())
+        Self::from(&layout().view())
     }
 }
 
 impl qobject::WindowLayout {
-    pub(crate) fn fit(
-        mut self: Pin<&mut Self>,
-        available_width: i32,
-        available_height: i32,
-        main_pane_width: f64,
-    ) {
-        let fitted = session::saved_window().clone().fitted(
-            u32::try_from(available_width).unwrap_or(0),
-            u32::try_from(available_height).unwrap_or(0),
-            pixels(main_pane_width),
-        );
-        let layout = WindowLayoutRust::from(&fitted);
-        set!(self, width, width_changed, layout.width);
-        set!(self, height, height_changed, layout.height);
+    /// Sets the sizes QML may change, notifying only the ones that moved.
+    fn apply(mut self: Pin<&mut Self>, view: WindowLayoutView) {
+        set!(self, width, width_changed, view.width);
+        set!(self, height, height_changed, view.height);
         set!(
             self,
             filter_pane_width,
             filter_pane_width_changed,
-            layout.filter_pane_width
+            view.filter_pane_width
         );
         set!(
             self,
             queue_pane_width,
             queue_pane_width_changed,
-            layout.queue_pane_width
+            view.queue_pane_width
         );
+    }
+
+    pub(crate) fn fit(
+        self: Pin<&mut Self>,
+        available_width: i32,
+        available_height: i32,
+        main_pane_width: f64,
+    ) {
+        let view = layout().fit(
+            u32::try_from(available_width).unwrap_or(0),
+            u32::try_from(available_height).unwrap_or(0),
+            main_pane_width,
+        );
+        self.apply(view);
     }
 
     pub(crate) fn save(
@@ -84,145 +118,65 @@ impl qobject::WindowLayout {
         queue_pane_width: f64,
         queue_shown: bool,
     ) {
-        let config = crate::config();
-        if config.bench {
-            return;
-        }
-        let (volume, muted) = session::volume();
-        let state = WindowState {
-            width: pixels(width),
-            height: pixels(height),
+        let window = WindowSizes {
+            width,
+            height,
             maximized,
-            filter_pane_width: pixels(filter_pane_width),
-            queue_pane_width: pixels(queue_pane_width),
+            filter_pane_width,
+            queue_pane_width,
             queue_shown,
-            hidden_columns: session::hidden_columns(),
             album_grid: self.album_grid,
-            browse: session::browse(),
-            volume_percent: percent(volume),
-            muted,
         };
-        if let Err(err) = state.save(&config.window_state_path) {
-            tracing::warn!(%err, "the window layout was not saved");
+        if let Err(err) = layout().save(window) {
+            tracing::warn!(err, "the window layout was not saved");
         }
     }
 
     pub(crate) fn set_column_shown(mut self: Pin<&mut Self>, column: &QString, shown: bool) {
-        let hidden = session::hidden_columns();
-        if let Some(hidden) = with_column_shown(hidden, &column.to_string(), shown) {
-            set!(self, hidden_columns, hidden_columns_changed, names(&hidden));
-            session::set_hidden_columns(hidden);
+        let column = column.to_string();
+        if let Some(hidden) = layout().set_column_shown(&column, shown) {
+            let names: QStringList = hidden
+                .iter()
+                .map(|name| QString::from(name.as_str()))
+                .collect();
+            set!(self, hidden_columns, hidden_columns_changed, names);
         }
     }
 
     pub(crate) fn column_widths(&self, available: f64, hidden: &QStringList) -> QList<f64> {
-        column_widths(available, &columns::named(hidden))
+        let hidden: Vec<String> = hidden.iter().map(ToString::to_string).collect();
+        layout()
+            .column_widths(available, &hidden)
             .into_iter()
             .collect()
     }
 }
 
-fn names(columns: &BTreeSet<SortColumn>) -> QStringList {
-    columns
-        .iter()
-        .map(|column| QString::from(column.name()))
-        .collect()
-}
+/// The session state, as the layout reads and writes it.
+struct SessionWindowLayout;
 
-/// `hidden` with `column` shown or hidden, or `None` for a column that
-/// doesn't exist or no change.
-fn with_column_shown(
-    mut hidden: BTreeSet<SortColumn>,
-    column: &str,
-    shown: bool,
-) -> Option<BTreeSet<SortColumn>> {
-    let column = SortColumn::from_name(column)?;
-    let changed = if shown {
-        hidden.remove(&column)
-    } else {
-        hidden.insert(column)
-    };
-    changed.then_some(hidden)
-}
+impl WindowLayoutSession for SessionWindowLayout {
+    fn saved(&self) -> WindowState {
+        session::saved_window().clone()
+    }
 
-const MIN_SHRUNK_WIDTH: f64 = 40.0;
+    fn hidden_columns(&self) -> BTreeSet<SortColumn> {
+        session::hidden_columns()
+    }
 
-/// When the row is too narrow, hideable columns shrink, then drop out from the
-/// right; only then does the title, which takes what the others leave, shrink.
-fn column_widths(available: f64, hidden: &BTreeSet<SortColumn>) -> Vec<f64> {
-    let available = if available.is_finite() {
-        available.max(0.0)
-    } else {
-        0.0
-    };
-    let shown: Vec<&Column> = columns::shown(hidden).collect();
-    let natural = |size: &Column| {
-        size.max_share
-            .map_or(size.width, |share| size.width.min(available * share))
-    };
-    let mut kept = vec![true; shown.len()];
-    loop {
-        let gaps = SPACING * kept.iter().filter(|&&k| k).count().saturating_sub(1) as f64;
-        let (mut fixed, mut flexible) = (0.0, 0.0);
-        for (size, _) in shown.iter().zip(&kept).filter(|(_, k)| **k) {
-            if size.hideable {
-                flexible += natural(size);
-            } else {
-                fixed += natural(size);
-            }
-        }
-        let scale = if flexible > 0.0 {
-            ((available - fixed - gaps) / flexible).clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-        let squeezed = shown
-            .iter()
-            .zip(&kept)
-            .any(|(size, k)| *k && size.hideable && natural(size) * scale < MIN_SHRUNK_WIDTH);
-        if squeezed
-            && let Some(last) = shown
-                .iter()
-                .zip(&kept)
-                .rposition(|(size, k)| *k && size.hideable)
-        {
-            kept[last] = false;
-            continue;
-        }
-        let mut widths: Vec<f64> = shown
-            .iter()
-            .zip(&kept)
-            .map(|(size, k)| match (k, size.hideable) {
-                (false, _) => 0.0,
-                (true, true) => (natural(size) * scale).floor(),
-                (true, false) => natural(size),
-            })
-            .collect();
-        if let Some(title) = shown
-            .iter()
-            .position(|size| size.column == SortColumn::Title)
-        {
-            let others: f64 = widths.iter().sum::<f64>() - widths[title];
-            widths[title] = (available - gaps - others).max(0.0).floor();
-        }
-        return widths;
+    fn set_hidden_columns(&self, hidden: BTreeSet<SortColumn>) {
+        session::set_hidden_columns(hidden);
+    }
+
+    fn volume(&self) -> (f64, bool) {
+        session::volume()
+    }
+
+    fn browse(&self) -> BrowseState {
+        session::browse()
+    }
+
+    fn bench(&self) -> bool {
+        crate::config().bench
     }
 }
-
-/// QML sizes are reals. The cast saturates, and NaN becomes 0.
-fn pixels(value: f64) -> u32 {
-    value.round() as u32
-}
-
-/// A volume from 0.0 to 1.0 as a whole percentage; full for one that isn't
-/// a number, as the player takes it.
-fn percent(volume: f64) -> u32 {
-    if volume.is_nan() {
-        return MAX_VOLUME_PERCENT;
-    }
-    ((volume * 100.0).round() as u32).min(MAX_VOLUME_PERCENT)
-}
-
-#[cfg(test)]
-#[path = "../tests/api/window_layout_test.rs"]
-mod tests;

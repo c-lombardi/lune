@@ -1,5 +1,5 @@
 //! The settings file, owned by the UI thread: the only place that writes it.
-//! The `Preferences` QML singleton exposes the preferences; `LibraryManager`
+//! The `Preferences` QML singleton exposes the preferences; `Library`
 //! saves the folder list the library thread reports.
 
 use std::cell::RefCell;
@@ -7,6 +7,7 @@ use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::pin::Pin;
 
+use api_preferences_contracts::OutputChoice;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
 use lune_core::{
@@ -15,11 +16,11 @@ use lune_core::{
 };
 use lune_engine::OutputDevice;
 
-use crate::platform::{clipboard, color_scheme};
+use crate::api::domain::data::platform::{clipboard, color_scheme};
+use crate::api::domain::session;
 use crate::qml::preferences::qobject;
-use crate::services::format::qml_int;
-use crate::services::property::set;
-use crate::services::session;
+use crate::qml::property::set;
+use library_player_preferences_queue_track_properties_format::qml_int;
 
 pub struct PreferencesRust {
     pub(crate) scroll_speed: i32,
@@ -253,9 +254,9 @@ impl qobject::Preferences {
         let (choices, chosen) = device_choices(devices, saved.as_deref());
         let labels: QStringList = choices
             .iter()
-            .map(|(_, label)| QString::from(label))
+            .map(|choice| QString::from(choice.label.as_str()))
             .collect();
-        self.as_mut().rust_mut().output_ids = choices.into_iter().map(|(id, _)| id).collect();
+        self.as_mut().rust_mut().output_ids = choices.into_iter().map(|choice| choice.id).collect();
         set!(self, output_devices, output_devices_changed, labels);
         let chosen = i32::try_from(chosen).unwrap_or(0);
         set!(self, output_device, output_device_changed, chosen);
@@ -293,26 +294,29 @@ fn log_or_error(text: Option<std::io::Result<String>>) -> String {
     }
 }
 
-/// The outputs to choose from, as (device id, label), and which one is
+/// The outputs to choose from, as [`OutputChoice`]s, and which one is
 /// chosen. A saved device that isn't connected stays listed, so looking at
 /// the list doesn't change the choice.
-fn device_choices(
-    devices: &[OutputDevice],
-    saved: Option<&str>,
-) -> (Vec<(Option<String>, String)>, usize) {
-    let mut choices = vec![(None, "System Default".to_owned())];
-    choices.extend(devices.iter().map(|d| (Some(d.id.clone()), d.name.clone())));
+fn device_choices(devices: &[OutputDevice], saved: Option<&str>) -> (Vec<OutputChoice>, usize) {
+    let mut choices = vec![OutputChoice {
+        id: None,
+        label: "System Default".to_owned(),
+    }];
+    choices.extend(devices.iter().map(|d| OutputChoice {
+        id: Some(d.id.clone()),
+        label: d.name.clone(),
+    }));
     if let Some(saved) = saved
         && !devices.iter().any(|d| d.id == saved)
     {
-        choices.push((
-            Some(saved.to_owned()),
-            "Chosen Device (not connected)".to_owned(),
-        ));
+        choices.push(OutputChoice {
+            id: Some(saved.to_owned()),
+            label: "Chosen Device (not connected)".to_owned(),
+        });
     }
     let chosen = choices
         .iter()
-        .position(|(id, _)| id.as_deref() == saved)
+        .position(|choice| choice.id.as_deref() == saved)
         .unwrap_or(0);
     (choices, chosen)
 }

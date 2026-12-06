@@ -1,0 +1,17 @@
+[package]
+name = "domain-track-selection"
+description = "The selection's rules: what a click, a range, or a drop does to the selected rows."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+domain-track-selection-contracts.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

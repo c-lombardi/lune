@@ -9,7 +9,7 @@ pub mod ffi {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
 
-        include!("lune-app/src/platform/clipboard.h");
+        include!("lune-app/src/api/domain/data/platform/clipboard.h");
         #[namespace = "lune"]
         #[cxx_name = "setClipboardText"]
         fn set_clipboard_text(text: &QString);

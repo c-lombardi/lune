@@ -6,7 +6,7 @@ Read `DEVELOPMENT.md` (setup, build, run) before making changes. The rules below
 
 ## Non-negotiables
 
-- Never write, rename, move, or delete music files. Open them read-only. Never call lofty write APIs. The app writes only its own SQLite DB, cache, config, and log; a playlist the user exports, to the `.m3u8` or `.m3u` file they chose; and on Linux, the PulseAudio cookie when there is none, as libpulse would (`crates/pulse-cookie`).
+- Never write, rename, move, or delete music files. Open them read-only. Never call lofty write APIs. The app writes only its own SQLite DB, cache, config, and log; a playlist the user exports, to the `.m3u8` or `.m3u` file they chose; and on Linux, the PulseAudio cookie when there is none, as libpulse would (`crates/app/pulse-cookie`).
 - Audio callback: no allocation, locks, I/O, or logging. It only drains a lock-free ring buffer.
 - Startup loads from SQLite. Scanning runs in the background. Lists are virtualized. Art is decoded off the UI thread.
 - Gapless playback is required, and on by default. Preferences can turn it off: each track then plays out before the next one opens, as in players without gapless playback.
@@ -17,18 +17,76 @@ Read `DEVELOPMENT.md` (setup, build, run) before making changes. The rules below
 
 Cargo workspace (packages are named `lune-core`, `lune-engine`, `lune-pulse-cookie`, `lune-cli`, `lune-app`, because a package named `core` would shadow Rust's built-in `core`):
 - `crates/core`: scanner, lofty tags (read-only), SQLite, grouping, search, queue model
-- `crates/engine`: Symphonia, rubato, cpal, ring buffer, gapless, gain stage
-- `crates/pulse-cookie`: creates the PulseAudio cookie on Linux when there is none, for cpal's PulseAudio client
-- `crates/cli`: developer tools (`gen-library` for the track-list benchmark)
-- `crates/app`: CXX-Qt and QML. Its `src/` is in layers:
+- `crates/app/engine`: Symphonia, rubato, cpal, ring buffer, gapless, gain stage
+- `crates/app/pulse-cookie`: creates the PulseAudio cookie on Linux when there is none, for cpal's PulseAudio client
+- `crates/cli`: developer tools. `gen-library` writes fake library rows for the track-list benchmark; `gen-audio` writes playable WAV fixtures, scans them into a library, and writes the settings that name their folder. `lune --self-test` runs the GUI self-test against such a library: it plays a track and checks the queue, filters, search and settings, prints each check, and exits non-zero if any failed.
+- `crates/app`: CXX-Qt and QML. Its `src/` is one folder per layer, each named by its access path from QML, and the folders nest the same way:
   - `qml/`: one CXX-Qt bridge per file, declaring what QML can use (each object's properties, signals, and invokable methods) and the C++ helpers Rust calls. CXX-Qt needs all of a QML module's bridges in one folder, so the code behind them lives elsewhere.
   - `api/`: the objects QML uses directly, such as `Player`, `Library`, and `Preferences`.
-  - `models/`: the list models behind QML's views, and `list_model.rs`, what they share.
-  - `services/`: plain Rust under both, with no QML types: the library thread, the state the objects share (`session.rs`), and helpers.
-  - `platform/`: OS and desktop integration: media keys, the file manager, the clipboard, the desktop entry, and one app per library.
+  - `api/domain/`: the business rules. An unsliced object keeps its rules beside itself in `api/` until it is sliced into a `crates/app/qml.api.domain/<feature>` crate.
+  - `api/domain/session/`: the state those objects share, and what the library writer reads back from it.
+  - `api/domain/data/`: the resources the rules are carried out through: the library thread and the writer that saves for it, cover decoding, the connections an object keeps to its threads, and, in `api/domain/data/platform/`, OS and desktop integration: media keys, the file manager, the clipboard, the desktop entry, and one app per library.
+  - `models/`: the list models behind QML's views, on `list_model` beside them.
+  - Helpers live with the code that uses them, not in a `shared/` folder: the list model base is `models/list_model.rs`, the property setter is `qml/property.rs`, the ticker is `api/player/ticker.rs` (its only caller), and display strings and file URIs are crates in `crates/app/<consumers>/` named by the features that use them.
   - `main.rs` starts the app; `config.rs` reads the command line and the environment once.
 
-  A new bridge file goes in `qml/` and in `build.rs`'s list.
+  Each folder is a module of the same name, so nothing needs `#[path]` to rename a module. A new bridge file goes in `qml/` and in `build.rs`'s list.
+
+  The QML views themselves live in `crates/app/qml/`, grouped by role in `panes/`, `menus/`, `lists/`, `dialogs/` and `controls/`, with `main.qml` and the `Theme.qml` singleton at the root. Its `README.md` maps every file to the APIs it uses and lists the rules those folders impose. Read it before adding a view: a new file goes in its role folder, and `build.rs` finds it without being told.
+
+  The vertical slices behind those objects are crates beside the app: `crates/app/qml.api/<feature>` is the API that orchestrates a feature, and `qml.api.domain`, `qml.api.domain.session`, and `qml.api.domain.data` are its layers, each with its contracts in `<path>.contracts/<feature>`. A package is named `<layer>-<feature>`: the layer is every dot-separated segment after `qml.api` up to `.contracts` (`api` for `qml.api.contracts`), and `-contracts` follows the feature for a crate in a `.contracts` folder. So `qml.api/queue` is `api-queue`, `qml.api.domain.data/library` is `domain-data-library`, `qml.api.domain.data.contracts/platform` is `domain-data-platform-contracts`, and `crates/app/library+player+preferences+queue+track_properties/format` is `library-player-preferences-queue-track-properties-format`. A crate that more than one feature depends on names those features in its directory, joined with `+`, and in its package, joined with `-` — the session state is `qml.api.domain.session/bench+library+player+preferences+queue+startup+window_layout`, and its directory changes whenever the set of features using it changes. Because that name is too long for the Windows linker's path limit, the session crates also set a short `[lib] name` (`session_state`, `session_state_contracts`), which is the name their code and the linker use. A crate depends on the crates below it and on their contracts, never on a layer above it: what it needs from above is a port it declares and the app implements (`crates/app/qml.api.domain.data/library/src/contracts/`).
+
+## Maintaining the layout
+
+The folders are the map of execution, so a change that skips them makes the map lie. Four rules hold for everything under `crates/app`:
+
+1. **A folder's path is its access path.** `src/api/domain/data/platform` is `qml.api.domain.data.platform`, and a slice crate's folder is that path with `/` for `.`. Every module is a folder of the same name (`src/api/mod.rs` is `api`), and only tests use `#[path]`.
+2. **Contracts are apart from implementations.** The values that cross a boundary live in a crate beside it, one type per file, with no Qt and no `lune-engine`, and nothing on them but the conversions that name or parse the value (`Source::from_name`). `lune-core`'s value types are the exception, as the session contracts carry `Playlist` (`Save::Playlists`). What a crate needs from a layer *above* it is a port it declares in its own `src/contracts/`, which the app implements at the composition root (`src/api/queue.rs` for the queue's data, `src/api/domain/session/mod.rs` for the library writer).
+3. **Dependencies point down.** `api` → `domain` → `domain.session` → `domain.data`, with the helper crates named by their consumers and `lune-core` below all of them. A layer may depend on another layer's *contracts* — they are the vocabulary it returns and reads — never on its implementation. `[dev-dependencies]` may use one, as the API's tests use the real domain.
+4. **One type per file, with its impls.** A file holds one `struct`, `enum`, `trait`, or `union` and the `impl` blocks for it; a module with several types is a folder with one file per type and a `mod.rs` that re-exports them. Internal ports go in that crate's `src/contracts/`.
+
+### Adding a QML object
+
+1. `crates/app/qml.api.contracts/<object>/` — a crate named `api-<object>-contracts`, one file per type, re-exported from `lib.rs`.
+2. `crates/app/src/api/<object>.rs` — the object's fields and methods: it builds those contracts and calls the layers, while the Qt side stays in the bridge.
+3. `crates/app/src/qml/<object>.rs` — the CXX-Qt bridge, and its path in `build.rs`'s list (a bridge left out of that list silently doesn't exist).
+4. `crates/app/src/tests/api/<object>_test.rs` — `src/tests/` mirrors `src/`.
+5. The crate goes in the root `members` and `[workspace.dependencies]`, and in `crates/app/Cargo.toml`.
+
+### Slicing a feature
+
+A slice of feature `x` is `qml.api/x` (`api-x`) orchestrating and `qml.api.domain/x` (`domain-x`) holding the rules, with a contract crate for each. A feature that owns state adds `qml.api.domain.session/x` (`domain-session-x`), and one that stores or reaches outside the app adds `qml.api.domain.data/x` (`domain-data-x`); a feature whose state is the session state and which stores nothing has neither, as `columns` and `track_selection` don't. The API takes its layers as `Box<dyn …>` ports, and the composition root `src/api/<x>.rs` is the only place that names implementations — `src/api/grouping_bar.rs`, `queue.rs`, `columns.rs`, `track_selection.rs`, `window_layout.rs`, `player.rs`, and `startup.rs` so far. A domain crate depends on its own contract and the contracts below it, never on an implementation, and its rules are tested without Qt.
+
+### Moving or renaming a crate
+
+Move the folder, rename the package to the formula, then update the root `members` and `[workspace.dependencies]` and every caller `cargo tree -i <old name>` finds. Do not leave a file behind that renames a module: a one-line pointer is only honest when its path is the crate's path. The `lune-*` crates are the product's libraries rather than layers: `crates/core` is used by both binaries and stays at `crates/`, while `crates/app/engine` and `crates/app/pulse-cookie` are used only by the app and sit beside it.
+
+### Startup
+
+`main.rs` is the process entry, and its work is a slice like any other: it
+parses the command line and calls `api::startup::run`, nothing else. The
+order of a launch — take the library, hand off to a running instance, open
+the session, compose the QML APIs, prepare the platform, run Qt, then save —
+lives in `crates/app/qml.api/startup` over the ports in
+`crates/app/qml.api.contracts/startup`. The app's implementations of those
+ports (the lock, the second instance, Qt, the session) are
+`crates/app/src/api/startup.rs`, so everything Qt- or platform-specific is
+there and not in the rules. No QML file names it.
+
+### What the layout still owes
+
+- `player` is sliced in four: `qml.api/player` orchestrates, `qml.api.domain/player` holds the rules, `qml.api.domain.data/player` shapes the queue and the library over the `PlayerData` port, and `qml.api.domain.session/player` saves, counts plays, and tells the queue pane its row over `CurrentRowNotice`. The contracts crates carry the traits and the `Outgoing` instructions (including `Outgoing::apply`'s order). `src/api/player.rs` builds those, implements the data and audio-output ports, and is the `AudioOutput` the contract drives; its Qt side is opening, closing, polling, media keys, and covers.
+- `preferences`, `library`, and `bench` still keep their rules in `src/api/*.rs`. Each is a CXX-Qt bridge whose methods reach Qt, the engine, or the session state directly, so slicing one means declaring a port for each of those first and moving the bridge's body onto it, leaving only the property and `QVariant` marshalling behind. `window_layout` is the worked example of that: `domain-session-window-layout-contracts` is the session port, `domain-data-window-layout` owns the file, and `src/api/window_layout.rs` now only reads QML's arguments and sets properties.
+- `columns` and `track_selection` show the shape a slice takes when the feature owns no state (the session state keeps it) and stores nothing of its own: two implementation crates, no session or data crate.
+- The unsliced objects keep their marshalling in `src/api/*.rs` and `src/models/*.rs` until each is sliced. The domain is where their rules move to; the API keeps marshalling and orchestration.
+- One type per file is not true yet in `lune-core` (`scan/mod.rs`, `queue.rs`, `scan/report.rs`, `query.rs`, `tag_details.rs`, `browse/`), `lune-engine` (`player.rs`, `decoder.rs`, `source.rs`, `render.rs`, `convert.rs`), and the unsliced app modules. Split each as its slice lands: a split is a move, not a rewrite.
+
+### Checking the layout without a build
+
+- `cargo metadata --no-deps` — every manifest and the workspace resolve.
+- `cargo fmt --all --check` — every file parses, so a module or path typo shows up.
+- `cargo tree -i <crate>` — who depends on it. A layer's crate should list only the layers above it and the composition roots.
+- `grep -rn '#\[path' crates/app/src` — tests only.
 
 ## Stack
 
@@ -80,7 +138,7 @@ symphonia (no system FFmpeg), cpal, rubato, rtrb, lofty, rusqlite (`bundled`, FT
 A field the filter pane can group by. Its definition goes in `crates/core/src/browse/field.rs` and its grouping in `browse/grouping.rs`; `browse/catalog.rs`, which builds the panes from those definitions, doesn't change:
 
 1. Add the variant to `Field`, `Field::ALL`, and `field_count` in `tests/browse/field_test.rs`, and give it an entry in `Field::def`: where its key comes from, its label, and its placeholder when the tag is missing. A text field only needs `key`, `label`, and `missing` on top of `FieldDef::TEXT`.
-2. Add a `Grouping` variant that lists it (to `Grouping::ALL`, `Grouping::def`, and `grouping_count` in `tests/browse/grouping_test.rs`), and its title in `Tab::title` in `crates/app/src/models/sources.rs`. The grouping bar lists `Grouping::ALL` through `SourcesModel`, so it gets a button without other changes.
+2. Add a `Grouping` variant that lists it (to `Grouping::ALL`, `Grouping::def`, and `grouping_count` in `tests/browse/grouping_test.rs`), and its title in `Grouping::title` in `crates/app/qml.api.domain.contracts/grouping_bar/src/grouping.rs`. The grouping bar lists `Grouping::ALL`, so it gets a button without other changes.
 3. If the data isn't on `ListTrack` yet: add it to `ListTrack` and `LIST_TRACK_COLUMNS` in `query.rs`, write a migration in `db.rs`, read it in `tags.rs`, and bump `READER_VERSION`.
 
 The proptests in `tests/browse/catalog_test.rs` run over `Grouping::ALL`, so the new grouping is tested without new tests.

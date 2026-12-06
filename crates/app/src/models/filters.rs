@@ -14,14 +14,15 @@ use lune_core::{
     View, after_heading_click, menu_choice, sort_state,
 };
 
+use crate::api::domain::data::connections;
+use crate::api::domain::session::{self, Change};
+use crate::api::grouping_bar;
 use crate::models::list_model::{self, Role, text};
-use crate::models::sources;
+use crate::models::sort_menu::{SortMenu, headings, headings_variant, menu_variant, sort_menu};
 use crate::qml::filters::qobject;
-use crate::services::connections;
-use crate::services::format;
-use crate::services::property::set;
-use crate::services::session::{self, Change};
-use crate::services::sort_menu::{SortMenu, headings, headings_variant, menu_variant, sort_menu};
+use crate::qml::property::set;
+use domain_grouping_bar_contracts::Selection;
+use library_player_preferences_queue_track_properties_format as format;
 
 const ROLES: &[Role<Filter>] = &[
     ("label", |f| text(&format::filter_label(f))),
@@ -34,7 +35,7 @@ const ROLES: &[Role<Filter>] = &[
     ("all", |f| QVariant::from(&(f.value == FilterValue::All))),
 ];
 
-pub struct FilterModelRust {
+pub struct FiltersRust {
     pub(crate) loading: bool,
     pub(crate) current_row: i32,
     pub(crate) title: QString,
@@ -59,7 +60,7 @@ pub struct FilterModelRust {
     searches: Option<Sender<(u64, String)>>,
 }
 
-impl Default for FilterModelRust {
+impl Default for FiltersRust {
     fn default() -> Self {
         let state = session::browse();
         let shown_sort = sort_of(&state);
@@ -71,7 +72,7 @@ impl Default for FilterModelRust {
             sort_menu: menu_variant(&shown_sort.0),
             sort_headings: headings_variant(&shown_sort.1),
             shown_sort,
-            source_kind: QString::from(sources::kind(state.source)),
+            source_kind: QString::from(grouping_bar::kind(state.source)),
             flat: false,
             reorderable: false,
             empty_hint: QString::default(),
@@ -87,10 +88,16 @@ impl Default for FilterModelRust {
     }
 }
 
-impl cxx_qt::Initialize for qobject::FilterModel {
+impl cxx_qt::Initialize for qobject::Filters {
     fn initialize(mut self: Pin<&mut Self>) {
         let searches = start_search(self.qt_thread());
         self.as_mut().rust_mut().searches = searches;
+        // The GroupingBar's choices are shown here, on the Qt thread. The
+        // subscription replays the restored source at startup, too.
+        let thread = self.qt_thread();
+        grouping_bar::subscribe(Arc::new(move |selection: Selection| {
+            let _ = thread.queue(move |model| model.show_chosen_source(selection));
+        }));
         session::on_change(self.qt_thread(), Change::Catalog, Self::reload);
         session::on_change(self.qt_thread(), Change::Played, Self::played);
         session::on_change(self.qt_thread(), Change::Playlists, Self::playlists_changed);
@@ -98,7 +105,7 @@ impl cxx_qt::Initialize for qobject::FilterModel {
     }
 }
 
-impl qobject::FilterModel {
+impl qobject::Filters {
     /// Rebuilds from `session::catalog`, keeping the selection if it still
     /// exists.
     fn reload(mut self: Pin<&mut Self>) {
@@ -122,6 +129,15 @@ impl qobject::FilterModel {
         };
         self.as_mut()
             .show(Source::Library(grouping), FilterValue::All);
+    }
+
+    /// Shows the GroupingBar's choice: a grouping, or the playlists.
+    pub(crate) fn show_chosen_source(mut self: Pin<&mut Self>, selection: Selection) {
+        match grouping_bar::core_source(selection) {
+            Some(Source::Playlist { .. }) => self.as_mut().show_playlists(),
+            Some(source) => self.as_mut().show(source, FilterValue::All),
+            None => {}
+        }
     }
 
     pub(crate) fn show_playlist(mut self: Pin<&mut Self>, id: &QString) {
@@ -287,7 +303,7 @@ impl qobject::FilterModel {
             self,
             source_kind,
             source_kind_changed,
-            QString::from(sources::kind(state.source))
+            QString::from(grouping_bar::kind(state.source))
         );
         let sort = sort_of(&state);
         if sort.0 != self.shown_sort.0 {
@@ -365,7 +381,7 @@ impl qobject::FilterModel {
 
 /// Runs searches on their own thread and DB connection. `None` when the
 /// thread couldn't start; search is then unavailable.
-fn start_search(qt_thread: CxxQtThread<qobject::FilterModel>) -> Option<Sender<(u64, String)>> {
+fn start_search(qt_thread: CxxQtThread<qobject::Filters>) -> Option<Sender<(u64, String)>> {
     let (tx, rx) = mpsc::channel::<(u64, String)>();
     let spawned = std::thread::Builder::new()
         .name("lune-search".into())

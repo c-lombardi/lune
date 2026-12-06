@@ -1,0 +1,11 @@
+[package]
+name = "api-preferences-contracts"
+description = "What the Preferences API gives the QML bridge, with no Qt types in it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
