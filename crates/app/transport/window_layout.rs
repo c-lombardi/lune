@@ -3,7 +3,7 @@
     reason = "the CXX-Qt bridge below generates its FFI glue as unsafe code"
 )]
 
-use crate::api::window_layout::WindowLayoutRust;
+use crate::api::contract::WindowLayoutRust;
 
 #[cxx_qt::bridge]
 pub mod qobject {

@@ -140,7 +140,7 @@ fn only_an_attached_tool_tip_picking_between_literals_is_allowed() {
 /// Every `.qml` file under `../qml/`, role folders included: reading only the
 /// top level would check nothing but `main.qml` and `Theme.qml`.
 fn qml_sources() -> Vec<(PathBuf, String)> {
-    let qml = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../qml");
+    let qml = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("qml");
     let mut directories = vec![qml];
     let mut sources = Vec::new();
     while let Some(directory) = directories.pop() {

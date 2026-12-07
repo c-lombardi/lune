@@ -1,13 +1,13 @@
 //! The one relation nothing else in the tree states: which QML object a view
 //! uses, which bridge declares that object, and which slice crate implements
-//! it. `crates/qml/README.md` documents it; this test is what keeps the
+//! it. `crates/app/qml/README.md` documents it; this test is what keeps the
 //! document true.
 //!
 //! It reads the three sources and compares them:
 //! - `crates/app/transport/*.rs`, the CXX-Qt bridges: the only surface QML can name. An
 //!   object's name is `#[qml_element = "Name"]` when given, else its `type`.
 //! - `qml/**/*.qml`, the views: which objects each one actually mentions.
-//! - `crates/qml/README.md`, the map: a view's row must list exactly the
+//! - `crates/app/qml/README.md`, the map: a view's row must list exactly the
 //!   objects that view uses, and the object table must name a bridge that
 //!   exists.
 
@@ -63,7 +63,7 @@ fn bridges() -> Vec<Bridge> {
 
 /// The objects each view mentions, by QML path relative to `crates/app`.
 fn used_objects(objects: &BTreeSet<String>) -> BTreeMap<String, BTreeSet<String>> {
-    let root = app_dir().join("../qml");
+    let root = app_dir().join("qml");
     let mut directories = vec![root.clone()];
     let mut views = BTreeMap::new();
     while let Some(directory) = directories.pop() {
@@ -91,7 +91,7 @@ fn used_objects(objects: &BTreeSet<String>) -> BTreeMap<String, BTreeSet<String>
 
 /// The view rows of `README.md`: QML path to the objects it lists.
 fn documented_views() -> BTreeMap<String, BTreeSet<String>> {
-    let readme = std::fs::read_to_string(app_dir().join("../qml/README.md")).unwrap();
+    let readme = std::fs::read_to_string(app_dir().join("qml/README.md")).unwrap();
     let mut rows = BTreeMap::new();
     let mut in_section = false;
     for line in readme.lines() {
@@ -223,7 +223,7 @@ fn every_view_row_lists_the_objects_that_view_uses() {
             })
             .collect();
         panic!(
-            "crates/qml/README.md does not match the QML and its bridges.\n\
+            "crates/app/qml/README.md does not match the QML and its bridges.\n\
              Missing rows: {missing:#?}\nUnexplained rows: {extra:#?}\n\
              Rows that differ: {differing:#?}\n\nThe rows it should hold:\n{}",
             table(&computed)
@@ -233,7 +233,7 @@ fn every_view_row_lists_the_objects_that_view_uses() {
 
 #[test]
 fn the_object_table_names_only_real_bridges() {
-    let readme = std::fs::read_to_string(app_dir().join("../qml/README.md")).unwrap();
+    let readme = std::fs::read_to_string(app_dir().join("qml/README.md")).unwrap();
     let bridges = bridges();
     let by_object: BTreeMap<&str, &Bridge> =
         bridges.iter().map(|b| (b.object.as_str(), b)).collect();
@@ -281,7 +281,7 @@ fn the_object_table_names_only_real_bridges() {
 
 #[test]
 fn every_documented_slice_exists() {
-    let readme = std::fs::read_to_string(app_dir().join("../qml/README.md")).unwrap();
+    let readme = std::fs::read_to_string(app_dir().join("qml/README.md")).unwrap();
     let mut in_section = false;
     for line in readme.lines() {
         if line.starts_with("## ") {
@@ -299,7 +299,7 @@ fn every_documented_slice_exists() {
         if cell.is_empty() || cell == "—" {
             continue;
         }
-        let path = app_dir().join("..").join(cell);
+        let path = app_dir().join(cell);
         assert!(
             path.is_dir(),
             "the object table names `{cell}`, which is not a directory"

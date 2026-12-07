@@ -1,9 +1,6 @@
-pub(crate) mod album_grid;
-pub(crate) mod albums;
-pub(crate) mod filters;
-pub(crate) mod grouping_bar;
-pub(crate) mod left_out;
-pub(crate) mod missing;
-pub(crate) mod playlists;
-pub(crate) mod queue;
-pub(crate) mod track_properties;
+//! The app's list models (`app.models.contracts` and `app.models.domain`): the
+//! rows QML shows through `transport`. `contract.rs` names the model types the
+//! bridges hold; `domain/` holds their logic.
+
+pub(crate) mod contract;
+pub(crate) mod domain;

@@ -20,23 +20,23 @@ Cargo workspace (packages are named `lune-core`, `lune-engine`, `lune-pulse-cook
 - `crates/engine`: Symphonia, rubato, cpal, ring buffer, gapless, gain stage
 - `crates/pulse-cookie`: creates the PulseAudio cookie on Linux when there is none, for cpal's PulseAudio client
 - `crates/cli`: developer tools. `gen-library` writes fake library rows for the track-list benchmark; `gen-audio` writes playable WAV fixtures, scans them into a library, and writes the settings that name their folder. `lune --self-test` runs the GUI self-test against such a library: it plays a track and checks the queue, filters, search and settings, prints each check, and exits non-zero if any failed.
-- `crates/app`: CXX-Qt and QML. Its source is one folder per layer (`api`, `models`, `data`, `session`, `transport`); a feature's file lives under the layer that owns it:
+- `crates/app`: CXX-Qt and QML. Each layer is a module with `contract.rs` (`app.<layer>.contracts`: what the rest of the app may name) and `domain/` (`app.<layer>.domain`: the implementation); `transport/` is the app's contract with QML:
   - `transport/`: one CXX-Qt bridge per file, declaring what QML can use (each object's properties, signals, and invokable methods) and the C++ helpers Rust calls. CXX-Qt needs all of a QML module's bridges in one folder, so the code behind them lives elsewhere.
-  - `api/<feature>.rs` (or `api/<feature>/` when it has Qt-side parts, as `api/player/` does): the object QML uses directly, such as `api/library.rs` for `Library` and `api/preferences.rs` for `Preferences`, and its composition root.
-  - `models/<feature>.rs` (or `models/<feature>/` if it grows): the list model behind that view, such as `models/albums.rs`, `models/filters.rs`, and `models/queue.rs`.
-  - `data/library.rs`: the library thread and the writer that saves for it, re-exported from `domain-data-library`.
-  - `session/mod.rs`: the state those objects share, and what the library writer reads back from it. `session/mod.rs` is the contract surface, re-exporting the `Session` trait from `session/contract.rs` and the change types from the session slice contracts, and delegating to the private `session/provider.rs`; Qt-thread delivery and the engine-facing queue entry stay in the provider because they carry types from outside the contract.
-  - `data/`: the resources shared across features: cover decoding, the connections an object keeps to its threads, and, in `data/platform/`, OS and desktop integration: media keys, the file manager, the clipboard, the desktop entry, and one app per library. `data/connections.rs` declares the connection port and `data/opening.rs` its opening handle, with the gate in the private `data/connections_provider.rs`; covers and the OS adapters are Qt-bound and stay here.
-  - Helpers shared by several features sit at the root: `list_model.rs` is the list model base and `sort_menu.rs` the menu model. Otherwise helpers live with the code that uses them: the property setter is `transport/property.rs`, the ticker is `api/player/ticker.rs` (its only caller), and display strings and file URIs are crates in `crates/app.helper.<name>/` named by the helper, not by their consumers.
-  - `main.rs` starts the app and hands off to `crates/app/api/startup.rs`; `config.rs` reads the command line and the environment once.
+  - `api/`: `contract.rs` re-exports the payloads the bridges hold (`LibraryRust`, `PlayerRust`, …), the grouping-bar and queue surfaces the models call, and `startup::run`; `api/domain/<feature>.rs` (or `api/domain/<feature>/` when it has Qt-side parts, as `api/domain/player/` does) is the object QML uses directly, such as `api/domain/library.rs` for `Library` and `api/domain/preferences.rs` for `Preferences`, and its composition root.
+  - `models/`: `contract.rs` re-exports the list-model types the bridges hold (`AlbumListModelRust`, `QueueRust`, …); `models/domain/<feature>.rs` (or `models/domain/<feature>/` if it grows) holds the model behind that view, such as `models/domain/albums.rs`, `models/domain/filters.rs`, and `models/domain/queue.rs`.
+  - `data/domain/library.rs`: the library thread and the writer that saves for it, re-exported from `domain-data-library`.
+  - `session/`: `contract.rs` carries the `Session` port and the change types; `mod.rs` re-exports them and delegates, and `domain.rs` implements the state and what the library writer reads back from it. Qt-thread delivery, the writer's save sink, and the engine-facing queue entry stay in `domain.rs` because they carry types from outside the contract.
+  - `data/`: `contract/` declares the library-connection ports (`Connections` in `contract/connections.rs`, `Opening` in `contract/opening.rs`); `domain/` holds the gate (`domain/connections_provider.rs`), cover decoding (`domain/covers.rs`), the library thread's re-exports (`domain/library.rs`), and, in `domain/platform/`, OS and desktop integration: media keys, the file manager, the clipboard, the desktop entry, and one app per library. The points that reach Qt or the OS stay in `domain/`.
+  - Helpers shared by several features sit at the root: `list_model.rs` is the list model base and `sort_menu.rs` the menu model. Otherwise helpers live with the code that uses them: the property setter is `transport/property.rs`, the ticker is `api/domain/player/ticker.rs` (its only caller), and display strings and file URIs are crates in `crates/app/helper.<name>/` named by the helper, not by their consumers.
+  - `main.rs` starts the app and hands off to `api/contract.rs`'s `run`; `config.rs` reads the command line and the environment once.
 
   Each folder is a module of the same name, so nothing needs `#[path]` to rename a module. A new bridge file goes in `transport/` and in `build.rs`'s list.
 
-  The QML views themselves live in `crates/qml/`, grouped by role in `panes/`, `menus/`, `lists/`, `dialogs/` and `controls/`, with `main.qml` and the `Theme.qml` singleton at the root. Its `README.md` maps every file to the APIs it uses and lists the rules those folders impose. Read it before adding a view: a new file goes in its role folder, and `build.rs` finds it without being told.
+  The QML views themselves live in `crates/app/qml/`, grouped by role in `panes/`, `menus/`, `lists/`, `dialogs/` and `controls/`, with `main.qml` and the `Theme.qml` singleton at the root. Its `README.md` maps every file to the APIs it uses and lists the rules those folders impose. Read it before adding a view: a new file goes in its role folder, and `build.rs` finds it without being told.
 
-  The app-wide contracts for the shared layers stay inside it, since only its providers implement them: `crates/app/session/contract.rs` carries the `Session` port and `crates/app/data/connections.rs` the library-connection port. They carry no Qt and no `lune-engine`; the app implements them in the private providers above.
+  Every layer's contract stays inside the app, since only its providers implement it: `session/contract.rs` carries the `Session` port, `data/contract/` the library-connection ports, `api/contract.rs` the payloads the QML bridges hold, and `models/contract.rs` the model types. The session and data contracts carry no Qt; the api and models contracts name the payload types the Qt bridges hold. The app implements them in the `domain/` modules above.
 
-  The vertical slices behind those objects are crates beside the app: `crates/qml.api/<feature>` is the API that orchestrates a feature, and `qml.api.domain`, `qml.api.domain.session`, and `qml.api.domain.data` are its layers, each with its contracts in `<path>.contracts/<feature>`. A package is named `<layer>-<feature>`: the layer is every dot-separated segment between the consumer chain and `.contracts`, and `-contracts` follows the feature for a crate in a `.contracts` folder. So the api slice's contracts are `qml.app.api.contracts/<feature>` (`api-<feature>-contracts`: the app consumes what the api slice produces), `qml.api/queue` is `api-queue`, `qml.api.domain.data/library` is `domain-data-library`, `qml.api.domain.data.contracts/platform` is `domain-data-platform-contracts`, and `crates/app.helper.format` is `app-helper-format`. A crate that more than one feature depends on is named for the helper it produces, not for those features: the shared session state is `qml.api.domain.session/state` (`domain-session-state`), so its path does not change as features come and go. The session crates set a short `[lib] name` (`session_state`, `session_state_contracts`), which is the name their code and the linker use. A crate depends on the crates below it and on their contracts, never on a layer above it: what it needs from above is a port it declares and the app implements (`crates/qml.api.domain.data/library/src/contracts/`).
+  The vertical slices behind those objects are crates inside the app: `crates/app/qml.api/<feature>` is the API that orchestrates a feature, and `qml.api.domain`, `qml.api.domain.session`, and `qml.api.domain.data` are its layers, each with its contracts in `<path>.contracts/<feature>`. A package is named `<layer>-<feature>`: the layer is every dot-separated segment between the consumer chain and `.contracts`, and `-contracts` follows the feature for a crate in a `.contracts` folder. The parent `crates/app` is the consumer the paths start from, so only the layers below it appear by name. So the api slice's contracts are `crates/app/qml.api.contracts/<feature>` (`api-<feature>-contracts`: the app consumes what the api slice produces), `crates/app/qml.api/queue` is `api-queue`, `qml.api.domain.data/library` is `domain-data-library`, `qml.api.domain.data.contracts/platform` is `domain-data-platform-contracts`, and `crates/app/helper.format` is `app-helper-format`. A crate that more than one feature depends on is named for the helper it produces, not for those features: the shared session state is `qml.api.domain.session/state` (`domain-session-state`), so its path does not change as features come and go. The session crates set a short `[lib] name` (`session_state`, `session_state_contracts`), which is the name their code and the linker use. A crate depends on the crates below it and on their contracts, never on a layer above it: what it needs from above is a port it declares and the app implements (`crates/app/qml.api.domain.data/library/src/contracts/`).
 
 ## Layers
 
@@ -46,15 +46,15 @@ through its implementation.
 
 | Layer | Where | Contract |
 | --- | --- | --- |
-| QML views | `crates/qml/` | the bridge declarations in `crates/app/transport/`: the QML object names, properties, signals, and invokables; no rules |
+| QML views | `crates/app/qml/` | the bridge declarations in `crates/app/transport/`: the QML object names, properties, signals, and invokables; no rules |
 | Transport | `crates/app/transport/` | one bridge per QML object, marshalling only |
-| Inbound startup | `qml.api/startup`, `crates/app/api/startup.rs` | `qml.app.api.contracts/startup` |
-| API | `crates/app/api/<feature>.rs`, `qml.api/<feature>` | `qml.app.api.contracts/<feature>` |
-| Domain | `qml.api.domain/<feature>`, rules in the unsliced `api/<feature>.rs` | `qml.api.domain.contracts/<feature>` |
-| Session | `crates/app/session/mod.rs`, `qml.api.domain.session/*` | `crates/app/session/contract.rs`, and the session slice contracts |
-| Data | `crates/app/data`, `crates/app/data/library.rs`, `qml.api.domain.data/*` | `crates/app/data/connections.rs`, `crates/app/data/opening.rs`, and the data slice contracts |
-| Engine | `crates/engine` (implementor), `crates/app.engine` (consumer) | `app-engine-contracts`: `AudioPlayer` out, `PlayQueue` in |
-| Core | `crates/core` (implementor), `crates/app.core` (app consumer) | `app-core-contracts`: `LibraryReader`; core's value types are the shared vocabulary |
+| Inbound startup | `crates/app/qml.api/startup`, `crates/app/api/domain/startup.rs` | `crates/app/qml.api.contracts/startup` |
+| API | `crates/app/api/domain/<feature>.rs`, `crates/app/qml.api/<feature>` | `crates/app/api/contract.rs`, `crates/app/qml.api.contracts/<feature>` |
+| Domain | `crates/app/qml.api.domain/<feature>`, rules in the unsliced `api/domain/<feature>.rs` | `crates/app/qml.api.domain.contracts/<feature>` |
+| Session | `crates/app/session/mod.rs`, `crates/app/qml.api.domain.session/*` | `crates/app/session/contract.rs`, and the session slice contracts |
+| Data | `crates/app/data`, `crates/app/data/domain/library.rs`, `crates/app/qml.api.domain.data/*` | `crates/app/data/contract/connections.rs`, `crates/app/data/contract/opening.rs`, and the data slice contracts |
+| Engine | `crates/engine` (implementor), `crates/app/engine` (consumer) | `crates/app/engine.contracts`: `AudioPlayer` out, `PlayQueue` in |
+| Core | `crates/core` (implementor), `crates/app/core` (app consumer) | `crates/app/core.contracts`: `LibraryReader`; core's value types are the shared vocabulary |
 | Foundation | `lune-core`, `lune-pulse-cookie` | core's own ports live in `lune_core::contracts` |
 
 The session is its own layer because several features share it and it outlives
@@ -66,29 +66,29 @@ private provider modules in `crates/app/` implement them.
 There is deliberately no `qml.src.contracts` crate. QML cannot import Rust;
 its only inbound surface is the CXX-Qt bridge declarations in `crates/app/transport`, which
 name every object, property, signal, and invokable it may use. The code behind
-that surface is `crates/app/api/<feature>.rs` or `crates/app/models/<feature>.rs`. `qml.app.api.contracts` is
+that surface is `crates/app/api/domain/<feature>.rs` or `crates/app/models/domain/<feature>.rs`. `qml.app.api.contracts` is
 the next seam down (API to domain/session/data), not QML to the app.
-`crates/app/tests/qml_api_map_test.rs` and `crates/qml/README.md` keep the QML
+`crates/app/tests/qml_api_map_test.rs` and `crates/app/qml/README.md` keep the QML
 usage map true, so adding an object or using one from a new view fails the
 test until the map follows.
 
 ### Engine, core, and CLI
 
 - **Engine.** The app talks to the audio engine only through
-  `crates/app.engine.contracts` (`app-engine-contracts`). Its consumer is
-  `crates/app.engine` (`app-engine`): that is the only app crate that names
+  `crates/app/engine.contracts` (`app-engine-contracts`). Its consumer is
+  `crates/app/engine` (`app-engine`): that is the only app crate that names
   `lune_engine`, and it builds the engine's concrete `Player`, returning it as
-  `Box<dyn AudioPlayer>`; it also lists output devices. `crates/app/api/player/`
+  `Box<dyn AudioPlayer>`; it also lists output devices. `crates/app/api/domain/player/`
   imports `app_engine`, holds the boxed player, and sends commands through the
   port. The engine reads the queue through `PlayQueue`, which the app
-  implements in `crates/app/session/provider.rs`. `PlayerConfig`, `Status`,
+  implements in `crates/app/session/domain.rs`. `PlayerConfig`, `Status`,
   `QueueEntry`, the output types, and the error surface live in the contract;
   the engine's decode, resample, and output internals do not.
 - **Core.** `lune-core` is the foundation both binaries sit on, so its value
   types (`Library`, `Settings`, `Queue`, `Catalog`, …) are the vocabulary every
   layer may carry. The one stateful boundary the app crosses is the read-only
-  library connection: `crates/app.core.contracts` (`app-core-contracts`)
-  declares `LibraryReader`; `crates/app.core` (`app-core`) opens the
+  library connection: `crates/app/core.contracts` (`app-core-contracts`)
+  declares `LibraryReader`; `crates/app/core` (`app-core`) opens the
   connection, returns the port, and re-exports core's vocabulary. `lune-core`
   implements `LibraryReader`, and the app depends on `app-core`, not
   `lune-core` directly. A contract for every core value would only mirror the
@@ -102,23 +102,23 @@ test until the map follows.
 
 The folders are the map of execution, so a change that skips them makes the map lie. Five rules hold for everything under `crates/app`:
 
-1. **A folder's path is its access path.** In `crates/app/`, the layer folder names the layer and the file or folder inside names the feature: `api/player/`, `models/albums.rs`, `data/library.rs`. A slice crate's folder mirrors its package path with `/` for `.` (`qml.api.domain.data.platform` is `crates/qml.api.domain.data/platform`). Every folder is a module of the same name (`api/player/mod.rs` is `player`), and only tests use `#[path]`.
-2. **Contracts are apart from implementations.** The values that cross a boundary live in a crate beside it, one type per file, with no Qt and no `lune-engine`, and nothing on them but the conversions that name or parse the value (`Source::from_name`). `lune-core`'s value types are the exception, as the session contracts carry `Playlist` (`Save::Playlists`). What a crate needs from a layer *above* it is a port it declares in its own `src/contracts/`, which the app implements at the composition root (`crates/app/api/queue.rs` for the queue's data, `crates/app/session/provider.rs` for the library writer). The shared session and connection ports are `crates/app/session/contract.rs` and `crates/app/data/connections.rs`, and the implementations are the private provider modules beside them. The audio engine's port is `crates/app.engine.contracts`; `crates/app/api/player/` is the only composition root that names the engine's concrete `Player`.
+1. **A folder's path is its access path.** In `crates/app/`, each layer is a folder with `contract.rs` (its surface) and `domain/` (its implementation, `app.<layer>.domain`); inside `domain/`, the file or folder names the feature: `api/domain/player/`, `models/domain/albums.rs`, `data/domain/library.rs`. A slice crate's folder mirrors its package path with `/` for `.` (`qml.api.domain.data.platform` is `crates/app/qml.api.domain.data/platform`). Every folder is a module of the same name (`api/domain/player/mod.rs` is `player`), and only tests use `#[path]`.
+2. **Contracts are apart from implementations.** The values that cross a boundary live in a crate beside it, one type per file, with no Qt and no `lune-engine`, and nothing on them but the conversions that name or parse the value (`Source::from_name`). `lune-core`'s value types are the exception, as the session contracts carry `Playlist` (`Save::Playlists`). What a crate needs from a layer *above* it is a port it declares in its own `src/contracts/`, which the app implements at the composition root (`crates/app/api/domain/queue.rs` for the queue's data, `crates/app/session/domain.rs` for the library writer). The shared session and connection ports are `crates/app/session/contract.rs` and `crates/app/data/contract/connections.rs`, and the implementations are the private provider modules beside them. The audio engine's port is `crates/app/engine.contracts`; `crates/app/api/domain/player/` is the only composition root that names the engine's concrete `Player`.
 3. **Dependencies point down.** `api` → `domain` → `domain.session` → `domain.data`, with the helper crates named by their consumers and `lune-core` below all of them. A layer may depend on another layer's *contracts* — they are the vocabulary it returns and reads — never on its implementation. `[dev-dependencies]` may use one, as the API's tests use the real domain.
 4. **One type per file, with its impls.** A file holds one `struct`, `enum`, `trait`, or `union` and the `impl` blocks for it; a module with several types is a folder with one file per type and a `mod.rs` that re-exports them. Internal ports go in that crate's `src/contracts/`.
-5. **Name the boundary, don't bury it.** A directory or package name states the relationship: `app.engine.contracts`, `app.core.contracts`, `session/contract.rs`, `session/provider.rs`. Do not add a wrapper folder that only groups one contract or one implementation; flatten it so the name is visible where it is used. Nest when the path mirrors a real access path or a module with several files (`qml.api.domain.data/...`), not to build a hierarchy for its own sake.
+5. **Name the boundary, don't bury it.** A directory or package name states the relationship: `app.engine.contracts`, `app.core.contracts`, `api/contract.rs`, `session/domain.rs`. Do not add a wrapper folder that only groups one contract or one implementation; flatten it so the name is visible where it is used. Nest when the path mirrors a real access path or a module with several files (`qml.api.domain.data/...`), not to build a hierarchy for its own sake.
 
 ### Adding a QML object
 
-1. `crates/qml.app.api.contracts/<object>/` — a crate named `api-<object>-contracts`, one file per type, re-exported from `lib.rs`.
-2. `crates/app/api/<object>.rs` — the object's fields and methods: it builds those contracts and calls the layers, while the Qt side stays in the bridge.
+1. `crates/app/qml.api.contracts/<object>/` — a crate named `api-<object>-contracts`, one file per type, re-exported from `lib.rs`.
+2. `crates/app/api/domain/<object>.rs` — the object's fields and methods: it builds those contracts and calls the layers, while the Qt side stays in the bridge.
 3. `crates/app/transport/<object>.rs` — the CXX-Qt bridge, and its path in `build.rs`'s list (a bridge left out of that list silently doesn't exist).
 4. `crates/app/tests/<object>/api_test.rs` — `crates/app/tests/` mirrors the feature folders.
 5. The crate goes in the root `members` and `[workspace.dependencies]`, and in `crates/app/Cargo.toml`.
 
 ### Slicing a feature
 
-A slice of feature `x` is `qml.api/x` (`api-x`) orchestrating and `qml.api.domain/x` (`domain-x`) holding the rules, with a contract crate for each. A feature that owns state adds `qml.api.domain.session/x` (`domain-session-x`), and one that stores or reaches outside the app adds `qml.api.domain.data/x` (`domain-data-x`); a feature whose state is the session state and which stores nothing has neither, as `columns` and `track_selection` don't. The API takes its layers as `Box<dyn …>` ports, and the composition root `crates/app/api/<x>.rs` is the only place that names implementations — `crates/app/api/grouping_bar.rs`, `crates/app/api/queue.rs`, `crates/app/api/columns.rs`, `crates/app/api/track_selection.rs`, `crates/app/api/window_layout.rs`, `crates/app/api/player/`, and `crates/app/api/startup.rs` so far. A domain crate depends on its own contract and the contracts below it, never on an implementation, and its rules are tested without Qt.
+A slice of feature `x` is `qml.api/x` (`api-x`) orchestrating and `qml.api.domain/x` (`domain-x`) holding the rules, with a contract crate for each. A feature that owns state adds `qml.api.domain.session/x` (`domain-session-x`), and one that stores or reaches outside the app adds `qml.api.domain.data/x` (`domain-data-x`); a feature whose state is the session state and which stores nothing has neither, as `columns` and `track_selection` don't. The API takes its layers as `Box<dyn …>` ports, and the composition root `crates/app/api/domain/<x>.rs` is the only place that names implementations — `crates/app/api/domain/grouping_bar.rs`, `crates/app/api/domain/queue.rs`, `crates/app/api/domain/columns.rs`, `crates/app/api/domain/track_selection.rs`, `crates/app/api/domain/window_layout.rs`, `crates/app/api/domain/player/`, and `crates/app/api/domain/startup.rs` so far. A domain crate depends on its own contract and the contracts below it, never on an implementation, and its rules are tested without Qt.
 
 ### Moving or renaming a crate
 
@@ -127,23 +127,23 @@ Move the folder, rename the package to the formula, then update the root `member
 ### Startup
 
 `main.rs` is the process entry, and its work is a slice like any other: it
-parses the command line and calls `api::startup::run`, nothing else. The
+parses the command line and calls `api::contract::run`, nothing else. The
 order of a launch — take the library, hand off to a running instance, open
 the session, compose the QML APIs, prepare the platform, run Qt, then save —
-lives in `crates/qml.api/startup` over the ports in
-`crates/qml.app.api.contracts/startup`. The app's implementations of those
+lives in `crates/app/qml.api/startup` over the ports in
+`crates/app/qml.api.contracts/startup`. The app's implementations of those
 ports (the lock, the second instance, Qt, the session) are
-`crates/app/api/startup.rs`, so everything Qt- or platform-specific is
+`crates/app/api/domain/startup.rs`, so everything Qt- or platform-specific is
 there and not in the rules; the session itself is behind
-`crates/app/session/contract.rs` and `crates/app/session/provider.rs`. No QML file names it.
+`crates/app/session/contract.rs` and `crates/app/session/domain.rs`. No QML file names it.
 
 ### What the layout still owes
 
-- `player` is sliced in four: `qml.api/player` orchestrates, `qml.api.domain/player` holds the rules, `qml.api.domain.data/player` shapes the queue and the library over the `PlayerData` port, and `qml.api.domain.session/player` saves, counts plays, and tells the queue pane its row over `CurrentRowNotice`. The contracts crates carry the traits and the `Outgoing` instructions (including `Outgoing::apply`'s order). `crates/app/api/player/` builds those, implements the data and audio-output ports, and is the `AudioOutput` the contract drives; its Qt side is opening, closing, polling, media keys, and covers.
-- `preferences`, `library`, and `bench` still keep their rules in `crates/app/api/<feature>.rs`. Each is a CXX-Qt bridge whose methods reach Qt, the engine, or the session state directly, so slicing one means declaring a port for each of those first and moving the bridge's body onto it, leaving only the property and `QVariant` marshalling behind. `window_layout` is the worked example of that: `domain-session-window-layout-contracts` is the session port, `domain-data-window-layout` owns the file, and `crates/app/api/window_layout.rs` now only reads QML's arguments and sets properties.
+- `player` is sliced in four: `qml.api/player` orchestrates, `qml.api.domain/player` holds the rules, `qml.api.domain.data/player` shapes the queue and the library over the `PlayerData` port, and `qml.api.domain.session/player` saves, counts plays, and tells the queue pane its row over `CurrentRowNotice`. The contracts crates carry the traits and the `Outgoing` instructions (including `Outgoing::apply`'s order). `crates/app/api/domain/player/` builds those, implements the data and audio-output ports, and is the `AudioOutput` the contract drives; its Qt side is opening, closing, polling, media keys, and covers.
+- `preferences`, `library`, and `bench` still keep their rules in `crates/app/api/domain/<feature>.rs`. Each is a CXX-Qt bridge whose methods reach Qt, the engine, or the session state directly, so slicing one means declaring a port for each of those first and moving the bridge's body onto it, leaving only the property and `QVariant` marshalling behind. `window_layout` is the worked example of that: `domain-session-window-layout-contracts` is the session port, `domain-data-window-layout` owns the file, and `crates/app/api/domain/window_layout.rs` now only reads QML's arguments and sets properties.
 - `columns` and `track_selection` show the shape a slice takes when the feature owns no state (the session state keeps it) and stores nothing of its own: two implementation crates, no session or data crate.
 - The shared session and connection layers are behind contract crates. Peer API calls made from a composition root, such as `preferences::api::with_store`, `queue::api::current_changed`, and `grouping_bar::api::choose`, are not separate contract crates yet; a feature that grows its own state should take a port rather than reach across.
-- The unsliced objects keep their marshalling in `crates/app/api/<feature>.rs` and their models in `crates/app/models/<feature>.rs` until each is sliced. The domain is where their rules move to; the API keeps marshalling and orchestration.
+- The unsliced objects keep their marshalling in `crates/app/api/domain/<feature>.rs` and their models in `crates/app/models/domain/<feature>.rs` until each is sliced. The domain is where their rules move to; the API keeps marshalling and orchestration.
 - One type per file is not true yet in `lune-core` (`scan/mod.rs`, `queue.rs`, `scan/report.rs`, `query.rs`, `tag_details.rs`, `browse/`), `lune-engine` (`player.rs`, `decoder.rs`, `source.rs`, `render.rs`, `convert.rs`), and the unsliced app modules. Split each as its slice lands: a split is a move, not a rewrite.
 
 ### Checking the layout without a build
@@ -203,7 +203,7 @@ symphonia (no system FFmpeg), cpal, rubato, rtrb, lofty, rusqlite (`bundled`, FT
 A field the filter pane can group by. Its definition goes in `crates/core/src/browse/field.rs` and its grouping in `browse/grouping.rs`; `browse/catalog.rs`, which builds the panes from those definitions, doesn't change:
 
 1. Add the variant to `Field`, `Field::ALL`, and `field_count` in `tests/browse/field_test.rs`, and give it an entry in `Field::def`: where its key comes from, its label, and its placeholder when the tag is missing. A text field only needs `key`, `label`, and `missing` on top of `FieldDef::TEXT`.
-2. Add a `Grouping` variant that lists it (to `Grouping::ALL`, `Grouping::def`, and `grouping_count` in `tests/browse/grouping_test.rs`), and its title in `Grouping::title` in `crates/qml.api.domain.contracts/grouping_bar/src/grouping.rs`. The grouping bar lists `Grouping::ALL`, so it gets a button without other changes.
+2. Add a `Grouping` variant that lists it (to `Grouping::ALL`, `Grouping::def`, and `grouping_count` in `tests/browse/grouping_test.rs`), and its title in `Grouping::title` in `crates/app/qml.api.domain.contracts/grouping_bar/src/grouping.rs`. The grouping bar lists `Grouping::ALL`, so it gets a button without other changes.
 3. If the data isn't on `ListTrack` yet: add it to `ListTrack` and `LIST_TRACK_COLUMNS` in `query.rs`, write a migration in `db.rs`, read it in `tags.rs`, and bump `READER_VERSION`.
 
 The proptests in `tests/browse/catalog_test.rs` run over `Grouping::ALL`, so the new grouping is tested without new tests.

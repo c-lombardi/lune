@@ -1,31 +1,35 @@
 //! Rust's bridges to Qt, one per file: every object QML can use, with its
 //! properties, signals, and invokable methods, and the C++ helpers Rust calls.
-//! The code behind each is in the feature folders' `api` or `model` modules, or
-//! in [`crate::data::platform`] (the OS adapters).
+//! [`contract`] is the one surface the views and the rest of the app name;
+//! the bridges are crate-visible so it can re-export them.
+//! The code behind each is in `api/contract.rs` and `api/domain/`,
+//! `models/contract.rs` and `models/domain/`, or [`crate::data::domain::platform`]
+//! (the OS adapters).
 //! CXX-Qt needs every bridge of a QML module in one
 //! folder (QTBUG-93443), which is why they are kept apart from their code.
 
-pub mod album_grid;
-pub mod albums;
-pub mod bench;
-pub mod clipboard;
-pub mod color_scheme;
-pub mod columns;
-pub mod desktop_entry;
-pub mod filters;
-pub mod grouping_bar;
-pub mod left_out;
-pub mod library;
-pub mod list_model;
-pub mod logging;
-pub mod missing;
-pub mod player;
-pub mod playlists;
-pub mod preferences;
+pub(crate) mod contract;
+pub(crate) mod album_grid;
+pub(crate) mod albums;
+pub(crate) mod bench;
+pub(crate) mod clipboard;
+pub(crate) mod color_scheme;
+pub(crate) mod columns;
+pub(crate) mod desktop_entry;
+pub(crate) mod filters;
+pub(crate) mod grouping_bar;
+pub(crate) mod left_out;
+pub(crate) mod library;
+pub(crate) mod list_model;
+pub(crate) mod logging;
+pub(crate) mod missing;
+pub(crate) mod player;
+pub(crate) mod playlists;
+pub(crate) mod preferences;
 pub(crate) mod property;
-pub mod queue;
-pub mod self_test;
-pub mod single_instance;
-pub mod track_properties;
-pub mod track_selection;
-pub mod window_layout;
+pub(crate) mod queue;
+pub(crate) mod self_test;
+pub(crate) mod single_instance;
+pub(crate) mod track_properties;
+pub(crate) mod track_selection;
+pub(crate) mod window_layout;

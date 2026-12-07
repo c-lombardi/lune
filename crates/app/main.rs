@@ -2,11 +2,12 @@
 // a file instead (`logging::HAS_CONSOLE`). Debug builds keep the console for the log.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-// One folder per consumer feature: each holds the API and/or list model that
-// names it. `data/` holds the resources the features share, `session.rs` the
-// state they share, and `transport/` the CXX-Qt bridges (one folder, which CXX-Qt
-// requires). `main.rs` is the process entry, and its own work is
-// `api::startup::api`.
+// Each layer is a module with a `contract.rs` (what the rest of the app may
+// name, `app.<layer>.contracts`) and a `domain/` (the implementation,
+// `app.<layer>.domain`): `api/`, `models/`, `data/`, and `session/`.
+// `transport/` is the CXX-Qt bridge contract with QML (one folder, which
+// CXX-Qt requires). `main.rs` is the process entry and calls
+// `api::contract::run`.
 mod api;
 mod config;
 mod data;
@@ -37,7 +38,7 @@ fn main() -> anyhow::Result<()> {
 
 fn run(started: Instant) -> anyhow::Result<()> {
     let config = config::from_command_line(started)?;
-    api::startup::run(config)
+    api::contract::run(config)
 }
 
 #[cfg(test)]

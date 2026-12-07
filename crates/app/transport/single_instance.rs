@@ -9,7 +9,7 @@ pub mod ffi {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
 
-        include!("lune-app/data/platform/single_instance.h");
+        include!("lune-app/data/domain/platform/single_instance.h");
         #[namespace = "lune"]
         #[cxx_name = "sendToRunning"]
         fn send_to_running(name: &QString, token: &QString) -> bool;

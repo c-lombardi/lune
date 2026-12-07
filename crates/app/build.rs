@@ -35,18 +35,18 @@ fn files(dir: &str, extension: &str) -> std::io::Result<Vec<PathBuf>> {
 )]
 fn main() -> std::io::Result<()> {
     // Every QML file and icon is built in, so a new one can't be left out. The
-    // views live beside the crate in `crates/qml`; the bridges in `transport/`.
-    println!("cargo::rerun-if-changed=../qml");
+    // views live beside the crate's code in `qml/`; the bridges in `transport/`.
+    println!("cargo::rerun-if-changed=qml");
     println!("cargo::rerun-if-changed=transport");
     println!("cargo::rerun-if-changed=../../packaging/icon/lune-1024.png");
 
     // cxx-qt registers each QML file at `qrc:/qt/qml/com/lune/player/<path>`
     // using the path it is handed as the alias, so `../qml/...` would be stored
     // with the `..` and a `qrc:` URL would never resolve it. Resolve the views
-    // from `crates/` instead, where their path is the clean `qml/...` the app
-    // loads (`qrc:/qt/qml/com/lune/player/qml/main.qml`).
+    // from the app root instead, where their path is the clean `qml/...` the
+    // app loads (`qrc:/qt/qml/com/lune/player/qml/main.qml`).
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR is set");
-    std::env::set_current_dir(Path::new(&manifest_dir).join(".."))?;
+    std::env::set_current_dir(&manifest_dir)?;
 
     const SINGLETONS: [&str; 1] = ["qml/Theme.qml"];
     let is_singleton = |path: &Path| SINGLETONS.iter().any(|singleton| path.ends_with(singleton));
@@ -100,7 +100,7 @@ fn main() -> std::io::Result<()> {
         ])
         .qrc_resources(files("qml/icons", "svg")?)
         // The app icon stays in packaging/, where the bundles take it from.
-        .qrc("app/icon.qrc")
+        .qrc("icon.qrc")
         .qt_module("Quick")
         .qt_module("Network")
         .build();

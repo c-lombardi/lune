@@ -1,11 +1,7 @@
-pub(crate) mod bench;
-pub(crate) mod columns;
-pub(crate) mod grouping_bar;
-pub(crate) mod library;
-pub(crate) mod player;
-pub(crate) mod preferences;
-pub(crate) mod queue;
-pub(crate) mod self_test;
-pub(crate) mod startup;
-pub(crate) mod track_selection;
-pub(crate) mod window_layout;
+//! The app's API layer (`app.api.contracts` and `app.api.domain`): the objects
+//! QML reaches through `transport`, the startup entry, and the logic behind
+//! them. `contract.rs` is what the rest of the app may name; `domain/` holds
+//! the feature implementations.
+
+pub(crate) mod contract;
+pub(crate) mod domain;

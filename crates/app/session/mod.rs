@@ -1,12 +1,13 @@
-//! The session layer's contract surface: the state the QML-created objects
-//! share, and the changes it announces.
+//! The session layer's contract surface (`app.session.contracts`): the state
+//! the QML-created objects share, and the changes it announces.
 //!
 //! Features call these functions; the implementation lives in the private
-//! `session_provider` module and implements [`Session`]. Qt-thread delivery, the
+//! `domain` module (`app.session.domain`) and implements [`Session`].
+//! Qt-thread delivery, the
 //! library writer's save sink, and the engine-facing queue entry stay here as
 //! composition pieces, since they carry types from outside the state contract.
 
-pub use crate::session::provider::{
+pub use crate::session::domain::{
     EngineQueue, Paths, SessionForWriter, entry_of, init, set_writes,
 };
 pub use crate::session::contract::Session;
@@ -24,7 +25,7 @@ use app_core::{
 use cxx_qt::{CxxQtThread, Threading};
 
 fn current() -> &'static dyn Session {
-    crate::session::provider::current()
+    crate::session::domain::current()
 }
 
 /// Calls `changed` on `qt_thread`'s object with each `change`. It is
@@ -34,7 +35,7 @@ pub fn on_change<T: Threading + 'static>(
     change: Change,
     changed: fn(Pin<&mut T>),
 ) {
-    crate::session::provider::on_change(qt_thread, change, changed);
+    crate::session::domain::on_change(qt_thread, change, changed);
 }
 
 pub fn catalog() -> Option<Rc<Catalog>> {
@@ -202,4 +203,4 @@ pub fn finish_saving() {
     current().finish_saving();
 }
 mod contract;
-pub(crate) mod provider;
+mod domain;

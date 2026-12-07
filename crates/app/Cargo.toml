@@ -63,7 +63,7 @@ domain-data-queue.workspace = true
 domain-data-queue-contracts.workspace = true
 # The Player slice: its API, its session over the session state, its data over
 # the queue and library, and the contracts of the layers it orchestrates. It
-# is wired in `lune/player/api/mod.rs`, whose `PlayerData` adapter is what the data
+# is wired in `crates/app/api/domain/player/mod.rs`, whose `PlayerData` adapter is what the data
 # layer reads and edits.
 api-player.workspace = true
 domain-player.workspace = true

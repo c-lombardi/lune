@@ -1,11 +1,8 @@
-//! The resources the features are carried out through: the connections an
-//! object keeps to its threads, cover decoding, and the OS adapters in
-//! [`platform`]. The shared connection port is declared in [`connections`]; the
-//! rest is Qt- or platform-bound and stays here.
+//! The resources the features are carried out through. `app.data.contracts`
+//! ([`contract`]) holds the library-connection port; `app.data.domain`
+//! ([`domain`]) holds the gate, cover decoding, the library thread's
+//! re-exports, and the OS adapters, which are Qt- or platform-bound and stay
+//! here.
 
-pub(crate) mod connections;
-pub(crate) mod connections_provider;
-pub(crate) mod covers;
-pub(crate) mod library;
-mod opening;
-pub(crate) mod platform;
+pub(crate) mod contract;
+pub(crate) mod domain;
