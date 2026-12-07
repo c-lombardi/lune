@@ -5,9 +5,10 @@
 // Each layer is a module with a `contract.rs` (what the rest of the app may
 // name, `app.<layer>.contracts`) and a `domain/` (the implementation,
 // `app.<layer>.domain`): `api/`, `models/`, `data/`, and `session/`.
-// `transport/` is the CXX-Qt bridge contract with QML (one folder, which
-// CXX-Qt requires). `main.rs` is the process entry and calls
-// `api::contract::run`.
+// `qml.transport/` is the CXX-Qt bridge contract with QML (one folder, which
+// CXX-Qt requires). Its path is the dotted name, so the module it holds is
+// loaded through `#[path]` as `transport`. `main.rs` is the process entry and
+// calls `api::contract::run`.
 mod api;
 mod config;
 mod data;
@@ -19,6 +20,7 @@ mod sort_menu;
 #[cfg(test)]
 #[path = "tests/test_util.rs"]
 mod test_util;
+#[path = "qml.transport/mod.rs"]
 mod transport;
 
 use std::time::Instant;

@@ -7,8 +7,8 @@ per API, and this directory is grouped one folder per role.
 
 ## How a view reaches an API
 
-QML cannot see `qml.api` or `qml.app.api.contracts` at all. It sees exactly one
-surface: the CXX-Qt bridge in `crates/app/transport/`, which declares the QML object and
+QML cannot see `qml.api` or `qml.api.contracts` at all. It sees exactly one
+surface: the CXX-Qt bridge in `crates/app/qml.transport/`, which declares the QML object and
 registers it in the module's `qmldir`. The bridge is the only place the two
 worlds meet.
 
@@ -17,59 +17,60 @@ Take `panes/TrackPane.qml` using `TrackSelection`:
 ```
 crates/app/qml/panes/TrackPane.qml
   uses the QML object            TrackSelection
-    declared in                  crates/app/transport/track_selection.rs
-                                 #[qml_element] type TrackSelection = super::TrackSelectionRust
+    declared in                  crates/app/qml.transport/track_selection.rs
+                                     #[qml_element] type TrackSelection = super::TrackSelectionRust
       whose methods call         crates/app/track_selection/api.rs
-                                 (the composition root: builds the API once, maps QVariants)
+                                     (the composition root: builds the API once, maps QVariants)
         which orchestrates       crates/app/qml.api/track_selection/   (Qt-free rules)
           through its seam       crates/app/qml.api.contracts/track_selection/
                                  (Rust traits and values; no Qt, invisible to QML)
 ```
 
-So the answer to "does QML talk to `qml.api` through `qml.app.api.contracts`" is no:
+So the answer to "does QML talk to `qml.api` through `qml.api.contracts`" is no:
 QML talks only to the bridge, the bridge talks to the API crate, and contracts
 are the Rust seam between that crate and the domain, session and data crates.
 A contract crate is never imported by a `.qml` file and holds no Qt type.
 
-The bridge declarations are therefore the inbound contract: there is no
-`qml.src.contracts` crate, because QML cannot import Rust and a duplicate crate
-could only drift from the bridge. The map below and its test are what keep the
-inbound surface honest.
+The bridge declarations are therefore the inbound contract, gathered as the
+module `qml.transport.contracts` (`crates/app/qml.transport/contract.rs`): there
+is no `qml.src.contracts` crate, because QML cannot import Rust and a duplicate
+crate could only drift from the bridge. The map below and its test are what keep
+the inbound surface honest.
 
 One name runs through the whole chain: the QML object, the Rust bridge type,
 the bridge file and, where the object is sliced, its crate. `player.rs`
 declares `type Player = super::PlayerRust` and implements `qml.api/player`, and
 QML writes `Player`. So the relation is visible from the file names alone; the
 object table below is the same relation written out, and a test reads all three
-sources (`transport/*.rs`, `qml/**/*.qml`, this file) and fails when they disagree.
+sources (`qml.transport/*.rs`, `qml/**/*.qml`, this file) and fails when they disagree.
 
 ## The object table
 
 The complete QML surface: every object, the bridge declaring it, and the slice
 implementing it. `—` means the bridge still holds its own orchestration in
 `crates/app/api/domain/<feature>.rs` or `crates/app/models/domain/<feature>.rs`; two are only slices' contracts so far
-(`library` and `preferences` have `qml.app.api.contracts/<name>` but no
+(`library` and `preferences` have `qml.api.contracts/<name>` but no
 `qml.api/<name>` yet).
 
 | QML object | Bridge | Slice |
 | --- | --- | --- |
-| `AlbumGridModel` | `transport/album_grid.rs` | — |
-| `AlbumListModel` | `transport/albums.rs` | — |
-| `BenchProbe` | `transport/bench.rs` | — |
-| `Columns` | `transport/columns.rs` | `qml.api/columns` |
-| `Filters` | `transport/filters.rs` | — |
-| `GroupingBar` | `transport/grouping_bar.rs` | `qml.api/grouping_bar` |
-| `LeftOutModel` | `transport/left_out.rs` | — |
-| `Library` | `transport/library.rs` | — |
-| `MissingModel` | `transport/missing.rs` | — |
-| `Player` | `transport/player.rs` | `qml.api/player` |
-| `Playlists` | `transport/playlists.rs` | — |
-| `Preferences` | `transport/preferences.rs` | — |
-| `TrackProperties` | `transport/track_properties.rs` | — |
-| `Queue` | `transport/queue.rs` | `qml.api/queue` |
-| `SelfTest` | `transport/self_test.rs` | — |
-| `TrackSelection` | `transport/track_selection.rs` | `qml.api/track_selection` |
-| `WindowLayout` | `transport/window_layout.rs` | `qml.api/window_layout` |
+| `AlbumGridModel` | `qml.transport/album_grid.rs` | — |
+| `AlbumListModel` | `qml.transport/albums.rs` | — |
+| `BenchProbe` | `qml.transport/bench.rs` | — |
+| `Columns` | `qml.transport/columns.rs` | `qml.api/columns` |
+| `Filters` | `qml.transport/filters.rs` | — |
+| `GroupingBar` | `qml.transport/grouping_bar.rs` | `qml.api/grouping_bar` |
+| `LeftOutModel` | `qml.transport/left_out.rs` | — |
+| `Library` | `qml.transport/library.rs` | — |
+| `MissingModel` | `qml.transport/missing.rs` | — |
+| `Player` | `qml.transport/player.rs` | `qml.api/player` |
+| `Playlists` | `qml.transport/playlists.rs` | — |
+| `Preferences` | `qml.transport/preferences.rs` | — |
+| `TrackProperties` | `qml.transport/track_properties.rs` | — |
+| `Queue` | `qml.transport/queue.rs` | `qml.api/queue` |
+| `SelfTest` | `qml.transport/self_test.rs` | — |
+| `TrackSelection` | `qml.transport/track_selection.rs` | `qml.api/track_selection` |
+| `WindowLayout` | `qml.transport/window_layout.rs` | `qml.api/window_layout` |
 
 Six bridges expose no QML object and are not in the table: `clipboard.rs`,
 `color_scheme.rs`, `desktop_entry.rs`, `list_model.rs`, `logging.rs` and
@@ -88,7 +89,7 @@ layers it crosses are the ones in the sections above.
    `playRequested(viewIndex)`.
 3. `qml/main.qml` — `onPlayRequested` calls `playView(start)`, which calls
    `Player.play("view", index)` for the row the view starts at.
-4. `transport/player.rs` — the bridge's `play` calls the app's composition
+4. `qml.transport/player.rs` — the bridge's `play` calls the app's composition
    root with the row.
 5. `crates/app/api/domain/player/mod.rs` — `play` asks the slice for its instructions, then
    copies the new state into the QObject's properties. It holds no queue
@@ -109,7 +110,7 @@ layers it crosses are the ones in the sections above.
    - `PlayerSession::save` and `queue_edited` save the queue and tell the
      queue pane it changed.
    - the returned `Outgoing` carries `play: slot` and `queue_changed`.
-7. `qml.app.api.contracts/player` — `Outgoing::apply` runs the instructions in
+7. `qml.api.contracts/player` — `Outgoing::apply` runs the instructions in
    the contract's order over the bridge's `AudioOutput`: the level, the
    seek, the entry, the stop, the pause, the queue's news, the gain. The
    bridge only carries each one out: `session::entry_of`, in the session
