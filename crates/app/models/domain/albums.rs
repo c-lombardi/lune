@@ -22,7 +22,7 @@ use crate::data::domain::covers::{self, CoverRows};
 use crate::list_model::{self, text};
 use crate::session::{self, Change};
 use crate::transport::contract::albums::qobject;
-use crate::transport::property::set;
+use crate::transport::contract::set;
 use app_helper_format as format;
 
 /// Most tracks one row shows. An album is one delegate with a row per

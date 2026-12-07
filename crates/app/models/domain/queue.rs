@@ -13,7 +13,7 @@ use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant
 use crate::api::contract::queue;
 use crate::data::domain::covers::{self, CoverRows};
 use crate::list_model::{self, Role, text};
-use crate::transport::property::set;
+use crate::transport::contract::set;
 use crate::transport::contract::queue::qobject;
 use app_helper_format as format;
 

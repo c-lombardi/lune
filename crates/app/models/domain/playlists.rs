@@ -12,7 +12,7 @@ use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, Q
 use crate::list_model::{self, Role, text};
 use crate::session::{self, Change};
 use crate::transport::contract::playlists::qobject;
-use crate::transport::property::set;
+use crate::transport::contract::set;
 
 /// `label`, `detail`, `count` and `all` are the filter pane's roles.
 const ROLES: &[Role<Playlist>] = &[

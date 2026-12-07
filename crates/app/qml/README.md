@@ -3,7 +3,9 @@
 The files here are views, not APIs. An API is a QML object a view uses
 (`Columns`, `Player`, `Queue`, …); a view composes several of them, and
 each object is used from several views. So the Rust side is sliced one crate
-per API, and this directory is grouped one folder per role.
+per API, and this directory is grouped one folder per role. The layer standard
+this map assumes is `ARCHITECTURE.md` at the repository root; this file covers
+only the QML side.
 
 ## How a view reaches an API
 
@@ -19,7 +21,7 @@ crates/app/qml/panes/TrackPane.qml
   uses the QML object            TrackSelection
     declared in                  crates/app/qml.transport/track_selection.rs
                                      #[qml_element] type TrackSelection = super::TrackSelectionRust
-      whose methods call         crates/app/track_selection/api.rs
+      whose methods call         crates/app/api/domain/track_selection.rs
                                      (the composition root: builds the API once, maps QVariants)
         which orchestrates       crates/app/qml.api/track_selection/   (Qt-free rules)
           through its seam       crates/app/qml.api.contracts/track_selection/

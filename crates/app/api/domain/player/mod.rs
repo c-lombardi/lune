@@ -42,7 +42,7 @@ use crate::data::domain::platform::media_controls::{
 };
 use crate::session::{self, Change};
 use crate::transport::contract::player::qobject;
-use crate::transport::property::set;
+use crate::transport::contract::set;
 use app_helper_format as format;
 
 pub struct PlayerRust {

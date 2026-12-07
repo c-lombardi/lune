@@ -19,7 +19,7 @@ use cxx_qt_lib::{QString, QStringList};
 use crate::data::domain::platform::{clipboard, color_scheme};
 use crate::session;
 use crate::transport::contract::preferences::qobject;
-use crate::transport::property::set;
+use crate::transport::contract::set;
 use app_helper_format::qml_int;
 
 pub struct PreferencesRust {

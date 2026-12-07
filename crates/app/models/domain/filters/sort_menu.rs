@@ -131,5 +131,5 @@ fn item_variant(item: &SortItem) -> QVariant {
 }
 
 #[cfg(test)]
-#[path = "tests/sort_menu_test.rs"]
+#[path = "../../../tests/filters/sort_menu_test.rs"]
 mod tests;

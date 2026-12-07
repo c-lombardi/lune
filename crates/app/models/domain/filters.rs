@@ -2,6 +2,8 @@
 //! selected value, the search text, and the column sort. Each change
 //! recomputes the main pane's view (`session::set_view`).
 
+mod sort_menu;
+
 use std::collections::HashSet;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -18,9 +20,9 @@ use crate::api::contract::grouping_bar;
 use crate::data::contract as connections;
 use crate::list_model::{self, Role, text};
 use crate::session::{self, Change};
-use crate::sort_menu::{SortMenu, headings, headings_variant, menu_variant, sort_menu};
+use self::sort_menu::{SortMenu, headings, headings_variant, menu_variant, sort_menu};
 use crate::transport::contract::filters::qobject;
-use crate::transport::property::set;
+use crate::transport::contract::set;
 use app_helper_format as format;
 use domain_grouping_bar_contracts::Selection;
 

@@ -22,7 +22,7 @@ use crate::data::domain::library::library_service::{
 };
 use crate::session::{self, SessionForWriter};
 use crate::transport::contract::library::qobject;
-use crate::transport::property::set;
+use crate::transport::contract::set;
 use app_helper_format as format;
 
 #[derive(Default)]

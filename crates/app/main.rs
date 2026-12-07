@@ -16,7 +16,6 @@ mod list_model;
 mod logging;
 mod models;
 mod session;
-mod sort_menu;
 #[cfg(test)]
 #[path = "tests/test_util.rs"]
 mod test_util;

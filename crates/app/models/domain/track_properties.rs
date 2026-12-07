@@ -15,7 +15,7 @@ use crate::data::domain::platform::clipboard;
 use crate::data::domain::platform::file_manager::{self, FileManager};
 use crate::list_model::{self, Role, text};
 use crate::session;
-use crate::transport::property::set;
+use crate::transport::contract::set;
 use crate::transport::contract::track_properties::qobject;
 use app_helper_format as format;
 

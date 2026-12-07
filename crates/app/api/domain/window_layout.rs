@@ -22,7 +22,7 @@ use domain_session_window_layout_contracts::WindowLayoutSession;
 use domain_window_layout::StandardWindowLayoutDomain;
 
 use crate::session;
-use crate::transport::property::set;
+use crate::transport::contract::set;
 use crate::transport::contract::window_layout::qobject;
 
 static LAYOUT: OnceLock<WindowLayout> = OnceLock::new();
