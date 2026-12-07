@@ -1,13 +1,19 @@
+//! The contract between the app's features and the session state they share.
+//!
+//! The session is its own layer: it owns the catalog, the current view, the
+//! queue, the playlists and the settings the UI shows, and announces every
+//! change through [`Change`]. Features read and write it only through
+//! [`Session`]; the implementation and its Qt-thread delivery stay in the app.
+
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::{Arc, MutexGuard};
 
-use lune_core::{
+use app_core::{
     BrowseState, Catalog, GainSource, LeftOut, ListId, MissingTrack, Playlist, Queue, SortColumn,
     View, WindowState,
 };
-
-use crate::{Change, Listed, Save};
+use session_state_contracts::{Change, Listed, Save};
 
 /// The state the QML-created objects share.
 ///

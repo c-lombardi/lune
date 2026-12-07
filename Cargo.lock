@@ -225,13 +225,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "app-data-contracts"
-version = "1.2.8"
-dependencies = [
- "app-core-contracts",
-]
-
-[[package]]
 name = "app-engine"
 version = "1.2.8"
 dependencies = [
@@ -259,14 +252,6 @@ name = "app-helper-uri"
 version = "1.2.8"
 dependencies = [
  "proptest",
-]
-
-[[package]]
-name = "app-session-contracts"
-version = "1.2.8"
-dependencies = [
- "domain-session-state-contracts",
- "lune-core",
 ]
 
 [[package]]
@@ -1583,11 +1568,9 @@ dependencies = [
  "api-window-layout",
  "api-window-layout-contracts",
  "app-core",
- "app-data-contracts",
  "app-engine",
  "app-helper-format",
  "app-helper-uri",
- "app-session-contracts",
  "clap",
  "cxx",
  "cxx-qt",
@@ -1618,6 +1601,7 @@ dependencies = [
  "domain-session-queue",
  "domain-session-queue-contracts",
  "domain-session-state",
+ "domain-session-state-contracts",
  "domain-session-window-layout-contracts",
  "domain-track-selection",
  "domain-window-layout",

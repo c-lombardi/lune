@@ -9,7 +9,8 @@
 pub use crate::session::provider::{
     EngineQueue, Paths, SessionForWriter, entry_of, init, set_writes,
 };
-pub use app_session_contracts::{Change, Listed, Save, Session};
+pub use crate::session::contract::Session;
+pub use session_state_contracts::{Change, Listed, Save};
 
 use std::collections::BTreeSet;
 use std::pin::Pin;
@@ -200,4 +201,5 @@ pub fn save(what: Save) {
 pub fn finish_saving() {
     current().finish_saving();
 }
+mod contract;
 pub(crate) mod provider;

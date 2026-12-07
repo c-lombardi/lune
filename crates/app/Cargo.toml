@@ -38,6 +38,7 @@ api-startup-contracts.workspace = true
 app-helper-format.workspace = true
 app-helper-uri.workspace = true
 domain-session-state.workspace = true
+domain-session-state-contracts.workspace = true
 domain-data-platform.workspace = true
 domain-data-library.workspace = true
 # The GroupingBar slice: its API and the contracts of the layers it
@@ -78,8 +79,6 @@ api-track-selection.workspace = true
 domain-track-selection.workspace = true
 api-window-layout.workspace = true
 api-startup.workspace = true
-app-session-contracts.workspace = true
-app-data-contracts.workspace = true
 app-engine.workspace = true
 domain-window-layout.workspace = true
 domain-session-window-layout-contracts.workspace = true

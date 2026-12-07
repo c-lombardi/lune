@@ -6,7 +6,7 @@
 use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
 
 use app_core::LibraryReader;
-use app_data_contracts::{Connections, Opening as OpeningPort};
+use super::connections::{Connections, Opening as OpeningPort};
 
 use crate::session;
 

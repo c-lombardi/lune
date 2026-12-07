@@ -10,9 +10,9 @@ members = [
     # the QML entry point: `qml.api`, then `qml.api.domain`, and
     # `qml.api.domain.session` and `qml.api.domain.data` behind it. Each folder
     # holds its features' implementation crates, and the matching
-    # `<path>.contracts` folder holds their contracts. `app.session.contracts` and
-    # `app.data.contracts` hold the app-wide ports for the shared session and
-    # data layers, which the app implements behind its contract surfaces.
+    # `<path>.contracts` folder holds their contracts. The app's own session and
+    # connection ports stay inside it, since only its providers implement them:
+    # `crates/app/session/contract.rs` and `crates/app/data/connections.rs`.
     # `app.engine.contracts` holds the audio engine's player and queue ports, and
     # `app.engine` is the app's consumer of them. `app.core.contracts` and
     # `app.core` do the same for the app's read-only core connection. A
@@ -27,8 +27,6 @@ members = [
     "crates/qml.api.contracts/track_selection",
     "crates/qml.api.contracts/window_layout",
     "crates/qml.api.contracts/startup",
-    "crates/app.session.contracts",
-    "crates/app.data.contracts",
     "crates/app.engine.contracts",
     "crates/app.core.contracts",
     "crates/app.core",
@@ -116,8 +114,6 @@ api-preferences-contracts = { path = "crates/qml.api.contracts/preferences" }
 api-track-selection-contracts = { path = "crates/qml.api.contracts/track_selection" }
 api-window-layout-contracts = { path = "crates/qml.api.contracts/window_layout" }
 api-startup-contracts = { path = "crates/qml.api.contracts/startup" }
-app-session-contracts = { path = "crates/app.session.contracts" }
-app-data-contracts = { path = "crates/app.data.contracts" }
 app-engine-contracts = { path = "crates/app.engine.contracts" }
 app-core-contracts = { path = "crates/app.core.contracts" }
 app-core = { path = "crates/app.core" }

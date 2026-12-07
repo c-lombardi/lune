@@ -46,11 +46,11 @@ pub struct AppSession;
 static APP: AppSession = AppSession;
 
 /// The one implementation the session contract's facade reaches.
-pub fn current() -> &'static dyn app_session_contracts::Session {
+pub fn current() -> &'static dyn crate::session::contract::Session {
     &APP
 }
 
-impl app_session_contracts::Session for AppSession {
+impl crate::session::contract::Session for AppSession {
     fn catalog(&self) -> Option<Rc<Catalog>> {
         self::catalog()
     }
