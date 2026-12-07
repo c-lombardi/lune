@@ -1,0 +1,15 @@
+[package]
+name = "app-core"
+description = "The app's consumer of lune-core: open connections and the shared vocabulary."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+app-core-contracts.workspace = true
+lune-core.workspace = true
+
+[lints]
+workspace = true

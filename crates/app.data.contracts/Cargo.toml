@@ -1,0 +1,14 @@
+[package]
+name = "app-data-contracts"
+description = "The port the app's features use for shared library connections."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+app-core-contracts.workspace = true
+
+[lints]
+workspace = true

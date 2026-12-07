@@ -1,0 +1,15 @@
+[package]
+name = "domain-player"
+description = "The player's rules: which rows play, what a control does, and how the current track reads."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+domain-player-contracts.workspace = true
+app-helper-format.workspace = true
+
+[lints]
+workspace = true

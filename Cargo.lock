@@ -210,10 +210,55 @@ name = "api-window-layout-contracts"
 version = "1.2.8"
 
 [[package]]
-name = "app-data-contracts"
+name = "app-core"
+version = "1.2.8"
+dependencies = [
+ "app-core-contracts",
+ "lune-core",
+]
+
+[[package]]
+name = "app-core-contracts"
 version = "1.2.8"
 dependencies = [
  "lune-core",
+]
+
+[[package]]
+name = "app-data-contracts"
+version = "1.2.8"
+dependencies = [
+ "app-core-contracts",
+]
+
+[[package]]
+name = "app-engine"
+version = "1.2.8"
+dependencies = [
+ "app-engine-contracts",
+ "lune-engine",
+]
+
+[[package]]
+name = "app-engine-contracts"
+version = "1.2.8"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "app-helper-format"
+version = "1.2.8"
+dependencies = [
+ "lune-core",
+ "proptest",
+]
+
+[[package]]
+name = "app-helper-uri"
+version = "1.2.8"
+dependencies = [
+ "proptest",
 ]
 
 [[package]]
@@ -847,9 +892,9 @@ dependencies = [
 name = "domain-data-platform"
 version = "1.2.8"
 dependencies = [
+ "app-helper-uri",
  "dbus",
  "domain-data-platform-contracts",
- "player-preferences-startup-track-properties-uri",
  "souvlaki",
  "tracing",
  "windows",
@@ -922,8 +967,8 @@ version = "1.2.8"
 name = "domain-player"
 version = "1.2.8"
 dependencies = [
+ "app-helper-format",
  "domain-player-contracts",
- "library-player-preferences-queue-track-properties-format",
 ]
 
 [[package]]
@@ -945,9 +990,9 @@ version = "1.2.8"
 name = "domain-session-bench-library-player-preferences-queue-startup-window-layout"
 version = "1.2.8"
 dependencies = [
+ "app-engine-contracts",
  "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts",
  "lune-core",
- "lune-engine",
  "tracing",
 ]
 
@@ -1049,13 +1094,6 @@ dependencies = [
  "toml",
  "vswhom",
  "winreg",
-]
-
-[[package]]
-name = "engine-contracts"
-version = "1.2.8"
-dependencies = [
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -1463,14 +1501,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "library-player-preferences-queue-track-properties-format"
-version = "1.2.8"
-dependencies = [
- "lune-core",
- "proptest",
-]
-
-[[package]]
 name = "libredox"
 version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1552,7 +1582,11 @@ dependencies = [
  "api-track-selection-contracts",
  "api-window-layout",
  "api-window-layout-contracts",
+ "app-core",
  "app-data-contracts",
+ "app-engine",
+ "app-helper-format",
+ "app-helper-uri",
  "app-session-contracts",
  "clap",
  "cxx",
@@ -1589,12 +1623,7 @@ dependencies = [
  "domain-window-layout",
  "domain-window-layout-contracts",
  "embed-resource",
- "engine-contracts",
- "library-player-preferences-queue-track-properties-format",
- "lune-core",
- "lune-engine",
  "lune-pulse-cookie",
- "player-preferences-startup-track-properties-uri",
  "proptest",
  "tracing",
  "tracing-subscriber",
@@ -1635,8 +1664,8 @@ dependencies = [
 name = "lune-engine"
 version = "1.2.8"
 dependencies = [
+ "app-engine-contracts",
  "cpal",
- "engine-contracts",
  "lune-core",
  "proptest",
  "rtrb",
@@ -2005,13 +2034,6 @@ name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
-
-[[package]]
-name = "player-preferences-startup-track-properties-uri"
-version = "1.2.8"
-dependencies = [
- "proptest",
-]
 
 [[package]]
 name = "png"

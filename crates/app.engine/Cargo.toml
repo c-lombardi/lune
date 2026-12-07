@@ -1,0 +1,15 @@
+[package]
+name = "app-engine"
+description = "The app's side of the audio engine boundary: it constructs a player and lists outputs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+app-engine-contracts.workspace = true
+lune-engine.workspace = true
+
+[lints]
+workspace = true

@@ -6,14 +6,16 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+# The unit tests live in `tests/` as `#[path]`-included modules (see
+# CONTRIBUTING.md), so Cargo must not also compile them as integration tests.
+autotests = false
 
 [[bin]]
 name = "lune"
-path = "src/main.rs"
+path = "main.rs"
 
 [dependencies]
-lune-core.workspace = true
-lune-engine.workspace = true
+app-core.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 tracing.workspace = true
@@ -33,13 +35,13 @@ api-preferences-contracts.workspace = true
 api-track-selection-contracts.workspace = true
 api-window-layout-contracts.workspace = true
 api-startup-contracts.workspace = true
-library-player-preferences-queue-track-properties-format.workspace = true
-player-preferences-startup-track-properties-uri.workspace = true
+app-helper-format.workspace = true
+app-helper-uri.workspace = true
 domain-session-bench-library-player-preferences-queue-startup-window-layout.workspace = true
 domain-data-platform.workspace = true
 domain-data-library.workspace = true
 # The GroupingBar slice: its API and the contracts of the layers it
-# orchestrates. The layer implementations are wired in `src/qml.api/grouping_bar.rs`.
+# orchestrates. The layer implementations are wired in `lune/qml.api/grouping_bar.rs`.
 api-grouping-bar.workspace = true
 api-grouping-bar-contracts.workspace = true
 domain-grouping-bar.workspace = true
@@ -49,7 +51,7 @@ domain-session-grouping-bar-contracts.workspace = true
 domain-data-grouping-bar.workspace = true
 domain-data-grouping-bar-contracts.workspace = true
 # The Queue slice: its API and the layers' implementations and contracts. It
-# is wired in `src/qml.api/queue.rs`.
+# is wired in `lune/qml.api/queue.rs`.
 api-queue.workspace = true
 api-queue-contracts.workspace = true
 domain-queue.workspace = true
@@ -60,7 +62,7 @@ domain-data-queue.workspace = true
 domain-data-queue-contracts.workspace = true
 # The Player slice: its API, its session over the session state, its data over
 # the queue and library, and the contracts of the layers it orchestrates. It
-# is wired in `src/player/api/mod.rs`, whose `PlayerData` adapter is what the data
+# is wired in `lune/player/api/mod.rs`, whose `PlayerData` adapter is what the data
 # layer reads and edits.
 api-player.workspace = true
 domain-player.workspace = true
@@ -78,7 +80,7 @@ api-window-layout.workspace = true
 api-startup.workspace = true
 app-session-contracts.workspace = true
 app-data-contracts.workspace = true
-engine-contracts.workspace = true
+app-engine.workspace = true
 domain-window-layout.workspace = true
 domain-session-window-layout-contracts.workspace = true
 domain-window-layout-contracts.workspace = true
