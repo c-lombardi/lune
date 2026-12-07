@@ -1,0 +1,14 @@
+[package]
+name = "domain-session-queue"
+description = "The queue's session state: the row the player is on, and its listeners."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+domain-session-queue-contracts.workspace = true
+
+[lints]
+workspace = true

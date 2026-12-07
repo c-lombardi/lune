@@ -17,8 +17,8 @@ use crate::data::covers::{self, CoverRows};
 use crate::list_model;
 use crate::models::albums;
 use crate::models::albums::{Album, album_at};
+use crate::qml::album_grid::qobject;
 use crate::session::{self, Change};
-use crate::transport::album_grid::qobject;
 
 /// The roles of [`albums::ROLES`] a tile shows. The track columns are
 /// left out: building them for every album in view would be wasted. A tile

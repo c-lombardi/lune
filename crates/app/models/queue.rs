@@ -13,8 +13,8 @@ use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant
 use crate::api::queue;
 use crate::data::covers::{self, CoverRows};
 use crate::list_model::{self, Role, text};
-use crate::transport::property::set;
-use crate::transport::queue::qobject;
+use crate::qml::property::set;
+use crate::qml::queue::qobject;
 use app_helper_format as format;
 
 const ROLES: &[Role<QueueRow>] = &[

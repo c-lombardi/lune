@@ -3,10 +3,10 @@
 //! output), and the Qt-side pieces only this object has — opening and closing
 //! the output, polling it, media keys, and covers.
 //!
-//! The orchestration lives in `crates/app/player/api`: this module asks the API what
+//! The orchestration lives in `qml.api/player`: this module asks the API what
 //! a QML call means and copies what it reads back into the QObject's
 //! properties. The queue and catalog shaping is
-//! `crates/app/player/data`'s, over the small [`PlayerData`] port below;
+//! `qml.api.domain.data/player`'s, over the small [`PlayerData`] port below;
 //! the order of the [`Outgoing`] instructions is the contract's, and this
 //! module only carries each one out through the audio output.
 
@@ -27,10 +27,12 @@ use app_core::{ListId, ListTrack, Queue, SlotId, TrackRef};
 use app_engine::{AudioPlayer, EntryId, OutputKind, PlaybackState, PlayerConfig, Result, Status};
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QList, QString, QUrl};
-use data_player::{PlayerData, QueueState, SessionPlayer};
-use data_player_contracts::{CurrentRow, PlaybackState as SlicePlaybackState, TransportStatus};
+use domain_data_player::{PlayerData, QueueState, SessionPlayer};
+use domain_data_player_contracts::{
+    CurrentRow, PlaybackState as SlicePlaybackState, TransportStatus,
+};
 use domain_player::StandardPlayerDomain;
-use session_player::{CurrentRowNotice, SharedPlayerSession};
+use domain_session_player::{CurrentRowNotice, SharedPlayerSession};
 
 use self::opening::{Finished, Opening, Resume, resume_from};
 use crate::api::preferences::with_store;
@@ -38,9 +40,9 @@ use crate::data::covers;
 use crate::data::platform::media_controls::{
     self, MediaCommand, MediaControls, NowPlaying, Playback,
 };
+use crate::qml::player::qobject;
+use crate::qml::property::set;
 use crate::session::{self, Change};
-use crate::transport::player::qobject;
-use crate::transport::property::set;
 use app_helper_format as format;
 
 pub struct PlayerRust {

@@ -4,7 +4,7 @@
 
 use cxx_qt_lib::QString;
 
-use crate::transport::desktop_entry::ffi;
+use crate::qml::desktop_entry::ffi;
 
 pub const APP_ID: &str = "io.github.fritojay.Lune";
 

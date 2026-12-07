@@ -9,10 +9,10 @@ use std::sync::{Arc, OnceLock};
 use api_queue::Queue;
 use api_queue_contracts::{QueueApi, QueueListener, QueueView};
 use app_core::{ListTrack, MissingTrack};
-use data_queue::{QueueData, SessionQueue};
-use data_queue_contracts::ChangedListener;
+use domain_data_queue::{QueueData, SessionQueue};
+use domain_data_queue_contracts::ChangedListener;
 use domain_queue::StandardQueueDomain;
-use session_queue::SharedQueueSession;
+use domain_session_queue::SharedQueueSession;
 
 use crate::session;
 

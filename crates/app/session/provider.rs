@@ -1,5 +1,5 @@
 //! The app's view of the session state: the state lives in
-//! `crates/app/bench+library+player+preferences+queue+startup+window_layout/session`, and this module adds the Qt-side
+//! `crates/qml.api.domain.session/bench+library+player+preferences+queue+startup+window_layout`, and this module adds the Qt-side
 //! pieces it needs — its changes delivered on the Qt thread, and the library
 //! writer as its save sink — and what the library writer reads back from it.
 

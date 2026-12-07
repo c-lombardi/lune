@@ -2,7 +2,7 @@
 
 use app_core::ColorScheme;
 
-use crate::transport::color_scheme::ffi;
+use crate::qml::color_scheme::ffi;
 
 /// Qt asks the platform for the scheme, which macOS and Windows follow, but
 /// KDE's platform theme ignores the request (KDE bug 509488), so on Linux the

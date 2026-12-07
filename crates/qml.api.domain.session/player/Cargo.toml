@@ -1,0 +1,16 @@
+[package]
+name = "domain-session-player"
+description = "The player's session: volume, saves, plays, and the queue pane's row."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+domain-session-player-contracts.workspace = true
+domain-session-bench-library-player-preferences-queue-startup-window-layout.workspace = true
+domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts.workspace = true
+
+[lints]
+workspace = true

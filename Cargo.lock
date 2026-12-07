@@ -113,9 +113,9 @@ name = "api-grouping-bar"
 version = "1.2.8"
 dependencies = [
  "api-grouping-bar-contracts",
- "data-grouping-bar-contracts",
+ "domain-data-grouping-bar-contracts",
  "domain-grouping-bar-contracts",
- "session-grouping-bar-contracts",
+ "domain-session-grouping-bar-contracts",
 ]
 
 [[package]]
@@ -134,17 +134,17 @@ name = "api-player"
 version = "1.2.8"
 dependencies = [
  "api-player-contracts",
- "data-player-contracts",
+ "domain-data-player-contracts",
  "domain-player",
  "domain-player-contracts",
- "session-player-contracts",
+ "domain-session-player-contracts",
 ]
 
 [[package]]
 name = "api-player-contracts"
 version = "1.2.8"
 dependencies = [
- "data-player-contracts",
+ "domain-data-player-contracts",
  "domain-player-contracts",
 ]
 
@@ -157,10 +157,10 @@ name = "api-queue"
 version = "1.2.8"
 dependencies = [
  "api-queue-contracts",
- "data-queue-contracts",
+ "domain-data-queue-contracts",
  "domain-queue",
  "domain-queue-contracts",
- "session-queue-contracts",
+ "domain-session-queue-contracts",
 ]
 
 [[package]]
@@ -199,10 +199,10 @@ name = "api-window-layout"
 version = "1.2.8"
 dependencies = [
  "api-window-layout-contracts",
- "data-window-layout-contracts",
+ "domain-data-window-layout-contracts",
+ "domain-session-window-layout-contracts",
  "domain-window-layout-contracts",
  "lune-core",
- "session-window-layout-contracts",
 ]
 
 [[package]]
@@ -265,8 +265,8 @@ dependencies = [
 name = "app-session-contracts"
 version = "1.2.8"
 dependencies = [
+ "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts",
  "lune-core",
- "session-bench-library-player-preferences-queue-startup-window-layout-contracts",
 ]
 
 [[package]]
@@ -792,94 +792,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
-name = "data-grouping-bar"
-version = "1.2.8"
-dependencies = [
- "data-grouping-bar-contracts",
- "domain-grouping-bar-contracts",
-]
-
-[[package]]
-name = "data-grouping-bar-contracts"
-version = "1.2.8"
-dependencies = [
- "domain-grouping-bar-contracts",
-]
-
-[[package]]
-name = "data-library"
-version = "1.2.8"
-dependencies = [
- "lune-core",
- "session-bench-library-player-preferences-queue-startup-window-layout-contracts",
- "tracing",
-]
-
-[[package]]
-name = "data-platform"
-version = "1.2.8"
-dependencies = [
- "app-helper-uri",
- "data-platform-contracts",
- "dbus",
- "souvlaki",
- "tracing",
- "windows",
-]
-
-[[package]]
-name = "data-platform-contracts"
-version = "1.2.8"
-
-[[package]]
-name = "data-player"
-version = "1.2.8"
-dependencies = [
- "data-player-contracts",
- "domain-player-contracts",
- "lune-core",
-]
-
-[[package]]
-name = "data-player-contracts"
-version = "1.2.8"
-dependencies = [
- "domain-player-contracts",
-]
-
-[[package]]
-name = "data-queue"
-version = "1.2.8"
-dependencies = [
- "data-queue-contracts",
- "domain-queue-contracts",
- "lune-core",
-]
-
-[[package]]
-name = "data-queue-contracts"
-version = "1.2.8"
-dependencies = [
- "domain-queue-contracts",
-]
-
-[[package]]
-name = "data-window-layout"
-version = "1.2.8"
-dependencies = [
- "data-window-layout-contracts",
- "lune-core",
-]
-
-[[package]]
-name = "data-window-layout-contracts"
-version = "1.2.8"
-dependencies = [
- "lune-core",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "dbus"
 version = "0.9.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -953,6 +865,94 @@ dependencies = [
 ]
 
 [[package]]
+name = "domain-data-grouping-bar"
+version = "1.2.8"
+dependencies = [
+ "domain-data-grouping-bar-contracts",
+ "domain-grouping-bar-contracts",
+]
+
+[[package]]
+name = "domain-data-grouping-bar-contracts"
+version = "1.2.8"
+dependencies = [
+ "domain-grouping-bar-contracts",
+]
+
+[[package]]
+name = "domain-data-library"
+version = "1.2.8"
+dependencies = [
+ "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts",
+ "lune-core",
+ "tracing",
+]
+
+[[package]]
+name = "domain-data-platform"
+version = "1.2.8"
+dependencies = [
+ "app-helper-uri",
+ "dbus",
+ "domain-data-platform-contracts",
+ "souvlaki",
+ "tracing",
+ "windows",
+]
+
+[[package]]
+name = "domain-data-platform-contracts"
+version = "1.2.8"
+
+[[package]]
+name = "domain-data-player"
+version = "1.2.8"
+dependencies = [
+ "domain-data-player-contracts",
+ "domain-player-contracts",
+ "lune-core",
+]
+
+[[package]]
+name = "domain-data-player-contracts"
+version = "1.2.8"
+dependencies = [
+ "domain-player-contracts",
+]
+
+[[package]]
+name = "domain-data-queue"
+version = "1.2.8"
+dependencies = [
+ "domain-data-queue-contracts",
+ "domain-queue-contracts",
+ "lune-core",
+]
+
+[[package]]
+name = "domain-data-queue-contracts"
+version = "1.2.8"
+dependencies = [
+ "domain-queue-contracts",
+]
+
+[[package]]
+name = "domain-data-window-layout"
+version = "1.2.8"
+dependencies = [
+ "domain-data-window-layout-contracts",
+ "lune-core",
+]
+
+[[package]]
+name = "domain-data-window-layout-contracts"
+version = "1.2.8"
+dependencies = [
+ "lune-core",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "domain-grouping-bar"
 version = "1.2.8"
 dependencies = [
@@ -985,6 +985,72 @@ dependencies = [
 [[package]]
 name = "domain-queue-contracts"
 version = "1.2.8"
+
+[[package]]
+name = "domain-session-bench-library-player-preferences-queue-startup-window-layout"
+version = "1.2.8"
+dependencies = [
+ "app-engine-contracts",
+ "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts",
+ "lune-core",
+ "tracing",
+]
+
+[[package]]
+name = "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts"
+version = "1.2.8"
+dependencies = [
+ "lune-core",
+]
+
+[[package]]
+name = "domain-session-grouping-bar"
+version = "1.2.8"
+dependencies = [
+ "domain-grouping-bar-contracts",
+ "domain-session-grouping-bar-contracts",
+]
+
+[[package]]
+name = "domain-session-grouping-bar-contracts"
+version = "1.2.8"
+dependencies = [
+ "domain-grouping-bar-contracts",
+]
+
+[[package]]
+name = "domain-session-player"
+version = "1.2.8"
+dependencies = [
+ "domain-session-bench-library-player-preferences-queue-startup-window-layout",
+ "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts",
+ "domain-session-player-contracts",
+]
+
+[[package]]
+name = "domain-session-player-contracts"
+version = "1.2.8"
+dependencies = [
+ "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts",
+]
+
+[[package]]
+name = "domain-session-queue"
+version = "1.2.8"
+dependencies = [
+ "domain-session-queue-contracts",
+]
+
+[[package]]
+name = "domain-session-queue-contracts"
+version = "1.2.8"
+
+[[package]]
+name = "domain-session-window-layout-contracts"
+version = "1.2.8"
+dependencies = [
+ "lune-core",
+]
 
 [[package]]
 name = "domain-track-selection"
@@ -1527,38 +1593,38 @@ dependencies = [
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
- "data-grouping-bar",
- "data-grouping-bar-contracts",
- "data-library",
- "data-platform",
- "data-player",
- "data-player-contracts",
- "data-queue",
- "data-queue-contracts",
- "data-window-layout",
- "data-window-layout-contracts",
  "domain-columns",
  "domain-columns-contracts",
+ "domain-data-grouping-bar",
+ "domain-data-grouping-bar-contracts",
+ "domain-data-library",
+ "domain-data-platform",
+ "domain-data-player",
+ "domain-data-player-contracts",
+ "domain-data-queue",
+ "domain-data-queue-contracts",
+ "domain-data-window-layout",
+ "domain-data-window-layout-contracts",
  "domain-grouping-bar",
  "domain-grouping-bar-contracts",
  "domain-player",
  "domain-player-contracts",
  "domain-queue",
  "domain-queue-contracts",
+ "domain-session-bench-library-player-preferences-queue-startup-window-layout",
+ "domain-session-grouping-bar",
+ "domain-session-grouping-bar-contracts",
+ "domain-session-player",
+ "domain-session-player-contracts",
+ "domain-session-queue",
+ "domain-session-queue-contracts",
+ "domain-session-window-layout-contracts",
  "domain-track-selection",
  "domain-window-layout",
  "domain-window-layout-contracts",
  "embed-resource",
  "lune-pulse-cookie",
  "proptest",
- "session-bench-library-player-preferences-queue-startup-window-layout",
- "session-grouping-bar",
- "session-grouping-bar-contracts",
- "session-player",
- "session-player-contracts",
- "session-queue",
- "session-queue-contracts",
- "session-window-layout-contracts",
  "tracing",
  "tracing-subscriber",
  "windows",
@@ -2295,72 +2361,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
 dependencies = [
  "serde_core",
-]
-
-[[package]]
-name = "session-bench-library-player-preferences-queue-startup-window-layout"
-version = "1.2.8"
-dependencies = [
- "app-engine-contracts",
- "lune-core",
- "session-bench-library-player-preferences-queue-startup-window-layout-contracts",
- "tracing",
-]
-
-[[package]]
-name = "session-bench-library-player-preferences-queue-startup-window-layout-contracts"
-version = "1.2.8"
-dependencies = [
- "lune-core",
-]
-
-[[package]]
-name = "session-grouping-bar"
-version = "1.2.8"
-dependencies = [
- "domain-grouping-bar-contracts",
- "session-grouping-bar-contracts",
-]
-
-[[package]]
-name = "session-grouping-bar-contracts"
-version = "1.2.8"
-dependencies = [
- "domain-grouping-bar-contracts",
-]
-
-[[package]]
-name = "session-player"
-version = "1.2.8"
-dependencies = [
- "session-bench-library-player-preferences-queue-startup-window-layout",
- "session-bench-library-player-preferences-queue-startup-window-layout-contracts",
- "session-player-contracts",
-]
-
-[[package]]
-name = "session-player-contracts"
-version = "1.2.8"
-dependencies = [
- "session-bench-library-player-preferences-queue-startup-window-layout-contracts",
-]
-
-[[package]]
-name = "session-queue"
-version = "1.2.8"
-dependencies = [
- "session-queue-contracts",
-]
-
-[[package]]
-name = "session-queue-contracts"
-version = "1.2.8"
-
-[[package]]
-name = "session-window-layout-contracts"
-version = "1.2.8"
-dependencies = [
- "lune-core",
 ]
 
 [[package]]

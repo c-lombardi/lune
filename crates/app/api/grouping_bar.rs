@@ -15,12 +15,12 @@ use std::sync::OnceLock;
 use api_grouping_bar::GroupingBar;
 use api_grouping_bar_contracts::{ApiError, Chosen, GroupingBarApi, GroupingBarView};
 use app_core::{Grouping, Source};
-use data_grouping_bar::FileGroupingStore;
+use domain_data_grouping_bar::FileGroupingStore;
 use domain_grouping_bar::StandardGroupingDomain;
 use domain_grouping_bar_contracts::{
     Grouping as DomainGrouping, GroupingListener, Selection, TabKind,
 };
-use session_grouping_bar::SharedGroupingSession;
+use domain_session_grouping_bar::SharedGroupingSession;
 
 /// The file the chosen source is kept in, beside the saved window state.
 pub const FILE_NAME: &str = "grouping_bar";

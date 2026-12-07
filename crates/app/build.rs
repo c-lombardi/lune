@@ -35,10 +35,18 @@ fn files(dir: &str, extension: &str) -> std::io::Result<Vec<PathBuf>> {
 )]
 fn main() -> std::io::Result<()> {
     // Every QML file and icon is built in, so a new one can't be left out. The
-    // views are in `qml/`; the bridges in `transport/`.
+    // views live beside the crate in `crates/qml`; the bridges in `qml/`.
+    println!("cargo::rerun-if-changed=../qml");
     println!("cargo::rerun-if-changed=qml");
-    println!("cargo::rerun-if-changed=transport");
     println!("cargo::rerun-if-changed=../../packaging/icon/lune-1024.png");
+
+    // cxx-qt registers each QML file at `qrc:/qt/qml/com/lune/player/<path>`
+    // using the path it is handed as the alias, so `../qml/...` would be stored
+    // with the `..` and a `qrc:` URL would never resolve it. Resolve the views
+    // from `crates/` instead, where their path is the clean `qml/...` the app
+    // loads (`qrc:/qt/qml/com/lune/player/qml/main.qml`).
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR is set");
+    std::env::set_current_dir(Path::new(&manifest_dir).join(".."))?;
 
     const SINGLETONS: [&str; 1] = ["qml/Theme.qml"];
     let is_singleton = |path: &Path| SINGLETONS.iter().any(|singleton| path.ends_with(singleton));
@@ -66,37 +74,39 @@ fn main() -> std::io::Result<()> {
     };
     builder
         .files([
-            "transport/album_grid.rs",
-            "transport/albums.rs",
-            "transport/bench.rs",
-            "transport/clipboard.rs",
-            "transport/color_scheme.rs",
-            "transport/columns.rs",
-            "transport/desktop_entry.rs",
-            "transport/filters.rs",
-            "transport/grouping_bar.rs",
-            "transport/left_out.rs",
-            "transport/library.rs",
-            "transport/list_model.rs",
-            "transport/logging.rs",
-            "transport/missing.rs",
-            "transport/player.rs",
-            "transport/playlists.rs",
-            "transport/preferences.rs",
-            "transport/self_test.rs",
-            "transport/track_properties.rs",
-            "transport/queue.rs",
-            "transport/single_instance.rs",
-            "transport/track_selection.rs",
-            "transport/window_layout.rs",
+            "qml/album_grid.rs",
+            "qml/albums.rs",
+            "qml/bench.rs",
+            "qml/clipboard.rs",
+            "qml/color_scheme.rs",
+            "qml/columns.rs",
+            "qml/desktop_entry.rs",
+            "qml/filters.rs",
+            "qml/grouping_bar.rs",
+            "qml/left_out.rs",
+            "qml/library.rs",
+            "qml/list_model.rs",
+            "qml/logging.rs",
+            "qml/missing.rs",
+            "qml/player.rs",
+            "qml/playlists.rs",
+            "qml/preferences.rs",
+            "qml/self_test.rs",
+            "qml/track_properties.rs",
+            "qml/queue.rs",
+            "qml/single_instance.rs",
+            "qml/track_selection.rs",
+            "qml/window_layout.rs",
         ])
         .qrc_resources(files("qml/icons", "svg")?)
         // The app icon stays in packaging/, where the bundles take it from.
-        .qrc("icon.qrc")
+        .qrc("app/icon.qrc")
         .qt_module("Quick")
         .qt_module("Network")
         .build();
 
+    // `embed_resource` reads its input from the package root.
+    std::env::set_current_dir(&manifest_dir)?;
     println!("cargo::rerun-if-changed=../../packaging/windows/lune.rc");
     println!("cargo::rerun-if-changed=../../packaging/windows/lune.ico");
     embed_resource::compile("../../packaging/windows/lune.rc", embed_resource::NONE)
