@@ -68,11 +68,11 @@ The inventory in [One name per feature](#one-name-per-feature) is the map a
 reviewer reads first: a feature with a bridge but no API crate, or an API crate
 with no domain crate, shows up as a hole in its row.
 
-Two checks hold the QML side to it:
-`crates/app/tests/qml_api_map_test.rs` compares the bridges, the views, and
-`crates/app/qml/README.md`, and the package-name formula is applied at every
-crate add and move (the `<layer>-<feature>[-contracts]` derivation under
-[Slicing a feature](#slicing-a-feature)). `cargo metadata --no-deps` and
+Three checks hold it to this: `crates/app/tests/qml_api_map_test.rs` compares
+the bridges, the views, and `crates/app/qml/README.md`;
+`crates/app/tests/package_names_test.rs` derives every package name under
+`crates/app` from its folder path and fails when a crate is named by hand, so
+no table row can drift from the tree; and `cargo metadata --no-deps` with
 `cargo tree -i` answer the rest without a build.
 
 ## Layout
@@ -287,5 +287,7 @@ there and not in the rules; the session itself is behind
 - `cargo metadata --no-deps` — every manifest and the workspace resolve.
 - `cargo fmt --all --check` — every file parses, so a module or path typo shows up.
 - `cargo tree -i <crate>` — who depends on it. A layer's crate should list only the layers above it and the composition roots.
+- `cargo test -p lune-app package_names` — every crate is named for its path,
+  so the inventory below still describes the tree.
 - `grep -rn '#\[path' crates/app` — tests, and `main.rs`'s dotted `qml.transport` module.
 

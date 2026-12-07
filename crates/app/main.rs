@@ -43,6 +43,9 @@ fn run(started: Instant) -> anyhow::Result<()> {
 }
 
 #[cfg(test)]
+#[path = "tests/package_names_test.rs"]
+mod package_names_test;
+#[cfg(test)]
 #[path = "tests/qml_api_map_test.rs"]
 mod qml_api_map_test;
 #[cfg(test)]
