@@ -40,9 +40,9 @@ use crate::data::covers;
 use crate::data::platform::media_controls::{
     self, MediaCommand, MediaControls, NowPlaying, Playback,
 };
-use crate::qml::player::qobject;
-use crate::qml::property::set;
 use crate::session::{self, Change};
+use crate::transport::player::qobject;
+use crate::transport::property::set;
 use app_helper_format as format;
 
 pub struct PlayerRust {

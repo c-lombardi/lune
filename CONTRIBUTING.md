@@ -21,16 +21,16 @@ Cargo workspace (packages are named `lune-core`, `lune-engine`, `lune-pulse-cook
 - `crates/pulse-cookie`: creates the PulseAudio cookie on Linux when there is none, for cpal's PulseAudio client
 - `crates/cli`: developer tools. `gen-library` writes fake library rows for the track-list benchmark; `gen-audio` writes playable WAV fixtures, scans them into a library, and writes the settings that name their folder. `lune --self-test` runs the GUI self-test against such a library: it plays a track and checks the queue, filters, search and settings, prints each check, and exits non-zero if any failed.
 - `crates/app`: CXX-Qt and QML. Its `lune/` is one folder per layer (`api`, `models`, `data`, `session`, `qml`); a feature's files live under the layer that owns them:
-  - `qml/`: one CXX-Qt bridge per file, declaring what QML can use (each object's properties, signals, and invokable methods) and the C++ helpers Rust calls. CXX-Qt needs all of a QML module's bridges in one folder, so the code behind them lives elsewhere.
+  - `transport/`: one CXX-Qt bridge per file, declaring what QML can use (each object's properties, signals, and invokable methods) and the C++ helpers Rust calls. CXX-Qt needs all of a QML module's bridges in one folder, so the code behind them lives elsewhere.
   - `<feature>/api.rs` (or `<feature>/api/` when it has Qt-side parts, as `player/api/` does): the object QML uses directly, such as `library/api.rs` for `Library` and `preferences/api.rs` for `Preferences`, and its composition root.
   - `<feature>/model.rs` (or `<feature>/model/` if it grows): the list model behind that view, such as `albums/model.rs`, `filters/model.rs`, and `queue/model.rs`.
   - `library/data.rs`: the library thread and the writer that saves for it, re-exported from `domain-data-library`.
   - `session.rs`: the state those objects share, and what the library writer reads back from it. `session.rs` is the contract surface, re-exporting `app-session-contracts` and delegating to the private `session_provider.rs`; Qt-thread delivery and the engine-facing queue entry stay in the provider because they carry types from outside the contract.
   - `data/`: the resources shared across features: cover decoding, the connections an object keeps to its threads, and, in `data/platform/`, OS and desktop integration: media keys, the file manager, the clipboard, the desktop entry, and one app per library. `data/connections.rs` is the contract surface for `app-data-contracts`, with the gate in the private `data/connections_provider.rs`; covers and the OS adapters are Qt-bound and stay here.
-  - Helpers shared by several features sit at the root: `list_model.rs` is the list model base and `sort_menu.rs` the menu model. Otherwise helpers live with the code that uses them: the property setter is `qml/property.rs`, the ticker is `player/api/ticker.rs` (its only caller), and display strings and file URIs are crates in `crates/app.helper.<name>/` named by the helper, not by their consumers.
+  - Helpers shared by several features sit at the root: `list_model.rs` is the list model base and `sort_menu.rs` the menu model. Otherwise helpers live with the code that uses them: the property setter is `transport/property.rs`, the ticker is `player/api/ticker.rs` (its only caller), and display strings and file URIs are crates in `crates/app.helper.<name>/` named by the helper, not by their consumers.
   - `main.rs` starts the app and hands off to `lune/api/startup.rs`; `config.rs` reads the command line and the environment once.
 
-  Each folder is a module of the same name, so nothing needs `#[path]` to rename a module. A new bridge file goes in `qml/` and in `build.rs`'s list.
+  Each folder is a module of the same name, so nothing needs `#[path]` to rename a module. A new bridge file goes in `transport/` and in `build.rs`'s list.
 
   The QML views themselves live in `crates/qml/`, grouped by role in `panes/`, `menus/`, `lists/`, `dialogs/` and `controls/`, with `main.qml` and the `Theme.qml` singleton at the root. Its `README.md` maps every file to the APIs it uses and lists the rules those folders impose. Read it before adding a view: a new file goes in its role folder, and `build.rs` finds it without being told.
 
@@ -46,8 +46,8 @@ through its implementation.
 
 | Layer | Where | Contract |
 | --- | --- | --- |
-| QML views | `crates/qml/` | the bridge declarations in `lune/qml/`: the QML object names, properties, signals, and invokables; no rules |
-| Transport | `lune/qml/` | one bridge per QML object, marshalling only |
+| QML views | `crates/qml/` | the bridge declarations in `crates/app/transport/`: the QML object names, properties, signals, and invokables; no rules |
+| Transport | `crates/app/transport/` | one bridge per QML object, marshalling only |
 | Inbound startup | `qml.api/startup`, `lune/api/startup.rs` | `qml.api.contracts/startup` |
 | API | `lune/api/<feature>.rs`, `qml.api/<feature>` | `qml.api.contracts/<feature>` |
 | Domain | `qml.api.domain/<feature>`, rules in the unsliced `api.rs` | `qml.api.domain.contracts/<feature>` |
@@ -64,7 +64,7 @@ cover decoding, and OS adapters. Both are behind app contract crates; the
 private provider modules in `lune/` implement them.
 
 There is deliberately no `qml.src.contracts` crate. QML cannot import Rust;
-its only inbound surface is the CXX-Qt bridge declarations in `lune/qml`, which
+its only inbound surface is the CXX-Qt bridge declarations in `crates/app/transport`, which
 name every object, property, signal, and invokable it may use. The code behind
 that surface is `lune/api/<feature>.rs` or `model.rs`. `qml.api.contracts` is
 the next seam down (API to domain/session/data), not QML to `lune/`.
@@ -112,7 +112,7 @@ The folders are the map of execution, so a change that skips them makes the map 
 
 1. `crates/qml.api.contracts/<object>/` — a crate named `api-<object>-contracts`, one file per type, re-exported from `lib.rs`.
 2. `crates/app/api/<object>.rs` — the object's fields and methods: it builds those contracts and calls the layers, while the Qt side stays in the bridge.
-3. `crates/app/qml/<object>.rs` — the CXX-Qt bridge, and its path in `build.rs`'s list (a bridge left out of that list silently doesn't exist).
+3. `crates/app/transport/<object>.rs` — the CXX-Qt bridge, and its path in `build.rs`'s list (a bridge left out of that list silently doesn't exist).
 4. `crates/app/tests/<object>/api_test.rs` — `lune/tests/` mirrors `lune/`.
 5. The crate goes in the root `members` and `[workspace.dependencies]`, and in `crates/app/Cargo.toml`.
 

@@ -20,9 +20,9 @@ use domain_columns_contracts::ColumnsDomain;
 
 use crate::data::covers::{self, CoverRows};
 use crate::list_model::{self, text};
-use crate::qml::albums::qobject;
-use crate::qml::property::set;
 use crate::session::{self, Change};
+use crate::transport::albums::qobject;
+use crate::transport::property::set;
 use app_helper_format as format;
 
 /// Most tracks one row shows. An album is one delegate with a row per

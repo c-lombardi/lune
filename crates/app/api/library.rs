@@ -20,9 +20,9 @@ use crate::data::library::library_service::{
     Folder, Job, LibraryService, PUBLISH_DELAY, STALL_DEADLINE, StartupScan, Update,
     left_out_summary, watch_folder,
 };
-use crate::qml::library::qobject;
-use crate::qml::property::set;
 use crate::session::{self, SessionForWriter};
+use crate::transport::library::qobject;
+use crate::transport::property::set;
 use app_helper_format as format;
 
 #[derive(Default)]

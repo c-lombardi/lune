@@ -21,9 +21,9 @@ use domain_data_window_layout::FileWindowStore;
 use domain_session_window_layout_contracts::WindowLayoutSession;
 use domain_window_layout::StandardWindowLayoutDomain;
 
-use crate::qml::property::set;
-use crate::qml::window_layout::qobject;
 use crate::session;
+use crate::transport::property::set;
+use crate::transport::window_layout::qobject;
 
 static LAYOUT: OnceLock<WindowLayout> = OnceLock::new();
 

@@ -35,9 +35,9 @@ fn files(dir: &str, extension: &str) -> std::io::Result<Vec<PathBuf>> {
 )]
 fn main() -> std::io::Result<()> {
     // Every QML file and icon is built in, so a new one can't be left out. The
-    // views live beside the crate in `crates/qml`; the bridges in `qml/`.
+    // views live beside the crate in `crates/qml`; the bridges in `transport/`.
     println!("cargo::rerun-if-changed=../qml");
-    println!("cargo::rerun-if-changed=qml");
+    println!("cargo::rerun-if-changed=transport");
     println!("cargo::rerun-if-changed=../../packaging/icon/lune-1024.png");
 
     // cxx-qt registers each QML file at `qrc:/qt/qml/com/lune/player/<path>`
@@ -74,29 +74,29 @@ fn main() -> std::io::Result<()> {
     };
     builder
         .files([
-            "qml/album_grid.rs",
-            "qml/albums.rs",
-            "qml/bench.rs",
-            "qml/clipboard.rs",
-            "qml/color_scheme.rs",
-            "qml/columns.rs",
-            "qml/desktop_entry.rs",
-            "qml/filters.rs",
-            "qml/grouping_bar.rs",
-            "qml/left_out.rs",
-            "qml/library.rs",
-            "qml/list_model.rs",
-            "qml/logging.rs",
-            "qml/missing.rs",
-            "qml/player.rs",
-            "qml/playlists.rs",
-            "qml/preferences.rs",
-            "qml/self_test.rs",
-            "qml/track_properties.rs",
-            "qml/queue.rs",
-            "qml/single_instance.rs",
-            "qml/track_selection.rs",
-            "qml/window_layout.rs",
+            "transport/album_grid.rs",
+            "transport/albums.rs",
+            "transport/bench.rs",
+            "transport/clipboard.rs",
+            "transport/color_scheme.rs",
+            "transport/columns.rs",
+            "transport/desktop_entry.rs",
+            "transport/filters.rs",
+            "transport/grouping_bar.rs",
+            "transport/left_out.rs",
+            "transport/library.rs",
+            "transport/list_model.rs",
+            "transport/logging.rs",
+            "transport/missing.rs",
+            "transport/player.rs",
+            "transport/playlists.rs",
+            "transport/preferences.rs",
+            "transport/self_test.rs",
+            "transport/track_properties.rs",
+            "transport/queue.rs",
+            "transport/single_instance.rs",
+            "transport/track_selection.rs",
+            "transport/window_layout.rs",
         ])
         .qrc_resources(files("qml/icons", "svg")?)
         // The app icon stays in packaging/, where the bundles take it from.

@@ -16,8 +16,8 @@ use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QList, QString};
 use domain_track_selection::StandardTrackSelectionDomain;
 
-use crate::qml::property::set;
-use crate::qml::track_selection::qobject;
+use crate::transport::property::set;
+use crate::transport::track_selection::qobject;
 
 static SELECTION: OnceLock<TrackSelection> = OnceLock::new();
 

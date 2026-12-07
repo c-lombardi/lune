@@ -9,7 +9,7 @@ use crate::models::missing::MissingModelRust;
 pub mod qobject {
     unsafe extern "C++" {
         include!(<QtCore/QAbstractListModel>);
-        type QAbstractListModel = crate::qml::list_model::qobject::QAbstractListModel;
+        type QAbstractListModel = crate::transport::list_model::qobject::QAbstractListModel;
 
         include!("cxx-qt-lib/qmodelindex.h");
         type QModelIndex = cxx_qt_lib::QModelIndex;

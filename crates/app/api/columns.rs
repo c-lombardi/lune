@@ -13,7 +13,7 @@ use api_columns_contracts::{ColumnView, ColumnsApi};
 use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QStringList, QVariant};
 use domain_columns::StandardColumnsDomain;
 
-use crate::qml::columns::qobject;
+use crate::transport::columns::qobject;
 
 static COLUMNS: OnceLock<Columns> = OnceLock::new();
 

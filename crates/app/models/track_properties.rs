@@ -14,9 +14,9 @@ use crate::data::connections;
 use crate::data::platform::clipboard;
 use crate::data::platform::file_manager::{self, FileManager};
 use crate::list_model::{self, Role, text};
-use crate::qml::property::set;
-use crate::qml::track_properties::qobject;
 use crate::session;
+use crate::transport::property::set;
+use crate::transport::track_properties::qobject;
 use app_helper_format as format;
 
 #[derive(Debug, PartialEq)]

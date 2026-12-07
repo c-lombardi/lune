@@ -12,7 +12,7 @@ use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::fmt;
 use tracing_subscriber::prelude::*;
 
-use crate::qml::logging::ffi;
+use crate::transport::logging::ffi;
 
 /// False exactly where `windows_subsystem = "windows"` applies (main.rs).
 pub const HAS_CONSOLE: bool = !cfg!(all(windows, not(debug_assertions)));

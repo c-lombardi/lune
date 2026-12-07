@@ -8,7 +8,7 @@ per API, and this directory is grouped one folder per role.
 ## How a view reaches an API
 
 QML cannot see `qml.api` or `qml.api.contracts` at all. It sees exactly one
-surface: the CXX-Qt bridge in `qml/`, which declares the QML object and
+surface: the CXX-Qt bridge in `crates/app/transport/`, which declares the QML object and
 registers it in the module's `qmldir`. The bridge is the only place the two
 worlds meet.
 
@@ -17,7 +17,7 @@ Take `panes/TrackPane.qml` using `TrackSelection`:
 ```
 crates/qml/panes/TrackPane.qml
   uses the QML object            TrackSelection
-    declared in                  crates/app/qml/track_selection.rs
+    declared in                  crates/app/transport/track_selection.rs
                                  #[qml_element] type TrackSelection = super::TrackSelectionRust
       whose methods call         crates/app/track_selection/api.rs
                                  (the composition root: builds the API once, maps QVariants)
@@ -41,35 +41,35 @@ the bridge file and, where the object is sliced, its crate. `player.rs`
 declares `type Player = super::PlayerRust` and implements `qml.api/player`, and
 QML writes `Player`. So the relation is visible from the file names alone; the
 object table below is the same relation written out, and a test reads all three
-sources (`qml/*.rs`, `qml/**/*.qml`, this file) and fails when they disagree.
+sources (`transport/*.rs`, `qml/**/*.qml`, this file) and fails when they disagree.
 
 ## The object table
 
 The complete QML surface: every object, the bridge declaring it, and the slice
 implementing it. `—` means the bridge still holds its own orchestration in
-`lune/<feature>/api.rs` or `model.rs`; two are only slices' contracts so far
+`crates/app/api/<feature>.rs` or `models/<feature>.rs`; two are only slices' contracts so far
 (`library` and `preferences` have `qml.api.contracts/<name>` but no
 `qml.api/<name>` yet).
 
 | QML object | Bridge | Slice |
 | --- | --- | --- |
-| `AlbumGridModel` | `qml/album_grid.rs` | — |
-| `AlbumListModel` | `qml/albums.rs` | — |
-| `BenchProbe` | `qml/bench.rs` | — |
-| `Columns` | `qml/columns.rs` | `qml.api/columns` |
-| `Filters` | `qml/filters.rs` | — |
-| `GroupingBar` | `qml/grouping_bar.rs` | `qml.api/grouping_bar` |
-| `LeftOutModel` | `qml/left_out.rs` | — |
-| `Library` | `qml/library.rs` | — |
-| `MissingModel` | `qml/missing.rs` | — |
-| `Player` | `qml/player.rs` | `qml.api/player` |
-| `Playlists` | `qml/playlists.rs` | — |
-| `Preferences` | `qml/preferences.rs` | — |
-| `TrackProperties` | `qml/track_properties.rs` | — |
-| `Queue` | `qml/queue.rs` | `qml.api/queue` |
-| `SelfTest` | `qml/self_test.rs` | — |
-| `TrackSelection` | `qml/track_selection.rs` | `qml.api/track_selection` |
-| `WindowLayout` | `qml/window_layout.rs` | `qml.api/window_layout` |
+| `AlbumGridModel` | `transport/album_grid.rs` | — |
+| `AlbumListModel` | `transport/albums.rs` | — |
+| `BenchProbe` | `transport/bench.rs` | — |
+| `Columns` | `transport/columns.rs` | `qml.api/columns` |
+| `Filters` | `transport/filters.rs` | — |
+| `GroupingBar` | `transport/grouping_bar.rs` | `qml.api/grouping_bar` |
+| `LeftOutModel` | `transport/left_out.rs` | — |
+| `Library` | `transport/library.rs` | — |
+| `MissingModel` | `transport/missing.rs` | — |
+| `Player` | `transport/player.rs` | `qml.api/player` |
+| `Playlists` | `transport/playlists.rs` | — |
+| `Preferences` | `transport/preferences.rs` | — |
+| `TrackProperties` | `transport/track_properties.rs` | — |
+| `Queue` | `transport/queue.rs` | `qml.api/queue` |
+| `SelfTest` | `transport/self_test.rs` | — |
+| `TrackSelection` | `transport/track_selection.rs` | `qml.api/track_selection` |
+| `WindowLayout` | `transport/window_layout.rs` | `qml.api/window_layout` |
 
 Six bridges expose no QML object and are not in the table: `clipboard.rs`,
 `color_scheme.rs`, `desktop_entry.rs`, `list_model.rs`, `logging.rs` and
@@ -88,7 +88,7 @@ layers it crosses are the ones in the sections above.
    `playRequested(viewIndex)`.
 3. `qml/main.qml` — `onPlayRequested` calls `playView(start)`, which calls
    `Player.play("view", index)` for the row the view starts at.
-4. `qml/player.rs` — the bridge's `play` calls the app's composition
+4. `transport/player.rs` — the bridge's `play` calls the app's composition
    root with the row.
 5. `src/player/api/mod.rs` — `play` asks the slice for its instructions, then
    copies the new state into the QObject's properties. It holds no queue
@@ -142,7 +142,7 @@ The return path is the poll, not a callback:
 ## What each file uses
 
 Measured from the files themselves, by the test in
-`lune/tests/qml_api_map_test.rs`. `—` means the view touches no API: it is
+`crates/app/tests/qml_api_map_test.rs`. `—` means the view touches no API: it is
 presentation only.
 
 | File | Objects |
@@ -216,7 +216,7 @@ where they happen:
 
 1. **Nothing is left out of the build.** `build.rs`'s `files()` walks `qml/`
    recursively, and so does the `qml_sources()` helper in
-   `lune/tests/main_test.rs`. Both used to read one level and would silently
+   `crates/app/tests/main_test.rs`. Both used to read one level and would silently
    drop every view in a subdirectory.
 2. **A file in a subdirectory implicitly imports that subdirectory, not the
    module.** So each file that instantiates a sibling imports

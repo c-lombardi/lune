@@ -4,7 +4,7 @@
 //! document true.
 //!
 //! It reads the three sources and compares them:
-//! - `lune/qml/*.rs`, the CXX-Qt bridges: the only surface QML can name. An
+//! - `crates/app/transport/*.rs`, the CXX-Qt bridges: the only surface QML can name. An
 //!   object's name is `#[qml_element = "Name"]` when given, else its `type`.
 //! - `qml/**/*.qml`, the views: which objects each one actually mentions.
 //! - `crates/qml/README.md`, the map: a view's row must list exactly the
@@ -21,13 +21,13 @@ fn app_dir() -> PathBuf {
 struct Bridge {
     /// The name QML uses.
     object: String,
-    /// The bridge file, relative to the crate, e.g. `lune/qml/player.rs`.
+    /// The bridge file, relative to the crate, e.g. `transport/player.rs`.
     file: String,
 }
 
 /// Every bridge that exposes a QML object.
 fn bridges() -> Vec<Bridge> {
-    let dir = app_dir().join("qml");
+    let dir = app_dir().join("transport");
     let mut paths: Vec<PathBuf> = std::fs::read_dir(&dir)
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -52,7 +52,7 @@ fn bridges() -> Vec<Bridge> {
             {
                 bridges.push(Bridge {
                     object: explicit.unwrap_or_else(|| ident.to_owned()),
-                    file: format!("qml/{}", path.file_name().unwrap().to_string_lossy()),
+                    file: format!("transport/{}", path.file_name().unwrap().to_string_lossy()),
                 });
                 element = None;
             }
@@ -262,7 +262,7 @@ fn the_object_table_names_only_real_bridges() {
             .unwrap_or_default();
         let bridge = by_object
             .get(object)
-            .unwrap_or_else(|| panic!("`{object}` is not a bridge in lune/qml"));
+            .unwrap_or_else(|| panic!("`{object}` is not a bridge in transport/"));
         assert_eq!(
             Path::new(&bridge.file),
             Path::new(bridge_file),

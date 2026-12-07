@@ -4,7 +4,7 @@
 
 // One folder per consumer feature: each holds the API and/or list model that
 // names it. `data/` holds the resources the features share, `session.rs` the
-// state they share, and `qml/` the CXX-Qt bridges (one folder, which CXX-Qt
+// state they share, and `transport/` the CXX-Qt bridges (one folder, which CXX-Qt
 // requires). `main.rs` is the process entry, and its own work is
 // `api::startup::api`.
 mod api;
@@ -13,12 +13,12 @@ mod data;
 mod list_model;
 mod logging;
 mod models;
-mod qml;
 mod session;
 mod sort_menu;
 #[cfg(test)]
 #[path = "tests/test_util.rs"]
 mod test_util;
+mod transport;
 
 use std::time::Instant;
 

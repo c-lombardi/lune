@@ -10,7 +10,7 @@ use std::time::Duration;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
 
-use crate::qml::self_test::qobject;
+use crate::transport::self_test::qobject;
 
 /// How long the scripted run may take before the app gives up on it.
 const DEADLINE: Duration = Duration::from_secs(45);

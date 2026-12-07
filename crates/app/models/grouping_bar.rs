@@ -17,8 +17,8 @@ use domain_grouping_bar_contracts::Selection;
 
 use crate::api::grouping_bar;
 use crate::list_model::{self, Role, text};
-use crate::qml::grouping_bar::qobject;
 use crate::session::{self, Change};
+use crate::transport::grouping_bar::qobject;
 
 /// One row: a tab of the bar.
 #[derive(Debug, Clone, PartialEq, Eq)]
