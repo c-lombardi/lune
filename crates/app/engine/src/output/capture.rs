@@ -1,5 +1,5 @@
 //! The capture output: renders to a WAV file instead of a device, paced in
-//! real time or as fast as the decoder supplies audio.
+//! real time or as fast as the output buffer handler supplies audio.
 
 use std::fs::File;
 use std::io::{BufWriter, Seek, SeekFrom, Write};
@@ -43,8 +43,8 @@ pub(super) fn run_capture(
         let wait = if realtime {
             (started + block_time * rendered_blocks).saturating_duration_since(Instant::now())
         } else if renderer.available_frames() < CAPTURE_BLOCK_FRAMES {
-            // As fast as possible, but never ahead of the decoder (and no
-            // busy loop while idle).
+            // As fast as possible, but never ahead of the output buffer
+            // handler (and no busy loop while idle).
             Duration::from_millis(1)
         } else {
             Duration::ZERO

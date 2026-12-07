@@ -97,7 +97,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "api-columns"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "api-columns-contracts",
  "domain-columns-contracts",
@@ -106,11 +106,11 @@ dependencies = [
 
 [[package]]
 name = "api-columns-contracts"
-version = "1.2.7"
+version = "1.2.8"
 
 [[package]]
 name = "api-grouping-bar"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "api-grouping-bar-contracts",
  "domain-data-grouping-bar-contracts",
@@ -120,18 +120,18 @@ dependencies = [
 
 [[package]]
 name = "api-grouping-bar-contracts"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-grouping-bar-contracts",
 ]
 
 [[package]]
 name = "api-library-contracts"
-version = "1.2.7"
+version = "1.2.8"
 
 [[package]]
 name = "api-player"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "api-player-contracts",
  "domain-data-player-contracts",
@@ -142,7 +142,7 @@ dependencies = [
 
 [[package]]
 name = "api-player-contracts"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-data-player-contracts",
  "domain-player-contracts",
@@ -150,11 +150,11 @@ dependencies = [
 
 [[package]]
 name = "api-preferences-contracts"
-version = "1.2.7"
+version = "1.2.8"
 
 [[package]]
 name = "api-queue"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "api-queue-contracts",
  "domain-data-queue-contracts",
@@ -165,22 +165,22 @@ dependencies = [
 
 [[package]]
 name = "api-queue-contracts"
-version = "1.2.7"
+version = "1.2.8"
 
 [[package]]
 name = "api-startup"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "api-startup-contracts",
 ]
 
 [[package]]
 name = "api-startup-contracts"
-version = "1.2.7"
+version = "1.2.8"
 
 [[package]]
 name = "api-track-selection"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "api-track-selection-contracts",
  "domain-track-selection",
@@ -189,14 +189,14 @@ dependencies = [
 
 [[package]]
 name = "api-track-selection-contracts"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-track-selection-contracts",
 ]
 
 [[package]]
 name = "api-window-layout"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "api-window-layout-contracts",
  "domain-data-window-layout-contracts",
@@ -207,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "api-window-layout-contracts"
-version = "1.2.7"
+version = "1.2.8"
 
 [[package]]
 name = "arrayvec"
@@ -790,7 +790,7 @@ dependencies = [
 
 [[package]]
 name = "domain-columns"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-columns-contracts",
  "lune-core",
@@ -799,14 +799,14 @@ dependencies = [
 
 [[package]]
 name = "domain-columns-contracts"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "lune-core",
 ]
 
 [[package]]
 name = "domain-data-grouping-bar"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-data-grouping-bar-contracts",
  "domain-grouping-bar-contracts",
@@ -814,14 +814,14 @@ dependencies = [
 
 [[package]]
 name = "domain-data-grouping-bar-contracts"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-grouping-bar-contracts",
 ]
 
 [[package]]
 name = "domain-data-library"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts",
  "lune-core",
@@ -830,7 +830,7 @@ dependencies = [
 
 [[package]]
 name = "domain-data-platform"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "dbus",
  "domain-data-platform-contracts",
@@ -842,11 +842,11 @@ dependencies = [
 
 [[package]]
 name = "domain-data-platform-contracts"
-version = "1.2.7"
+version = "1.2.8"
 
 [[package]]
 name = "domain-data-player"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-data-player-contracts",
  "domain-player-contracts",
@@ -855,14 +855,14 @@ dependencies = [
 
 [[package]]
 name = "domain-data-player-contracts"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-player-contracts",
 ]
 
 [[package]]
 name = "domain-data-queue"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-data-queue-contracts",
  "domain-queue-contracts",
@@ -871,14 +871,14 @@ dependencies = [
 
 [[package]]
 name = "domain-data-queue-contracts"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-queue-contracts",
 ]
 
 [[package]]
 name = "domain-data-window-layout"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-data-window-layout-contracts",
  "lune-core",
@@ -886,7 +886,7 @@ dependencies = [
 
 [[package]]
 name = "domain-data-window-layout-contracts"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "lune-core",
  "thiserror 2.0.21",
@@ -894,18 +894,18 @@ dependencies = [
 
 [[package]]
 name = "domain-grouping-bar"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-grouping-bar-contracts",
 ]
 
 [[package]]
 name = "domain-grouping-bar-contracts"
-version = "1.2.7"
+version = "1.2.8"
 
 [[package]]
 name = "domain-player"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-player-contracts",
  "library-player-preferences-queue-track-properties-format",
@@ -913,22 +913,22 @@ dependencies = [
 
 [[package]]
 name = "domain-player-contracts"
-version = "1.2.7"
+version = "1.2.8"
 
 [[package]]
 name = "domain-queue"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-queue-contracts",
 ]
 
 [[package]]
 name = "domain-queue-contracts"
-version = "1.2.7"
+version = "1.2.8"
 
 [[package]]
 name = "domain-session-bench-library-player-preferences-queue-startup-window-layout"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts",
  "lune-core",
@@ -938,14 +938,14 @@ dependencies = [
 
 [[package]]
 name = "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "lune-core",
 ]
 
 [[package]]
 name = "domain-session-grouping-bar"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-grouping-bar-contracts",
  "domain-session-grouping-bar-contracts",
@@ -953,14 +953,14 @@ dependencies = [
 
 [[package]]
 name = "domain-session-grouping-bar-contracts"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-grouping-bar-contracts",
 ]
 
 [[package]]
 name = "domain-session-player"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-session-bench-library-player-preferences-queue-startup-window-layout",
  "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts",
@@ -969,32 +969,32 @@ dependencies = [
 
 [[package]]
 name = "domain-session-player-contracts"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts",
 ]
 
 [[package]]
 name = "domain-session-queue"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-session-queue-contracts",
 ]
 
 [[package]]
 name = "domain-session-queue-contracts"
-version = "1.2.7"
+version = "1.2.8"
 
 [[package]]
 name = "domain-session-window-layout-contracts"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "lune-core",
 ]
 
 [[package]]
 name = "domain-track-selection"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-track-selection-contracts",
  "proptest",
@@ -1002,11 +1002,11 @@ dependencies = [
 
 [[package]]
 name = "domain-track-selection-contracts"
-version = "1.2.7"
+version = "1.2.8"
 
 [[package]]
 name = "domain-window-layout"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "domain-columns",
  "domain-columns-contracts",
@@ -1017,7 +1017,7 @@ dependencies = [
 
 [[package]]
 name = "domain-window-layout-contracts"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "lune-core",
 ]
@@ -1442,7 +1442,7 @@ dependencies = [
 
 [[package]]
 name = "library-player-preferences-queue-track-properties-format"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "lune-core",
  "proptest",
@@ -1511,7 +1511,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lune-app"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "anyhow",
  "api-columns",
@@ -1578,7 +1578,7 @@ dependencies = [
 
 [[package]]
 name = "lune-cli"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "anyhow",
  "clap",
@@ -1588,7 +1588,7 @@ dependencies = [
 
 [[package]]
 name = "lune-core"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "blake3",
  "caseless",
@@ -1608,7 +1608,7 @@ dependencies = [
 
 [[package]]
 name = "lune-engine"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "cpal",
  "lune-core",
@@ -1622,7 +1622,7 @@ dependencies = [
 
 [[package]]
 name = "lune-pulse-cookie"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "pulseaudio",
  "tracing",
@@ -1982,7 +1982,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "player-preferences-startup-track-properties-uri"
-version = "1.2.7"
+version = "1.2.8"
 dependencies = [
  "proptest",
 ]

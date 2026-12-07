@@ -189,8 +189,8 @@ impl Converter {
     }
 
     /// Turns a panic inside rubato into an error, so it can't kill the
-    /// decoder thread. The stream's state is unknown afterwards, so it is
-    /// dropped; the next input starts a new one.
+    /// output buffer handler thread. The stream's state is unknown
+    /// afterwards, so it is dropped; the next input starts a new one.
     fn guarded<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
         match catch_unwind(AssertUnwindSafe(|| f(self))) {
             Ok(result) => result,

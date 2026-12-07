@@ -24,7 +24,6 @@ mod writer_loop;
 mod writes;
 
 use close_on_exit::CloseOnExit;
-use lanes::Lanes;
 use saver::Saver;
 pub use write::Write;
 use writer_loop::Writer;

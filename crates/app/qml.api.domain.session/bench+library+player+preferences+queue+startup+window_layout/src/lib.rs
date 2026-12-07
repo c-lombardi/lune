@@ -1,7 +1,8 @@
 //! The state the QML-facing objects use. QML creates those objects without
 //! constructor arguments, so the state they read and write lives here: the
 //! catalog and current view (UI thread only), and the queue (reached by the
-//! decoder thread through [`EngineQueue`]). Its directory names the features
+//! output buffer handler thread through [`EngineQueue`]). Its directory names
+//! the features
 //! that depend on it. Objects that show it subscribe to its
 //! [`Change`]s with [`subscribe`]. The app's Qt bridge turns a subscription
 //! into a queued call on the Qt thread.

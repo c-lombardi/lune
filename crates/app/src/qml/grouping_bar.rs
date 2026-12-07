@@ -17,6 +17,8 @@ pub mod qobject {
         type QVariant = cxx_qt_lib::QVariant;
         include!("cxx-qt-lib/qhash.h");
         type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
     }
 
     extern "RustQt" {
@@ -29,7 +31,7 @@ pub mod qobject {
 
     unsafe extern "RustQt" {
         #[qinvokable]
-        fn choose(self: Pin<&mut GroupingBar>, row: i32);
+        fn choose(self: Pin<&mut GroupingBar>, source_id: &QString);
 
         #[qinvokable]
         #[cxx_override]

@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use cxx_qt::casting::Upcast;
 use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QVariant};
+use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
 use domain_grouping_bar_contracts::Selection;
 
 use crate::api::domain::session::{self, Change};
@@ -92,10 +92,11 @@ impl qobject::GroupingBar {
         self.as_mut().mark(selection.id());
     }
 
-    pub(crate) fn choose(self: Pin<&mut Self>, row: i32) {
-        let Some(id) = list_model::item(&self.rows, row).map(|row| row.id.clone()) else {
+    pub(crate) fn choose(self: Pin<&mut Self>, source_id: &QString) {
+        let id = source_id.to_string();
+        if !self.rows.iter().any(|row| row.id == id) {
             return;
-        };
+        }
         if let Err(err) = grouping_bar::choose(&id) {
             tracing::warn!(%err, "the grouping bar could not choose {id}");
         }

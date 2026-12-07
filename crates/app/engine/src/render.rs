@@ -16,12 +16,13 @@ pub struct Shared {
     pub paused: AtomicBool,
     /// Output volume, as `f32` bits.
     volume: AtomicU32,
-    /// Set by the decoder while more audio is coming, so an empty ring
-    /// counts as an underrun rather than the end of playback.
+    /// Set by the output buffer handler while more audio is coming, so an
+    /// empty ring counts as an underrun rather than the end of playback.
     pub expecting_data: AtomicBool,
     pub underruns: AtomicU64,
-    /// Set by `Player::play` until the decoder has handled the request, so
-    /// status reads "playing" (loading) instead of "stopped" meanwhile.
+    /// Set by `Player::play` until the output buffer handler has handled the
+    /// request, so status reads "playing" (loading) instead of "stopped"
+    /// meanwhile.
     /// Not used by the callback.
     pub starting: AtomicBool,
     /// Set by the output's error callback (e.g. the device was unplugged).

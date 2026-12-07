@@ -11,7 +11,8 @@ pub enum OutputKind {
         rate: u32,
         channels: usize,
         /// Pace rendering in real time (like a device). When false, renders as
-        /// fast as the decoder can supply audio, without counting underruns.
+        /// fast as the output buffer handler can supply audio, without
+        /// counting underruns.
         realtime: bool,
     },
 }

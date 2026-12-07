@@ -57,8 +57,8 @@ impl Saver {
             return;
         };
         // Copied out of the session first: the database can be busy for
-        // seconds (a scan), and the decoder and the UI need the queue
-        // meanwhile.
+        // seconds (a scan), and the output buffer handler and the UI need
+        // the queue meanwhile.
         let result = if save == Save::Queue {
             let snapshot = self.session.snapshot();
             library.save_queue(&snapshot)

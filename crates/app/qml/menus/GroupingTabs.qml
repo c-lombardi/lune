@@ -19,7 +19,7 @@ RowLayout {
         RowLayout {
             id: entry
             spacing: 0
-            required property int index
+            required property string sourceId
             required property bool current
             required property string title
             required property string kind
@@ -38,7 +38,7 @@ RowLayout {
                 text: entry.title
                 font.bold: entry.current
                 toggledOn: entry.current
-                onToggleRequested: GroupingBar.choose(entry.index)
+                onToggleRequested: GroupingBar.choose(entry.sourceId)
                 contentItem: Item {
                     implicitWidth: widest.implicitWidth
                     implicitHeight: label.implicitHeight

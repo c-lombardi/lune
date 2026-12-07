@@ -69,9 +69,9 @@ fn without_gapless_every_frame_of_each_track_plays() {
     assert_eq!(frames, 32_653 + 20_001);
 }
 
-/// The decoder waits for a resume while a track plays out paused, so the
-/// resume must wake it, or the next track never opens. Realtime, so A is
-/// still playing when it pauses.
+/// The output buffer handler waits for a resume while a track plays out
+/// paused, so the resume must wake it, or the next track never opens.
+/// Realtime, so A is still playing when it pauses.
 #[test]
 fn without_gapless_a_resume_while_a_track_plays_out_goes_on_to_the_next() {
     let dir = TempDir::new();
@@ -101,7 +101,8 @@ fn without_gapless_a_resume_while_a_track_plays_out_goes_on_to_the_next() {
         std::thread::sleep(Duration::from_millis(1));
     }
     player.pause();
-    // Time for the decoder to read the rest of A and wait for the resume.
+    // Time for the output buffer handler to read the rest of A and wait for
+    // the resume.
     std::thread::sleep(Duration::from_millis(100));
     player.resume();
     wait_stopped(&player);

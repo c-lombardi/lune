@@ -1,5 +1,5 @@
 //! Every frame pushed into the ring has an index on one shared timeline. The
-//! decoder records where each track starts on it ([`crate::timeline`]); the audio
+//! output buffer handler records where each track starts on it ([`crate::timeline`]); the audio
 //! callback counts frames consumed. The playing track and its position come
 //! from frames consumed, not frames decoded.
 
@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use rtrb::RingBuffer;
 
+use crate::audio_output_buffer_handler::{AudioOutputBufferHandler, Command};
 use crate::contracts::PlayQueue;
-use crate::decoder::{Command, Decoder};
 use crate::output::{self, Output, OutputKind, OutputSpec};
 use crate::queue::{EntryId, QueueEntry};
 use crate::render::{Renderer, Shared};
@@ -80,7 +80,7 @@ pub struct Player {
     shared: Arc<Shared>,
     timeline: Arc<Mutex<Timeline>>,
     spec: OutputSpec,
-    decoder: Option<JoinHandle<()>>,
+    handler: Option<JoinHandle<()>>,
     output: Option<Output>,
 }
 
@@ -110,7 +110,7 @@ impl Player {
 
         let timeline = Arc::new(Mutex::new(Timeline::new()));
         let (commands, command_rx) = mpsc::channel();
-        let decoder = Decoder::new(
+        let handler = AudioOutputBufferHandler::new(
             queue,
             Arc::clone(&shared),
             Arc::clone(&timeline),
@@ -121,15 +121,15 @@ impl Player {
             output.waker(),
             config.gapless,
         );
-        let decoder = std::thread::Builder::new()
-            .name("lune-decoder".into())
-            .spawn(move || decoder.run())?;
+        let handler = std::thread::Builder::new()
+            .name("lune-out-buffer".into())
+            .spawn(move || handler.run())?;
         Ok(Self {
             commands,
             shared,
             timeline,
             spec,
-            decoder: Some(decoder),
+            handler: Some(handler),
             output: Some(output),
         })
     }
@@ -159,7 +159,7 @@ impl Player {
     pub fn resume(&self) {
         self.wake_output();
         self.shared.paused.store(false, Ordering::Relaxed);
-        // Only fails once the decoder has stopped.
+        // Only fails once the output buffer handler has stopped.
         let _ = self.commands.send(Command::Resumed);
     }
 
@@ -272,8 +272,8 @@ impl Player {
 impl Drop for Player {
     fn drop(&mut self) {
         let _ = self.commands.send(Command::Shutdown);
-        if let Some(decoder) = self.decoder.take() {
-            let _ = decoder.join();
+        if let Some(handler) = self.handler.take() {
+            let _ = handler.join();
         }
         drop(self.output.take());
     }
