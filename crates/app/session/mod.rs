@@ -202,5 +202,5 @@ pub fn save(what: Save) {
 pub fn finish_saving() {
     current().finish_saving();
 }
-mod contract;
+pub(crate) use crate::session_contracts as contract;
 mod domain;

@@ -2,6 +2,9 @@
 //! the payloads the QML bridges hold, the grouping-bar and queue surfaces the
 //! models call, and the startup entry. The implementations are in
 //! `app.api.domain`.
+//!
+//! This is the dotted folder beside `api/`, named for the access path; `api/mod.rs`
+//! re-exports it as its `contract`.
 
 pub(crate) use crate::api::domain::bench::BenchProbeRust;
 pub(crate) use crate::api::domain::columns::ColumnsRust;

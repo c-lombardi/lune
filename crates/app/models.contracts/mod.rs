@@ -1,6 +1,9 @@
 //! What the rest of the app may name of the model layer
 //! (`app.models.contracts`): the model types the QML bridges hold. The
 //! implementations are in `app.models.domain`.
+//!
+//! This is the dotted folder beside `models/`, named for the access path;
+//! `models/mod.rs` re-exports it as its `contract`.
 
 pub(crate) use crate::models::domain::album_grid::AlbumGridModelRust;
 pub(crate) use crate::models::domain::albums::AlbumListModelRust;

@@ -4,5 +4,5 @@
 //! re-exports, and the OS adapters, which are Qt- or platform-bound and stay
 //! here.
 
-pub(crate) mod contract;
+pub(crate) use crate::data_contracts as contract;
 pub(crate) mod domain;

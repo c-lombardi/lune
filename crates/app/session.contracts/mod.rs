@@ -4,6 +4,9 @@
 //! queue, the playlists and the settings the UI shows, and announces every
 //! change through [`Change`]. Features read and write it only through
 //! [`Session`]; the implementation and its Qt-thread delivery stay in the app.
+//!
+//! This is the dotted folder beside `session/`, named for the access path;
+//! `session/mod.rs` re-exports it as its `contract`.
 
 use std::collections::BTreeSet;
 use std::rc::Rc;

@@ -14,7 +14,7 @@ members = [
     # is the consumer those paths start from, so the API slice's contracts are
     # `qml.api.contracts` rather than repeating `app`. The app's own session and
     # connection ports stay inside it, since only its providers implement them:
-    # `crates/app/session/contract.rs` and `crates/app/data/contract/connections.rs`.
+    # `crates/app/session.contracts/` and `crates/app/data.contracts/connections.rs`.
     # `engine.contracts` holds the audio engine's player and queue ports, and
     # `engine` is the app's consumer of them; `core.contracts` and `core` do the
     # same for the app's read-only core connection. A boundary is named after

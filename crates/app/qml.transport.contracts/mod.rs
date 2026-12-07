@@ -17,7 +17,7 @@
 //!
 //! The bridges are re-exported here so the views' access path is this one
 //! contract module, the same way the rest of the app reaches the layers
-//! through their `contract.rs`; nothing outside `transport` names a bridge
+//! through their `contract` module; nothing outside `transport` names a bridge
 //! file directly. [`set`] is the transport side of the objects' properties:
 //! the code behind a bridge updates the property the contract declares
 //! through it, so that code names this module too, not `property.rs`.
