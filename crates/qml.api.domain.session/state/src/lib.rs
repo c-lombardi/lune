@@ -2,8 +2,8 @@
 //! constructor arguments, so the state they read and write lives here: the
 //! catalog and current view (UI thread only), and the queue (reached by the
 //! output buffer handler thread through [`EngineQueue`]). Its directory names
-//! the features
-//! that depend on it. Objects that show it subscribe to its
+//! the helper it produces, not the features that depend on it. Objects that
+//! show it subscribe to its
 //! [`Change`]s with [`subscribe`]. The app's Qt bridge turns a subscription
 //! into a queued call on the Qt thread.
 

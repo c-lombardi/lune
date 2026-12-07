@@ -8,7 +8,7 @@ use crate::contracts::CurrentRowNotice;
 
 /// The player's session, over the state the whole UI shares.
 ///
-/// Everything but the queue pane's notice is `domain-session-bench-library-player-preferences-queue-startup-window-layout`'s own
+/// Everything but the queue pane's notice is `domain-session-state`'s own
 /// state; the notice is the one thing that lives in another slice's bridge, so
 /// it comes in through [`CurrentRowNotice`].
 pub struct SharedPlayerSession {

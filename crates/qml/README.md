@@ -114,7 +114,7 @@ layers it crosses are the ones in the sections above.
    seek, the entry, the stop, the pause, the queue's news, the gain. The
    bridge only carries each one out: `session::entry_of`, in the session
    state crate
-   (`crates/qml.api.domain.session/bench+library+player+preferences+queue+startup+window_layout/src/lib.rs`),
+   (`crates/qml.api.domain.session/state/src/lib.rs`),
    reads the slot's path and ReplayGain and builds the engine's `QueueEntry`,
    then
    `lune_engine::Player::play` takes it.

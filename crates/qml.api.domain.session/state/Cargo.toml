@@ -1,5 +1,5 @@
 [package]
-name = "domain-session-bench-library-player-preferences-queue-startup-window-layout"
+name = "domain-session-state"
 description = "The state the QML-created APIs read and write, and the engine's view of the queue."
 version.workspace = true
 edition.workspace = true
@@ -13,7 +13,7 @@ name = "session_state"
 [dependencies]
 lune-core.workspace = true
 app-engine-contracts.workspace = true
-domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts.workspace = true
+domain-session-state-contracts.workspace = true
 tracing.workspace = true
 
 [lints]

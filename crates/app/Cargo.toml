@@ -37,7 +37,7 @@ api-window-layout-contracts.workspace = true
 api-startup-contracts.workspace = true
 app-helper-format.workspace = true
 app-helper-uri.workspace = true
-domain-session-bench-library-player-preferences-queue-startup-window-layout.workspace = true
+domain-session-state.workspace = true
 domain-data-platform.workspace = true
 domain-data-library.workspace = true
 # The GroupingBar slice: its API and the contracts of the layers it

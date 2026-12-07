@@ -4,7 +4,7 @@
 //!
 //! The UI only receives [`library_service::Update`]s; the writer takes
 //! [`writer::Write`]s, and saves go through the session's
-//! `domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts::SaveSink`, which [`writer::Writes`]
+//! `domain-session-state-contracts::SaveSink`, which [`writer::Writes`]
 //! implements.
 //! The queue those saves carry is read through [`SessionSaves`], which the
 //! app implements over the session.

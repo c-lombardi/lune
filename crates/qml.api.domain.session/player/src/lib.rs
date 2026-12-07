@@ -2,7 +2,7 @@
 //! the queue pane marks.
 //!
 //! [`SharedPlayerSession`] implements `domain-session-player-contracts::PlayerSession`
-//! over the state the whole UI shares (`domain-session-bench-library-player-preferences-queue-startup-window-layout`), and hands the
+//! over the state the whole UI shares (`domain-session-state`), and hands the
 //! queue pane's notice to a small port the app implements.
 //!
 //! The API depends on the contract, so this can be swapped or faked.

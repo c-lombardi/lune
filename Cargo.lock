@@ -265,7 +265,7 @@ dependencies = [
 name = "app-session-contracts"
 version = "1.2.8"
 dependencies = [
- "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts",
+ "domain-session-state-contracts",
  "lune-core",
 ]
 
@@ -883,7 +883,7 @@ dependencies = [
 name = "domain-data-library"
 version = "1.2.8"
 dependencies = [
- "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts",
+ "domain-session-state-contracts",
  "lune-core",
  "tracing",
 ]
@@ -987,23 +987,6 @@ name = "domain-queue-contracts"
 version = "1.2.8"
 
 [[package]]
-name = "domain-session-bench-library-player-preferences-queue-startup-window-layout"
-version = "1.2.8"
-dependencies = [
- "app-engine-contracts",
- "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts",
- "lune-core",
- "tracing",
-]
-
-[[package]]
-name = "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts"
-version = "1.2.8"
-dependencies = [
- "lune-core",
-]
-
-[[package]]
 name = "domain-session-grouping-bar"
 version = "1.2.8"
 dependencies = [
@@ -1022,16 +1005,16 @@ dependencies = [
 name = "domain-session-player"
 version = "1.2.8"
 dependencies = [
- "domain-session-bench-library-player-preferences-queue-startup-window-layout",
- "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts",
  "domain-session-player-contracts",
+ "domain-session-state",
+ "domain-session-state-contracts",
 ]
 
 [[package]]
 name = "domain-session-player-contracts"
 version = "1.2.8"
 dependencies = [
- "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts",
+ "domain-session-state-contracts",
 ]
 
 [[package]]
@@ -1044,6 +1027,23 @@ dependencies = [
 [[package]]
 name = "domain-session-queue-contracts"
 version = "1.2.8"
+
+[[package]]
+name = "domain-session-state"
+version = "1.2.8"
+dependencies = [
+ "app-engine-contracts",
+ "domain-session-state-contracts",
+ "lune-core",
+ "tracing",
+]
+
+[[package]]
+name = "domain-session-state-contracts"
+version = "1.2.8"
+dependencies = [
+ "lune-core",
+]
 
 [[package]]
 name = "domain-session-window-layout-contracts"
@@ -1611,13 +1611,13 @@ dependencies = [
  "domain-player-contracts",
  "domain-queue",
  "domain-queue-contracts",
- "domain-session-bench-library-player-preferences-queue-startup-window-layout",
  "domain-session-grouping-bar",
  "domain-session-grouping-bar-contracts",
  "domain-session-player",
  "domain-session-player-contracts",
  "domain-session-queue",
  "domain-session-queue-contracts",
+ "domain-session-state",
  "domain-session-window-layout-contracts",
  "domain-track-selection",
  "domain-window-layout",

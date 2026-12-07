@@ -8,7 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts.workspace = true
+domain-session-state-contracts.workspace = true
 
 [lints]
 workspace = true

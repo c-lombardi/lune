@@ -17,7 +17,7 @@ members = [
     # `app.engine` is the app's consumer of them. `app.core.contracts` and
     # `app.core` do the same for the app's read-only core connection. A
     # boundary is named after itself, not put in a grouping folder. Helpers below every
-    # layer sit in a directory named by the features that use them. `lune-core`
+    # layer sit in a directory named by the helper they expose. `lune-core`
     # stays at `crates/`, since both binaries use it.
     "crates/qml.api.contracts/grouping_bar",
     "crates/qml.api.contracts/columns",
@@ -55,8 +55,8 @@ members = [
     "crates/qml.api.domain/window_layout",
     "crates/qml.api.domain.data.contracts/window_layout",
     "crates/qml.api.domain.data/window_layout",
-    "crates/qml.api.domain.session.contracts/bench+library+player+preferences+queue+startup+window_layout",
-    "crates/qml.api.domain.session/bench+library+player+preferences+queue+startup+window_layout",
+    "crates/qml.api.domain.session.contracts/state",
+    "crates/qml.api.domain.session/state",
     "crates/qml.api.domain.session.contracts/grouping_bar",
     "crates/qml.api.domain.session/grouping_bar",
     "crates/qml.api.domain.session.contracts/player",
@@ -98,11 +98,10 @@ lune-pulse-cookie = { path = "crates/pulse-cookie" }
 # after `qml.api` up to `.contracts` (`api` for `qml.api.contracts`), joined
 # with hyphens: `qml.api.domain.data/library` is `domain-data-library` and
 # `qml.api.contracts/columns` is `api-columns-contracts`.
-# A crate that several features depend on names them in its directory, joined
-# with `+`, and in its package, joined with `-`; the name changes when the set
-# of consumers does. So `qml.api.domain.session/bench+library+player+...` is
-# `domain-session-bench-library-player-...`. That name is too long for the
-# Windows linker's path limit, so those crates set a short `[lib] name`
+# A crate that several features depend on is named for the helper it
+# produces, not for those features, so the name stays put as the set of
+# consumers changes: the shared session state is `qml.api.domain.session/state`
+# (`domain-session-state`). Those crates set a short `[lib] name`
 # (`session_state`, `session_state_contracts`) as the name the linker sees.
 # App-wide helper crates below every layer are named by the helper, not by
 # their consumers: `app.helper.format` (display strings) and `app.helper.uri`
@@ -123,8 +122,8 @@ app-engine-contracts = { path = "crates/app.engine.contracts" }
 app-core-contracts = { path = "crates/app.core.contracts" }
 app-core = { path = "crates/app.core" }
 app-engine = { path = "crates/app.engine" }
-domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts = { path = "crates/qml.api.domain.session.contracts/bench+library+player+preferences+queue+startup+window_layout" }
-domain-session-bench-library-player-preferences-queue-startup-window-layout = { path = "crates/qml.api.domain.session/bench+library+player+preferences+queue+startup+window_layout" }
+domain-session-state-contracts = { path = "crates/qml.api.domain.session.contracts/state" }
+domain-session-state = { path = "crates/qml.api.domain.session/state" }
 domain-data-platform-contracts = { path = "crates/qml.api.domain.data.contracts/platform" }
 domain-data-platform = { path = "crates/qml.api.domain.data/platform" }
 domain-data-library = { path = "crates/qml.api.domain.data/library" }

@@ -1,5 +1,5 @@
 [package]
-name = "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts"
+name = "domain-session-state-contracts"
 description = "The contracts between the session state, the APIs, the writer, and the QML bridge."
 version.workspace = true
 edition.workspace = true
