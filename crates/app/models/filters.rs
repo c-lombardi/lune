@@ -17,10 +17,10 @@ use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant
 use crate::api::grouping_bar;
 use crate::data::connections;
 use crate::list_model::{self, Role, text};
-use crate::qml::filters::qobject;
-use crate::qml::property::set;
 use crate::session::{self, Change};
 use crate::sort_menu::{SortMenu, headings, headings_variant, menu_variant, sort_menu};
+use crate::transport::filters::qobject;
+use crate::transport::property::set;
 use app_helper_format as format;
 use domain_grouping_bar_contracts::Selection;
 

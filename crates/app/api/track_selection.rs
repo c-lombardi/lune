@@ -2,7 +2,7 @@
 //! [`api_track_selection`] API.
 //!
 //! Which rows an edit selects is not here: it is in
-//! `crates/qml.api.domain/track_selection`. This module builds one
+//! `crates/app/track_selection/domain`. This module builds one
 //! selection per object the QML side asks, applies the state the API returns,
 //! and converts rows and drop lines for QML.
 
@@ -16,8 +16,8 @@ use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QList, QString};
 use domain_track_selection::StandardTrackSelectionDomain;
 
-use crate::qml::property::set;
-use crate::qml::track_selection::qobject;
+use crate::transport::property::set;
+use crate::transport::track_selection::qobject;
 
 static SELECTION: OnceLock<TrackSelection> = OnceLock::new();
 

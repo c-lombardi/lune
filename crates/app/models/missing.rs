@@ -9,8 +9,8 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QVariant};
 
 use crate::list_model::{self, Role, text};
-use crate::qml::missing::qobject;
 use crate::session::{self, Change};
+use crate::transport::missing::qobject;
 use app_helper_format as format;
 
 const ROLES: &[Role<MissingTrack>] = &[

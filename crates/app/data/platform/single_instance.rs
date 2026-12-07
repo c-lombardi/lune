@@ -3,7 +3,7 @@
 
 use cxx_qt_lib::QString;
 
-use crate::qml::single_instance::ffi;
+use crate::transport::single_instance::ffi;
 
 /// Whether the app listening at `address` heard the request. `token` lets
 /// it take focus on Wayland, where only the launched app may.

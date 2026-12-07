@@ -1,0 +1,17 @@
+[package]
+name = "session-bench-library-player-preferences-queue-startup-window-layout-contracts"
+description = "The contracts between the session state, the APIs, the writer, and the QML bridge."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "session_state_contracts"
+
+[dependencies]
+lune-core.workspace = true
+
+[lints]
+workspace = true

@@ -2,7 +2,7 @@
 //! [`api_window_layout`] API.
 //!
 //! Fitting, sizing, and converting are the domain's rules
-//! (`crates/qml.api.domain/window_layout`). The state the layout is saved
+//! (`crates/app/window_layout/domain`). The state the layout is saved
 //! with, and the file it is written to, arrive as ports this module wires and
 //! implements — so all that is left here is reading QML's arguments and
 //! setting the properties QML reads.
@@ -16,14 +16,14 @@ use api_window_layout_contracts::{WindowLayoutApi, WindowLayoutView, WindowSizes
 use app_core::{BrowseState, SortColumn, WindowState};
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QList, QString, QStringList};
+use data_window_layout::FileWindowStore;
 use domain_columns::StandardColumnsDomain;
-use domain_data_window_layout::FileWindowStore;
-use domain_session_window_layout_contracts::WindowLayoutSession;
 use domain_window_layout::StandardWindowLayoutDomain;
+use session_window_layout_contracts::WindowLayoutSession;
 
-use crate::qml::property::set;
-use crate::qml::window_layout::qobject;
 use crate::session;
+use crate::transport::property::set;
+use crate::transport::window_layout::qobject;
 
 static LAYOUT: OnceLock<WindowLayout> = OnceLock::new();
 

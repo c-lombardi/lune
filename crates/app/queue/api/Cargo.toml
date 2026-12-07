@@ -1,0 +1,20 @@
+[package]
+name = "api-queue"
+description = "The Queue API: orchestrates the domain, session, and data ports for the QML bridge."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+api-queue-contracts.workspace = true
+data-queue-contracts.workspace = true
+domain-queue-contracts.workspace = true
+session-queue-contracts.workspace = true
+
+[dev-dependencies]
+domain-queue.workspace = true
+
+[lints]
+workspace = true

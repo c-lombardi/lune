@@ -1,5 +1,5 @@
 //! What the list models share: helpers over Qt's list model base class,
-//! which [`crate::qml::list_model`] declares once so every model's bridge can
+//! which [`crate::transport::list_model`] declares once so every model's bridge can
 //! name it (`#[base = QAbstractListModel]`) and helpers can take any model.
 
 use std::pin::Pin;
@@ -8,7 +8,7 @@ use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
 
-pub use crate::qml::list_model::qobject::QAbstractListModel;
+pub use crate::transport::list_model::qobject::QAbstractListModel;
 
 /// `role` of each of the model's `rows` rows, as one change.
 pub fn role_changed_everywhere(mut model: Pin<&mut QAbstractListModel>, rows: usize, role: i32) {

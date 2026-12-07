@@ -3,7 +3,7 @@
 //! `Columns.qml` reads.
 //!
 //! Which columns exist, their order and their widths are not here: they are
-//! in `crates/qml.api.domain/columns`. This module builds the API once and
+//! in `crates/app/columns/domain`. This module builds the API once and
 //! converts its values, and `WindowLayout` asks the same domain to size them.
 
 use std::sync::OnceLock;
@@ -13,7 +13,7 @@ use api_columns_contracts::{ColumnView, ColumnsApi};
 use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QStringList, QVariant};
 use domain_columns::StandardColumnsDomain;
 
-use crate::qml::columns::qobject;
+use crate::transport::columns::qobject;
 
 static COLUMNS: OnceLock<Columns> = OnceLock::new();
 
