@@ -16,7 +16,7 @@ fn an_error_shows_its_cause_once_even_with_its_chain() {
         },
         EngineError::Decode {
             path,
-            cause: symphonia::core::errors::Error::IoError(io()),
+            cause: Box::new(symphonia::core::errors::Error::IoError(io())),
         },
         EngineError::resample(io()),
         EngineError::Output {

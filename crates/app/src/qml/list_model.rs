@@ -1,5 +1,5 @@
 //! Qt's list model base class, declared once for every model's bridge
-//! (`#[base = QAbstractListModel]`) and for [`crate::models::list_model`].
+//! (`#[base = QAbstractListModel]`) and for [`crate::list_model`].
 
 #![expect(
     unsafe_code,

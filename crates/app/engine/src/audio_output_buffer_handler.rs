@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use rtrb::Producer;
 
-use crate::contracts::PlayQueue;
+use crate::PlayQueue;
 use crate::convert::Converter;
 use crate::output::{OutputSpec, Waker};
 use crate::queue::{EntryId, QueueEntry};

@@ -11,68 +11,18 @@ use std::time::Duration;
 
 use rtrb::RingBuffer;
 
+#[cfg(test)]
+use crate::OutputKind;
 use crate::audio_output_buffer_handler::{AudioOutputBufferHandler, Command};
-use crate::contracts::PlayQueue;
-use crate::output::{self, Output, OutputKind, OutputSpec};
-use crate::queue::{EntryId, QueueEntry};
+use crate::output::{self, Output, OutputSpec};
 use crate::render::{Renderer, Shared};
 use crate::timeline::{Timeline, lock};
 use crate::units::frames_to_duration;
-use crate::{EngineError, Result};
+use crate::{
+    AudioPlayer, EngineError, PlayQueue, PlaybackState, PlayerConfig, QueueEntry, Result, Status,
+};
 
 const DISCARD_CAPACITY: usize = 64;
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct PlayerConfig {
-    pub output: OutputKind,
-    /// Audio buffered ahead of the device. Larger survives longer stalls,
-    /// such as a sleeping disk waking to open the next track; it does not
-    /// delay pause, seek, or skip (stale audio is discarded).
-    pub buffer: Duration,
-    /// Off, the next track is opened only after the current one has played
-    /// out, as players that don't do gapless playback do.
-    pub gapless: bool,
-}
-
-impl Default for PlayerConfig {
-    fn default() -> Self {
-        Self {
-            output: OutputKind::Device { preferred: None },
-            buffer: Duration::from_secs(5),
-            gapless: true,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PlaybackState {
-    Stopped,
-    Playing,
-    Paused,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Status {
-    pub state: PlaybackState,
-    /// The entry whose audio is being played (not decoded).
-    pub entry: Option<EntryId>,
-    /// Goes up each time playback of an entry starts, not when it seeks, so
-    /// an entry played again (repeated) is told apart from its last
-    /// playthrough. 0 while stopped.
-    pub playthrough: u64,
-    pub position: Duration,
-    pub duration: Option<Duration>,
-    /// Callbacks that ran out of audio while more was expected.
-    pub underruns: u64,
-    /// The output device reported an error (e.g. it was unplugged) and
-    /// playback is silent.
-    pub output_failed: bool,
-    /// The output plays in place of the preferred device, which is
-    /// connected again: reopen the player to switch back.
-    pub preferred_back: bool,
-    pub output_rate: u32,
-    pub output_channels: usize,
-}
 
 /// Handle to the audio engine. Dropping it stops playback and joins the threads.
 pub struct Player {
@@ -282,3 +232,61 @@ impl Drop for Player {
 #[cfg(test)]
 #[path = "tests/player_test.rs"]
 mod tests;
+
+impl AudioPlayer for Player {
+    fn play(&self, entry: QueueEntry) -> Result<()> {
+        Player::play(self, entry)
+    }
+
+    fn play_from(&self, entry: QueueEntry, position: Duration) -> Result<()> {
+        Player::play_from(self, entry, position)
+    }
+
+    fn pause(&self) {
+        Player::pause(self);
+    }
+
+    fn resume(&self) {
+        Player::resume(self);
+    }
+
+    fn toggle_pause(&self) {
+        Player::toggle_pause(self);
+    }
+
+    fn stop(&self) -> Result<()> {
+        Player::stop(self)
+    }
+
+    fn seek(&self, position: Duration) -> Result<()> {
+        Player::seek(self, position)
+    }
+
+    fn next(&self) -> Result<()> {
+        Player::next(self)
+    }
+
+    fn previous(&self) -> Result<()> {
+        Player::previous(self)
+    }
+
+    fn queue_changed(&self) -> Result<()> {
+        Player::queue_changed(self)
+    }
+
+    fn regain(&self) -> Result<()> {
+        Player::regain(self)
+    }
+
+    fn set_gapless(&self, gapless: bool) -> Result<()> {
+        Player::set_gapless(self, gapless)
+    }
+
+    fn set_volume(&self, volume: f32) {
+        Player::set_volume(self, volume);
+    }
+
+    fn status(&self) -> Status {
+        Player::status(self)
+    }
+}

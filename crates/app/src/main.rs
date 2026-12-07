@@ -2,19 +2,40 @@
 // a file instead (`logging::HAS_CONSOLE`). Debug builds keep the console for the log.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-// One module per folder, each named after it: `api/` is the QML-facing
-// objects and the layers they reach, `models/` the list models behind the
-// views, and `qml/` the CXX-Qt bridges and the helpers they set their
-// properties with. `main.rs` is the process entry, and its own work is
-// `api::startup`.
-mod api;
+// One folder per consumer feature: each holds the API and/or list model that
+// names it. `data/` holds the resources the features share, `session.rs` the
+// state they share, and `qml/` the CXX-Qt bridges (one folder, which CXX-Qt
+// requires). `main.rs` is the process entry, and its own work is
+// `startup::api`.
+mod album_grid;
+mod albums;
+mod bench;
+mod columns;
 mod config;
+mod data;
+mod filters;
+mod grouping_bar;
+mod left_out;
+mod library;
+mod list_model;
 mod logging;
-mod models;
+mod missing;
+mod player;
+mod playlists;
+mod preferences;
 mod qml;
+mod queue;
+mod self_test;
+mod session;
+mod session_provider;
+mod sort_menu;
+mod startup;
 #[cfg(test)]
 #[path = "tests/test_util.rs"]
 mod test_util;
+mod track_properties;
+mod track_selection;
+mod window_layout;
 
 use std::time::Instant;
 
@@ -33,7 +54,7 @@ fn main() -> anyhow::Result<()> {
 
 fn run(started: Instant) -> anyhow::Result<()> {
     let config = config::from_command_line(started)?;
-    api::startup::run(config)
+    startup::api::run(config)
 }
 
 #[cfg(test)]

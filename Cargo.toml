@@ -10,7 +10,11 @@ members = [
     # the QML entry point: `qml.api`, then `qml.api.domain`, and
     # `qml.api.domain.session` and `qml.api.domain.data` behind it. Each folder
     # holds its features' implementation crates, and the matching
-    # `<path>.contracts` folder holds their contracts. Helpers below every
+    # `<path>.contracts` folder holds their contracts. `app.session.contracts` and
+    # `app.data.contracts` hold the app-wide ports for the shared session and
+    # data layers, which the app implements behind its contract surfaces.
+    # `engine.contracts` holds the audio engine's player and queue ports. A
+    # boundary is named after itself, not put in a grouping folder. Helpers below every
     # layer sit in a directory named by the features that use them. `lune-core`
     # stays at `crates/`, since both binaries use it.
     "crates/app/qml.api.contracts/grouping_bar",
@@ -21,6 +25,9 @@ members = [
     "crates/app/qml.api.contracts/track_selection",
     "crates/app/qml.api.contracts/window_layout",
     "crates/app/qml.api.contracts/startup",
+    "crates/app/app.session.contracts",
+    "crates/app/app.data.contracts",
+    "crates/app/engine.contracts",
     "crates/app/qml.api/grouping_bar",
     "crates/app/qml.api/player",
     "crates/app/qml.api.contracts/queue",
@@ -106,6 +113,9 @@ api-preferences-contracts = { path = "crates/app/qml.api.contracts/preferences" 
 api-track-selection-contracts = { path = "crates/app/qml.api.contracts/track_selection" }
 api-window-layout-contracts = { path = "crates/app/qml.api.contracts/window_layout" }
 api-startup-contracts = { path = "crates/app/qml.api.contracts/startup" }
+app-session-contracts = { path = "crates/app/app.session.contracts" }
+app-data-contracts = { path = "crates/app/app.data.contracts" }
+engine-contracts = { path = "crates/app/engine.contracts" }
 domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts = { path = "crates/app/qml.api.domain.session.contracts/bench+library+player+preferences+queue+startup+window_layout" }
 domain-session-bench-library-player-preferences-queue-startup-window-layout = { path = "crates/app/qml.api.domain.session/bench+library+player+preferences+queue+startup+window_layout" }
 domain-data-platform-contracts = { path = "crates/app/qml.api.domain.data.contracts/platform" }

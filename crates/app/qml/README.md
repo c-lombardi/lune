@@ -19,7 +19,7 @@ crates/app/qml/panes/TrackPane.qml
   uses the QML object            TrackSelection
     declared in                  crates/app/src/qml/track_selection.rs
                                  #[qml_element] type TrackSelection = super::TrackSelectionRust
-      whose methods call         crates/app/src/api/track_selection.rs
+      whose methods call         crates/app/src/track_selection/api.rs
                                  (the composition root: builds the API once, maps QVariants)
         which orchestrates       crates/app/qml.api/track_selection/   (Qt-free rules)
           through its seam       crates/app/qml.api.contracts/track_selection/
@@ -42,8 +42,9 @@ sources (`src/qml/*.rs`, `qml/**/*.qml`, this file) and fails when they disagree
 
 The complete QML surface: every object, the bridge declaring it, and the slice
 implementing it. `—` means the bridge still holds its own orchestration in
-`src/api/`; two are only slices' contracts so far (`library` and
-`preferences` have `qml.api.contracts/<name>` but no `qml.api/<name>` yet).
+`src/<feature>/api.rs` or `model.rs`; two are only slices' contracts so far
+(`library` and `preferences` have `qml.api.contracts/<name>` but no
+`qml.api/<name>` yet).
 
 | QML object | Bridge | Slice |
 | --- | --- | --- |
@@ -84,7 +85,7 @@ layers it crosses are the ones in the sections above.
    `Player.play("view", index)` for the row the view starts at.
 4. `src/qml/player.rs` — the bridge's `play` calls the app's composition
    root with the row.
-5. `src/api/player.rs` — `play` asks the slice for its instructions, then
+5. `src/player/api/mod.rs` — `play` asks the slice for its instructions, then
    copies the new state into the QObject's properties. It holds no queue
    rules: it builds the API once from `StandardPlayerDomain`, the session
    slice (`qml.api.domain.session/player`, over the session state and one
@@ -113,22 +114,23 @@ layers it crosses are the ones in the sections above.
    then
    `lune_engine::Player::play` takes it.
 8. `crates/app/engine/src/player.rs` — `play` decodes off the UI thread
-   (`engine/src/decoder.rs`), the output starts (`engine/src/output/`), and
+   (`engine/src/audio_output_buffer_handler.rs`), the output starts
+   (`engine/src/output/`), and
    the renderer mixes the decoded ring into the device buffer
    (`engine/src/render.rs`, the final point of execution).
 
 The return path is the poll, not a callback:
 
-- `src/api/player.rs` polls `lune_engine::Player::status` every 100 ms while
+- `src/player/api/mod.rs` polls `lune_engine::Player::status` every 100 ms while
   playing and 250 ms stopped, and hands it to the slice as a
   `TransportStatus`.
 - `qml.api/player/src/player.rs` `status` sees a new entry or playthrough,
   makes it the queue's current row (`PlayerSource::set_current_slot`), saves
   and counts the play (`PlayerSession::track_changed`), and publishes it to
   the views that mark it (`set_now_playing`, `current_row_changed`).
-- `src/api/player.rs` `show_track` copies the returned track into the
+- `src/player/api/mod.rs` `show_track` copies the returned track into the
   object's properties; the queue pane hears of the row through
-  `src/api/queue.rs`; the library writer saves the queue
+  `src/queue/api.rs`; the library writer saves the queue
   (`qml.api.domain.data/library/src/writer/`); and what plays after the last
   track is `PlayQueue::next_after` in the same session state crate.
 

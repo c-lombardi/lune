@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use super::{EntryId, QueueEntry};
-use crate::contracts::PlayQueue;
+use crate::PlayQueue;
 
 #[derive(Debug, Default)]
 pub struct VecQueue {

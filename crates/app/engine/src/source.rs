@@ -67,7 +67,7 @@ impl Source {
         }
         let decode_err = |cause| EngineError::Decode {
             path: path.to_path_buf(),
-            cause,
+            cause: Box::new(cause),
         };
         let file = File::open(path).map_err(|cause| EngineError::Open {
             path: path.to_path_buf(),
@@ -212,7 +212,7 @@ impl Source {
                 Err(cause) => {
                     return Err(EngineError::Decode {
                         path: self.path.clone(),
-                        cause,
+                        cause: Box::new(cause),
                     });
                 }
             };
@@ -228,7 +228,7 @@ impl Source {
                 Err(cause) => {
                     return Err(EngineError::Decode {
                         path: self.path.clone(),
-                        cause,
+                        cause: Box::new(cause),
                     });
                 }
             };
@@ -290,7 +290,7 @@ impl Source {
             )
             .map_err(|cause| EngineError::Decode {
                 path: self.path.clone(),
-                cause,
+                cause: Box::new(cause),
             })?;
         self.decoder.reset();
         // Frames between where the demuxer landed and where we want to be,

@@ -1,7 +1,8 @@
 //! This crate must stay free of Qt types and platform-specific (`std::os::*`) APIs.
+//! Its public port is `engine-contracts`; callers hold an `AudioPlayer` and
+//! implement `PlayQueue`, and only the composition root names [`Player`].
 
 mod audio_output_buffer_handler;
-mod contracts;
 mod convert;
 mod error;
 mod mp4_gapless;
@@ -16,11 +17,13 @@ mod test_util;
 mod timeline;
 mod units;
 
-pub use contracts::PlayQueue;
-pub use error::{EngineError, Result};
-pub use output::{OutputDevice, OutputKind, output_devices};
-pub use player::{PlaybackState, Player, PlayerConfig, Status};
-pub use queue::{EntryId, QueueEntry, VecQueue};
+pub use engine_contracts::{
+    AudioPlayer, EngineError, EntryId, OutputDevice, OutputKind, PlayQueue, PlaybackState,
+    PlayerConfig, QueueEntry, Result, Status,
+};
+pub use output::output_devices;
+pub use player::Player;
+pub use queue::VecQueue;
 
 /// Test-only allocator that counts allocations per thread, so tests can
 /// prove realtime code paths never allocate.

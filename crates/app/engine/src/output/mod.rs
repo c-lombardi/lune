@@ -8,9 +8,8 @@
 
 mod capture;
 mod device;
+mod devices;
 mod handle;
-mod kind;
-mod output_device;
 mod signal;
 mod spec;
 mod start;
@@ -18,9 +17,9 @@ mod waker;
 
 pub(crate) use start::start;
 
+pub(crate) use crate::OutputKind;
+pub use devices::output_devices;
 pub use handle::Output;
-pub use kind::OutputKind;
-pub use output_device::{OutputDevice, output_devices};
 pub use signal::Signal;
 pub use spec::OutputSpec;
 pub use waker::Waker;

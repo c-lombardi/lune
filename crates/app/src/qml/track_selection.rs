@@ -3,7 +3,7 @@
     reason = "the CXX-Qt bridge below generates its FFI glue as unsafe code"
 )]
 
-use crate::api::track_selection::TrackSelectionRust;
+use crate::track_selection::api::TrackSelectionRust;
 
 #[cxx_qt::bridge]
 pub mod qobject {

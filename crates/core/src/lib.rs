@@ -3,7 +3,7 @@
 
 mod art;
 mod browse;
-mod contracts;
+pub mod contracts;
 mod db;
 mod error;
 mod id3_repair;

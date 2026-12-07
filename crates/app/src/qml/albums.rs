@@ -3,7 +3,7 @@
     reason = "the CXX-Qt bridge below generates its FFI glue as unsafe code"
 )]
 
-use crate::models::albums::AlbumListModelRust;
+use crate::albums::model::AlbumListModelRust;
 
 #[cxx_qt::bridge]
 pub mod qobject {

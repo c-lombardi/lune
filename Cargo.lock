@@ -210,6 +210,21 @@ name = "api-window-layout-contracts"
 version = "1.2.8"
 
 [[package]]
+name = "app-data-contracts"
+version = "1.2.8"
+dependencies = [
+ "lune-core",
+]
+
+[[package]]
+name = "app-session-contracts"
+version = "1.2.8"
+dependencies = [
+ "domain-session-bench-library-player-preferences-queue-startup-window-layout-contracts",
+ "lune-core",
+]
+
+[[package]]
 name = "arrayvec"
 version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1037,6 +1052,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine-contracts"
+version = "1.2.8"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "enum-primitive-derive"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1530,6 +1552,8 @@ dependencies = [
  "api-track-selection-contracts",
  "api-window-layout",
  "api-window-layout-contracts",
+ "app-data-contracts",
+ "app-session-contracts",
  "clap",
  "cxx",
  "cxx-qt",
@@ -1565,6 +1589,7 @@ dependencies = [
  "domain-window-layout",
  "domain-window-layout-contracts",
  "embed-resource",
+ "engine-contracts",
  "library-player-preferences-queue-track-properties-format",
  "lune-core",
  "lune-engine",
@@ -1611,6 +1636,7 @@ name = "lune-engine"
 version = "1.2.8"
 dependencies = [
  "cpal",
+ "engine-contracts",
  "lune-core",
  "proptest",
  "rtrb",

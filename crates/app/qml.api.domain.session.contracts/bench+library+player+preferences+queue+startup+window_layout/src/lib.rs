@@ -6,9 +6,11 @@
 //! session's own structures. Each type lives in the file named after it.
 
 pub mod change;
+pub mod listed;
 pub mod save;
 pub mod save_sink;
 
 pub use change::Change;
+pub use listed::Listed;
 pub use save::Save;
 pub use save_sink::SaveSink;

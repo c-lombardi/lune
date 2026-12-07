@@ -3,7 +3,7 @@
     reason = "the CXX-Qt bridge below generates its FFI glue as unsafe code"
 )]
 
-use crate::models::grouping_bar::GroupingBarRust;
+use crate::grouping_bar::model::GroupingBarRust;
 
 #[cxx_qt::bridge]
 pub mod qobject {

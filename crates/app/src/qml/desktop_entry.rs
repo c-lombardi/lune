@@ -9,7 +9,7 @@ pub mod ffi {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
 
-        include!("lune-app/src/api/domain/data/platform/desktop_entry.h");
+        include!("lune-app/src/data/platform/desktop_entry.h");
         #[namespace = "lune"]
         #[cxx_name = "setDesktopFileName"]
         fn set_desktop_file_name(name: &QString);

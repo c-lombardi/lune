@@ -3,7 +3,7 @@
     reason = "the CXX-Qt bridge below generates its FFI glue as unsafe code"
 )]
 
-use crate::api::self_test::SelfTestRust;
+use crate::self_test::api::SelfTestRust;
 
 #[cxx_qt::bridge]
 pub mod qobject {

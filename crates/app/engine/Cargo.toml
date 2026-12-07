@@ -9,6 +9,7 @@ publish.workspace = true
 
 
 [dependencies]
+engine-contracts.workspace = true
 # ALSA lists every PCM of every card (hw:, plughw:, front:, surround..., dmix:)
 # and none of the sound server's outputs, such as Bluetooth. On Linux, cpal
 # plays through PulseAudio (PipeWire's pipewire-pulse on Fedora) when its

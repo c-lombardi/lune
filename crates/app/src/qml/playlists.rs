@@ -3,7 +3,7 @@
     reason = "the CXX-Qt bridge below generates its FFI glue as unsafe code"
 )]
 
-use crate::models::playlists::PlaylistsRust;
+use crate::playlists::model::PlaylistsRust;
 
 #[cxx_qt::bridge]
 pub mod qobject {

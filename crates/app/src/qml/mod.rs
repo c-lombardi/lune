@@ -1,7 +1,7 @@
 //! Rust's bridges to Qt, one per file: every object QML can use, with its
 //! properties, signals, and invokable methods, and the C++ helpers Rust calls.
-//! The code behind each is in [`crate::api`] (the objects), [`crate::models`]
-//! (the list models), or [`crate::api::domain::data::platform`] (the OS adapters).
+//! The code behind each is in the feature folders' `api` or `model` modules, or
+//! in [`crate::data::platform`] (the OS adapters).
 //! CXX-Qt needs every bridge of a QML module in one
 //! folder (QTBUG-93443), which is why they are kept apart from their code.
 

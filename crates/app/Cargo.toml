@@ -60,7 +60,7 @@ domain-data-queue.workspace = true
 domain-data-queue-contracts.workspace = true
 # The Player slice: its API, its session over the session state, its data over
 # the queue and library, and the contracts of the layers it orchestrates. It
-# is wired in `src/api/player.rs`, whose `PlayerData` adapter is what the data
+# is wired in `src/player/api/mod.rs`, whose `PlayerData` adapter is what the data
 # layer reads and edits.
 api-player.workspace = true
 domain-player.workspace = true
@@ -76,6 +76,9 @@ api-track-selection.workspace = true
 domain-track-selection.workspace = true
 api-window-layout.workspace = true
 api-startup.workspace = true
+app-session-contracts.workspace = true
+app-data-contracts.workspace = true
+engine-contracts.workspace = true
 domain-window-layout.workspace = true
 domain-session-window-layout-contracts.workspace = true
 domain-window-layout-contracts.workspace = true
