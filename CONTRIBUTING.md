@@ -36,7 +36,7 @@ Cargo workspace (packages are named `lune-core`, `lune-engine`, `lune-pulse-cook
 
   The app-wide contracts for the shared layers stay inside it, since only its providers implement them: `crates/app/session/contract.rs` carries the `Session` port and `crates/app/data/connections.rs` the library-connection port. They carry no Qt and no `lune-engine`; the app implements them in the private providers above.
 
-  The vertical slices behind those objects are crates beside the app: `crates/qml.api/<feature>` is the API that orchestrates a feature, and `qml.api.domain`, `qml.api.domain.session`, and `qml.api.domain.data` are its layers, each with its contracts in `<path>.contracts/<feature>`. A package is named `<layer>-<feature>`: the layer is every dot-separated segment after `qml.api` up to `.contracts` (`api` for `qml.api.contracts`), and `-contracts` follows the feature for a crate in a `.contracts` folder. So `qml.api/queue` is `api-queue`, `qml.api.domain.data/library` is `domain-data-library`, `qml.api.domain.data.contracts/platform` is `domain-data-platform-contracts`, and `crates/app.helper.format` is `app-helper-format`. A crate that more than one feature depends on is named for the helper it produces, not for those features: the shared session state is `qml.api.domain.session/state` (`domain-session-state`), so its path does not change as features come and go. The session crates set a short `[lib] name` (`session_state`, `session_state_contracts`), which is the name their code and the linker use. A crate depends on the crates below it and on their contracts, never on a layer above it: what it needs from above is a port it declares and the app implements (`crates/qml.api.domain.data/library/src/contracts/`).
+  The vertical slices behind those objects are crates beside the app: `crates/qml.api/<feature>` is the API that orchestrates a feature, and `qml.api.domain`, `qml.api.domain.session`, and `qml.api.domain.data` are its layers, each with its contracts in `<path>.contracts/<feature>`. A package is named `<layer>-<feature>`: the layer is every dot-separated segment between the consumer chain and `.contracts`, and `-contracts` follows the feature for a crate in a `.contracts` folder. So the api slice's contracts are `qml.app.api.contracts/<feature>` (`api-<feature>-contracts`: the app consumes what the api slice produces), `qml.api/queue` is `api-queue`, `qml.api.domain.data/library` is `domain-data-library`, `qml.api.domain.data.contracts/platform` is `domain-data-platform-contracts`, and `crates/app.helper.format` is `app-helper-format`. A crate that more than one feature depends on is named for the helper it produces, not for those features: the shared session state is `qml.api.domain.session/state` (`domain-session-state`), so its path does not change as features come and go. The session crates set a short `[lib] name` (`session_state`, `session_state_contracts`), which is the name their code and the linker use. A crate depends on the crates below it and on their contracts, never on a layer above it: what it needs from above is a port it declares and the app implements (`crates/qml.api.domain.data/library/src/contracts/`).
 
 ## Layers
 
@@ -48,8 +48,8 @@ through its implementation.
 | --- | --- | --- |
 | QML views | `crates/qml/` | the bridge declarations in `crates/app/transport/`: the QML object names, properties, signals, and invokables; no rules |
 | Transport | `crates/app/transport/` | one bridge per QML object, marshalling only |
-| Inbound startup | `qml.api/startup`, `crates/app/api/startup.rs` | `qml.api.contracts/startup` |
-| API | `crates/app/api/<feature>.rs`, `qml.api/<feature>` | `qml.api.contracts/<feature>` |
+| Inbound startup | `qml.api/startup`, `crates/app/api/startup.rs` | `qml.app.api.contracts/startup` |
+| API | `crates/app/api/<feature>.rs`, `qml.api/<feature>` | `qml.app.api.contracts/<feature>` |
 | Domain | `qml.api.domain/<feature>`, rules in the unsliced `api/<feature>.rs` | `qml.api.domain.contracts/<feature>` |
 | Session | `crates/app/session/mod.rs`, `qml.api.domain.session/*` | `crates/app/session/contract.rs`, and the session slice contracts |
 | Data | `crates/app/data`, `crates/app/data/library.rs`, `qml.api.domain.data/*` | `crates/app/data/connections.rs`, `crates/app/data/opening.rs`, and the data slice contracts |
@@ -66,7 +66,7 @@ private provider modules in `crates/app/` implement them.
 There is deliberately no `qml.src.contracts` crate. QML cannot import Rust;
 its only inbound surface is the CXX-Qt bridge declarations in `crates/app/transport`, which
 name every object, property, signal, and invokable it may use. The code behind
-that surface is `crates/app/api/<feature>.rs` or `crates/app/models/<feature>.rs`. `qml.api.contracts` is
+that surface is `crates/app/api/<feature>.rs` or `crates/app/models/<feature>.rs`. `qml.app.api.contracts` is
 the next seam down (API to domain/session/data), not QML to the app.
 `crates/app/tests/qml_api_map_test.rs` and `crates/qml/README.md` keep the QML
 usage map true, so adding an object or using one from a new view fails the
@@ -110,7 +110,7 @@ The folders are the map of execution, so a change that skips them makes the map 
 
 ### Adding a QML object
 
-1. `crates/qml.api.contracts/<object>/` — a crate named `api-<object>-contracts`, one file per type, re-exported from `lib.rs`.
+1. `crates/qml.app.api.contracts/<object>/` — a crate named `api-<object>-contracts`, one file per type, re-exported from `lib.rs`.
 2. `crates/app/api/<object>.rs` — the object's fields and methods: it builds those contracts and calls the layers, while the Qt side stays in the bridge.
 3. `crates/app/transport/<object>.rs` — the CXX-Qt bridge, and its path in `build.rs`'s list (a bridge left out of that list silently doesn't exist).
 4. `crates/app/tests/<object>/api_test.rs` — `crates/app/tests/` mirrors the feature folders.
@@ -131,7 +131,7 @@ parses the command line and calls `api::startup::run`, nothing else. The
 order of a launch — take the library, hand off to a running instance, open
 the session, compose the QML APIs, prepare the platform, run Qt, then save —
 lives in `crates/qml.api/startup` over the ports in
-`crates/qml.api.contracts/startup`. The app's implementations of those
+`crates/qml.app.api.contracts/startup`. The app's implementations of those
 ports (the lock, the second instance, Qt, the session) are
 `crates/app/api/startup.rs`, so everything Qt- or platform-specific is
 there and not in the rules; the session itself is behind

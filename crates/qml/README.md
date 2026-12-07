@@ -7,7 +7,7 @@ per API, and this directory is grouped one folder per role.
 
 ## How a view reaches an API
 
-QML cannot see `qml.api` or `qml.api.contracts` at all. It sees exactly one
+QML cannot see `qml.api` or `qml.app.api.contracts` at all. It sees exactly one
 surface: the CXX-Qt bridge in `crates/app/transport/`, which declares the QML object and
 registers it in the module's `qmldir`. The bridge is the only place the two
 worlds meet.
@@ -22,11 +22,11 @@ crates/qml/panes/TrackPane.qml
       whose methods call         crates/app/track_selection/api.rs
                                  (the composition root: builds the API once, maps QVariants)
         which orchestrates       crates/qml.api/track_selection/   (Qt-free rules)
-          through its seam       crates/qml.api.contracts/track_selection/
+          through its seam       crates/qml.app.api.contracts/track_selection/
                                  (Rust traits and values; no Qt, invisible to QML)
 ```
 
-So the answer to "does QML talk to `qml.api` through `qml.api.contracts`" is no:
+So the answer to "does QML talk to `qml.api` through `qml.app.api.contracts`" is no:
 QML talks only to the bridge, the bridge talks to the API crate, and contracts
 are the Rust seam between that crate and the domain, session and data crates.
 A contract crate is never imported by a `.qml` file and holds no Qt type.
@@ -48,7 +48,7 @@ sources (`transport/*.rs`, `qml/**/*.qml`, this file) and fails when they disagr
 The complete QML surface: every object, the bridge declaring it, and the slice
 implementing it. `—` means the bridge still holds its own orchestration in
 `crates/app/api/<feature>.rs` or `crates/app/models/<feature>.rs`; two are only slices' contracts so far
-(`library` and `preferences` have `qml.api.contracts/<name>` but no
+(`library` and `preferences` have `qml.app.api.contracts/<name>` but no
 `qml.api/<name>` yet).
 
 | QML object | Bridge | Slice |
@@ -109,7 +109,7 @@ layers it crosses are the ones in the sections above.
    - `PlayerSession::save` and `queue_edited` save the queue and tell the
      queue pane it changed.
    - the returned `Outgoing` carries `play: slot` and `queue_changed`.
-7. `qml.api.contracts/player` — `Outgoing::apply` runs the instructions in
+7. `qml.app.api.contracts/player` — `Outgoing::apply` runs the instructions in
    the contract's order over the bridge's `AudioOutput`: the level, the
    seek, the entry, the stop, the pause, the queue's news, the gain. The
    bridge only carries each one out: `session::entry_of`, in the session
