@@ -47,7 +47,7 @@ sources (`transport/*.rs`, `qml/**/*.qml`, this file) and fails when they disagr
 
 The complete QML surface: every object, the bridge declaring it, and the slice
 implementing it. `—` means the bridge still holds its own orchestration in
-`crates/app/api/<feature>.rs` or `models/<feature>.rs`; two are only slices' contracts so far
+`crates/app/api/<feature>.rs` or `crates/app/models/<feature>.rs`; two are only slices' contracts so far
 (`library` and `preferences` have `qml.api.contracts/<name>` but no
 `qml.api/<name>` yet).
 
@@ -90,7 +90,7 @@ layers it crosses are the ones in the sections above.
    `Player.play("view", index)` for the row the view starts at.
 4. `transport/player.rs` — the bridge's `play` calls the app's composition
    root with the row.
-5. `src/player/api/mod.rs` — `play` asks the slice for its instructions, then
+5. `crates/app/api/player/mod.rs` — `play` asks the slice for its instructions, then
    copies the new state into the QObject's properties. It holds no queue
    rules: it builds the API once from `StandardPlayerDomain`, the session
    slice (`qml.api.domain.session/player`, over the session state and one
@@ -98,7 +98,7 @@ layers it crosses are the ones in the sections above.
    (`qml.api.domain.data/player`, over the `PlayerData` adapter there), and
    hands the result to its output. What it still owns is the Qt side:
    opening and closing the output, polling it, media keys, and covers.
-6. `qml.api/player/src/player.rs` — `Player::play`:
+6. `crates/qml.api/player/src/player.rs` — `Player::play`:
    - `StandardPlayerDomain::selection` (`qml.api.domain/player`) turns
      `"view"` and the row into a `Selection`.
    - `PlayerSource::replace_view` (`SessionPlayer` in
@@ -114,7 +114,7 @@ layers it crosses are the ones in the sections above.
    seek, the entry, the stop, the pause, the queue's news, the gain. The
    bridge only carries each one out: `session::entry_of`, in the session
    state crate
-   (`qml.api.domain.session/bench+library+player+preferences+queue+startup+window_layout/src/lib.rs`),
+   (`crates/qml.api.domain.session/bench+library+player+preferences+queue+startup+window_layout/src/lib.rs`),
    reads the slot's path and ReplayGain and builds the engine's `QueueEntry`,
    then
    `lune_engine::Player::play` takes it.
@@ -126,17 +126,17 @@ layers it crosses are the ones in the sections above.
 
 The return path is the poll, not a callback:
 
-- `src/player/api/mod.rs` polls `lune_engine::Player::status` every 100 ms while
+- `crates/app/api/player/mod.rs` polls `lune_engine::Player::status` every 100 ms while
   playing and 250 ms stopped, and hands it to the slice as a
   `TransportStatus`.
-- `qml.api/player/src/player.rs` `status` sees a new entry or playthrough,
+- `crates/qml.api/player/src/player.rs` `status` sees a new entry or playthrough,
   makes it the queue's current row (`PlayerSource::set_current_slot`), saves
   and counts the play (`PlayerSession::track_changed`), and publishes it to
   the views that mark it (`set_now_playing`, `current_row_changed`).
-- `src/player/api/mod.rs` `show_track` copies the returned track into the
+- `crates/app/api/player/mod.rs` `show_track` copies the returned track into the
   object's properties; the queue pane hears of the row through
-  `src/queue/api.rs`; the library writer saves the queue
-  (`qml.api.domain.data/library/src/writer/`); and what plays after the last
+  `crates/app/api/queue.rs`; the library writer saves the queue
+  (`crates/qml.api.domain.data/library/src/writer/`); and what plays after the last
   track is `PlayQueue::next_after` in the same session state crate.
 
 ## What each file uses
