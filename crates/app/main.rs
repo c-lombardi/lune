@@ -5,10 +5,12 @@
 // Each layer is a module with a `contract.rs` (what the rest of the app may
 // name, `app.<layer>.contracts`) and a `domain/` (the implementation,
 // `app.<layer>.domain`): `api/`, `models/`, `data/`, and `session/`.
-// `qml.transport/` is the CXX-Qt bridge contract with QML (one folder, which
-// CXX-Qt requires). Its path is the dotted name, so the module it holds is
-// loaded through `#[path]` as `transport`. `main.rs` is the process entry and
-// calls `api::contract::run`.
+// `qml.transport/` holds the CXX-Qt bridges with QML (one folder, which CXX-Qt
+// requires) and `qml.transport.contracts/` is its contract, a module rather
+// than a crate. Both paths are dotted names no identifier can be, so they are
+// loaded through `#[path]` as `transport` and `transport_contracts`; the
+// transport layer re-exports the latter as its `contract`. `main.rs` is the
+// process entry and calls `api::contract::run`.
 mod api;
 mod config;
 mod data;
@@ -21,6 +23,8 @@ mod session;
 mod test_util;
 #[path = "qml.transport/mod.rs"]
 mod transport;
+#[path = "qml.transport.contracts/mod.rs"]
+mod transport_contracts;
 
 use std::time::Instant;
 

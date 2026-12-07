@@ -34,9 +34,9 @@ are the Rust seam between that crate and the domain, session and data crates.
 A contract crate is never imported by a `.qml` file and holds no Qt type.
 
 The bridge declarations are therefore the inbound contract, gathered as the
-module `qml.transport.contracts` (`crates/app/qml.transport/contract.rs`): there
-is no `qml.src.contracts` crate, because QML cannot import Rust and a duplicate
-crate could only drift from the bridge. The map below and its test are what keep
+module `qml.transport.contracts` (`crates/app/qml.transport.contracts/mod.rs`):
+there is no `qml.src.contracts` crate, because QML cannot import Rust and a
+duplicate crate could only drift from the bridge. The map below and its test are what keep
 the inbound surface honest.
 
 One name runs through the whole chain: the QML object, the Rust bridge type,

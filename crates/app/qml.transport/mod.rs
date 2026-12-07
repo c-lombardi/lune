@@ -1,14 +1,17 @@
 //! Rust's bridges to Qt, one per file: every object QML can use, with its
 //! properties, signals, and invokable methods, and the C++ helpers Rust calls.
-//! [`contract`] is the one surface the views and the rest of the app name;
-//! the bridges are crate-visible so it can re-export them.
+//! [`contract`] is the one surface the views and the rest of the app name; it
+//! lives in the dotted folder beside this one, `qml.transport.contracts`, and
+//! is re-exported here so callers reach it through the layer. The bridges are
+//! crate-visible so it can re-export them.
 //! The code behind each is in `api/contract.rs` and `api/domain/`,
 //! `models/contract.rs` and `models/domain/`, or [`crate::data::domain::platform`]
 //! (the OS adapters).
 //! CXX-Qt needs every bridge of a QML module in one
 //! folder (QTBUG-93443), which is why they are kept apart from their code.
 
-pub(crate) mod contract;
+pub(crate) use crate::transport_contracts as contract;
+
 pub(crate) mod album_grid;
 pub(crate) mod albums;
 pub(crate) mod bench;

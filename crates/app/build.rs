@@ -38,6 +38,7 @@ fn main() -> std::io::Result<()> {
     // views live beside the crate's code in `qml/`; the bridges in `qml.transport/`.
     println!("cargo::rerun-if-changed=qml");
     println!("cargo::rerun-if-changed=qml.transport");
+    println!("cargo::rerun-if-changed=qml.transport.contracts");
     println!("cargo::rerun-if-changed=../../packaging/icon/lune-1024.png");
 
     // cxx-qt registers each QML file at `qrc:/qt/qml/com/lune/player/<path>`
