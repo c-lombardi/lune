@@ -19,7 +19,7 @@ Three checks keep it true, all under `crates/app/tests/`:
 
 | Check | What it holds |
 | --- | --- |
-| `architecture_test` | contract folder naming, `#[path]` loading, contract re-export, dependency direction, contract boundaries, one version per third-party crate |
+| `architecture_test` | contract folder naming, `#[path]` loading, contract re-export, dependency direction, contract boundaries, one version per third-party crate, and which modules may name another layer's `domain/` |
 | `package_names_test` | every crate's package name is derived from its folder path |
 | `qml_api_map_test` | every QML view, bridge, and object is the one `crates/app/qml/README.md` documents |
 
@@ -63,6 +63,17 @@ contract in the matching `<path>.contracts/<feature>`
    layer, never above it.
 3. A contract may name only other contracts and the foundation crates
    (`lune-core`, `lune-pulse-cookie`, `thiserror`) — no Qt, no OS, no engine.
+
+## Reaching into another layer
+
+Call the layer below through its `contract`, never its `domain/`: a module may
+name another layer's `domain/` only when it is a composition root installing an
+implementation into a port, or a Qt or OS adapter that the contract able to
+carry it cannot name. Either way the file is one entry, with its reason, in
+`IMPLEMENTATION_REACH` in `crates/app/tests/architecture_test.rs`. The test
+fails both ways: a reach that is not recorded, and an entry that no longer
+reaches anything, so the table cannot outlive its reason. Do not widen an entry
+to a folder or a pattern.
 
 ## A new third-party dependency
 

@@ -14,6 +14,9 @@
 //! - a crate's dependencies point down: an implementation may name only the
 //!   implementations at or below its own layer, and a `.contracts` crate may
 //!   name only other contracts and the foundation crates;
+//! - a module names another layer's `domain/` only where the module is a
+//!   composition root or a Qt/OS adapter whose reason is recorded, so every
+//!   other call goes through that layer's `contract`;
 //! - a third-party crate's version lives in the root `[workspace.dependencies]`
 //!   (or in the short platform-only list below), so a new dependency is a
 //!   decision about the layer that adapts it, not a line in one manifest.
@@ -486,6 +489,153 @@ fn an_implementation_depends_only_on_implementations_at_or_below_its_layer() {
         problems.is_empty(),
         "these crates depend upward:\n{}",
         problems.join("\n")
+    );
+}
+
+/// The layer a file of the `lune-app` binary belongs to: the folder it sits in,
+/// or the layer a `.contracts` folder is named for. `None` for a file at the
+/// app root, which belongs to no layer.
+fn owner_of(path: &str) -> Option<String> {
+    let (top, _) = path.split_once('/')?;
+    let name = top.strip_suffix(".contracts").unwrap_or(top);
+    name.rsplit('.').next().map(str::to_owned)
+}
+
+/// Every `crate::<layer>::domain` a source names, as the layer it reaches.
+/// Comments are dropped, so a doc comment may still describe a path.
+fn domains_named(source: &str) -> Vec<String> {
+    let mut named = Vec::new();
+    for line in source.lines() {
+        let mut code = line.split("//").next().unwrap_or_default();
+        while let Some(at) = code.find("crate::") {
+            code = &code[at + "crate::".len()..];
+            let chain: String = code
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == ':')
+                .collect();
+            let segments: Vec<&str> = chain.split("::").filter(|s| !s.is_empty()).collect();
+            if segments.len() >= 2 && segments[1] == "domain" {
+                named.push(segments[0].to_owned());
+            }
+        }
+    }
+    named
+}
+
+/// The sources of the `lune-app` binary: under `crates/app`, not inside a crate
+/// of its own (there `crate::` names that crate), and not its tests, which may
+/// name the real implementation.
+fn app_sources() -> Vec<PathBuf> {
+    rust_files(&app_dir())
+        .into_iter()
+        .filter(|path| {
+            let rel = relative(path);
+            if rel.starts_with("tests/") || rel.contains("/tests/") {
+                return false;
+            }
+            let mut directory = path.parent();
+            while let Some(dir) = directory {
+                if dir == app_dir() {
+                    return true;
+                }
+                if dir.join("Cargo.toml").is_file() {
+                    return false;
+                }
+                directory = dir.parent();
+            }
+            false
+        })
+        .collect()
+}
+
+/// Files that name another layer's `domain/` on purpose, each with its reason.
+/// One of these is a composition root, where an implementation is installed
+/// into a port; the rest are Qt or OS adapters the layer above drives directly,
+/// because the contract that would carry them cannot name Qt. One file per
+/// entry, never a folder or a pattern, so a new reach is a decision.
+const IMPLEMENTATION_REACH: [(&str, &str); 9] = [
+    (
+        "api/domain/library.rs",
+        "composition root: it opens the library thread and starts the cover cache",
+    ),
+    (
+        "api/domain/preferences.rs",
+        "composition root: it applies the stored scheme through the platform adapter",
+    ),
+    (
+        "api/domain/player/mod.rs",
+        "composition root: the engine, the covers, and media keys meet here",
+    ),
+    (
+        "api/domain/startup.rs",
+        "composition root: the lock, the second instance, the session, and Qt",
+    ),
+    (
+        "session/domain.rs",
+        "the session's Qt side: it installs the library writer as the save sink",
+    ),
+    (
+        "models/domain/albums.rs",
+        "draws cover thumbnails: the cache queues a Qt-thread row update, which a Qt-free contract cannot carry",
+    ),
+    (
+        "models/domain/album_grid.rs",
+        "draws cover thumbnails: the cache queues a Qt-thread row update, which a Qt-free contract cannot carry",
+    ),
+    (
+        "models/domain/queue.rs",
+        "draws cover thumbnails: the cache queues a Qt-thread row update, which a Qt-free contract cannot carry",
+    ),
+    (
+        "models/domain/track_properties.rs",
+        "copies to the clipboard and reveals a file: the Qt and OS adapters, not a port",
+    ),
+];
+
+#[test]
+fn a_module_names_another_layers_domain_only_when_its_reason_is_recorded() {
+    let allowed: BTreeMap<&str, &str> = IMPLEMENTATION_REACH.into_iter().collect();
+    let mut problems = Vec::new();
+    let mut reached: Vec<String> = Vec::new();
+    for path in app_sources() {
+        let rel = relative(&path);
+        let owner = owner_of(&rel);
+        for target in domains_named(&read(&path)) {
+            if owner.as_deref() == Some(target.as_str()) {
+                continue;
+            }
+            if !reached.contains(&rel) {
+                reached.push(rel.clone());
+            }
+            if !allowed.contains_key(rel.as_str()) {
+                problems.push(format!(
+                    "{rel}: names `crate::{target}::domain`, another layer's \
+                     implementation"
+                ));
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "these modules reach past a contract into another layer's `domain/`:\n{}\n\n\
+         Call `crate::<layer>::contract` instead: what a module needs from the \
+         layer below crosses that layer's contract. A composition root that \
+         installs an implementation, or a Qt or OS adapter the contract cannot \
+         carry, is recorded in `IMPLEMENTATION_REACH` in this file with its \
+         reason, one file per entry.",
+        problems.join("\n")
+    );
+    let stale: Vec<&str> = allowed
+        .keys()
+        .copied()
+        .filter(|path| !reached.iter().any(|reached| reached == path))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "`IMPLEMENTATION_REACH` records reaches that no longer happen; \
+         drop the entry so the list keeps stating why each remaining one is \
+         allowed:\n{}",
+        stale.join("\n")
     );
 }
 

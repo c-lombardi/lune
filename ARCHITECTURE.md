@@ -100,12 +100,36 @@ no table row can drift from the tree; and `crates/app/tests/architecture_test.rs
 reads the tree and the manifests generically — a contract folder must name its
 consumers and its producer, a dotted module must be loaded by `main.rs` as the
 module its path spells and be re-exported as `contract`, a crate must not depend
-on an implementation above its layer, a contract may name only other contracts
-and the foundation crates, and a third-party version must live in the root
-`[workspace.dependencies]` — so a folder added later is held to the same shape
-rather than checked against a list of today's names. `cargo metadata --no-deps`
+on an implementation above its layer, a module must not name another layer's
+`domain/` except where the reason is recorded, a contract may name only other
+contracts and the foundation crates, and a third-party version must live in the
+root `[workspace.dependencies]` — so a folder added later is held to the same
+shape rather than checked against a list of today's names. `cargo metadata --no-deps`
 with `cargo tree -i` answer the rest without a build. `AGENTS.md` says what to
 do when one of them fails.
+
+## The implementations a module may name
+
+A layer calls the layer below through that layer's `contract`, not through its
+`domain/`. Two kinds of module may name an implementation, and each is one
+entry with its reason in `IMPLEMENTATION_REACH` in
+`crates/app/tests/architecture_test.rs`:
+
+- **a composition root**, where an implementation is installed into a port:
+  `api/domain/library.rs`, `api/domain/preferences.rs`, `api/domain/player/`,
+  `api/domain/startup.rs`, and `session/domain.rs`, whose Qt side installs the
+  library writer as the save sink;
+- **a Qt or OS adapter the layer above drives directly**, because the contract
+  that would carry it cannot name Qt: the cover cache behind
+  `models/domain/albums.rs`, `models/domain/album_grid.rs`, and
+  `models/domain/queue.rs`, which queues a row update on the Qt thread, and the
+  clipboard and file manager behind `models/domain/track_properties.rs`. Those
+  models name `crate::data::contract` for the library itself; only the adapters
+  they hold are reached directly.
+
+The list is one file and one reason per entry, never a folder or a pattern, so
+a new reach is a decision. The test also fails when an entry no longer reaches
+anything, so the list cannot outlive its reason.
 
 ## Layout
 
@@ -275,7 +299,7 @@ The folders are the map of execution, so a change that skips them makes the map 
 
 1. **A folder's path is its access path.** In `crates/app/`, each layer is a folder with its contract in the dotted folder beside it (`api.contracts/`, its surface, `app.<layer>.contracts`) and `domain/` (its implementation, `app.<layer>.domain`); inside `domain/`, the file or folder names the feature: `api/domain/player/`, `models/domain/albums.rs`, `data/domain/library.rs`. A slice crate's folder mirrors its package path with `/` for `.` (`qml.api.domain.data.platform` is `crates/app/qml.api.domain.data/platform`). Every folder is a module of the same name (`api/domain/player/mod.rs` is `player`); only the dotted `qml.transport/` and `.contracts/` folders and the tests use `#[path]`, since a dotted name is no identifier.
 2. **Contracts are apart from implementations.** The values that cross a boundary live in a crate beside it, one type per file, with no Qt and no `lune-engine`, and nothing on them but the conversions that name or parse the value (`Source::from_name`). `lune-core`'s value types are the exception, as the session contracts carry `Playlist` (`Save::Playlists`). What a crate needs from a layer *above* it is a port it declares in its own `src/contracts/`, which the app implements at the composition root (`crates/app/api/domain/queue.rs` for the queue's data, `crates/app/session/domain.rs` for the library writer). The shared session and connection ports are `crates/app/session.contracts/mod.rs` and `crates/app/data.contracts/connections.rs`, and the implementations are the private provider modules beside them. The audio engine's port is `crates/app/engine.contracts`; `crates/app/api/domain/player/` is the only composition root that names the engine's concrete `Player`.
-3. **Dependencies point down.** `api` → `domain` → `domain.session` → `domain.data`, with the helper crates named by their consumers and `lune-core` below all of them. A layer may depend on another layer's *contracts* — they are the vocabulary it returns and reads — never on its implementation. `[dev-dependencies]` may use one, as the API's tests use the real domain.
+3. **Dependencies point down.** `api` → `domain` → `domain.session` → `domain.data`, with the helper crates named by their consumers and `lune-core` below all of them. A layer may depend on another layer's *contracts* — they are the vocabulary it returns and reads — never on its implementation; the few files that do are the composition roots and Qt or OS adapters listed in `IMPLEMENTATION_REACH` in `crates/app/tests/architecture_test.rs`. `[dev-dependencies]` may use one, as the API's tests use the real domain.
 4. **One type per file, with its impls.** A file holds one `struct`, `enum`, `trait`, or `union` and the `impl` blocks for it; a module with several types is a folder with one file per type and a `mod.rs` that re-exports them. Internal ports go in that crate's `src/contracts/`.
 5. **Name the boundary, don't bury it.** A directory or package name states the relationship: `app.engine.contracts`, `app.core.contracts`, `qml.models.contracts/`, `session/domain.rs`. A contract is always the dotted folder beside its layer, even when it holds one type, because its name is the access path; do not add any other wrapper folder that only groups one implementation, and flatten it so the name is visible where it is used. Nest when the path mirrors a real access path or a module with several files (`qml.api.domain.data/...`), not to build a hierarchy for its own sake.
 
@@ -323,8 +347,8 @@ there and not in the rules; the session itself is behind
 - `cargo fmt --all --check` — every file parses, so a module or path typo shows up.
 - `cargo tree -i <crate>` — who depends on it. A layer's crate should list only the layers above it and the composition roots.
 - `cargo test -p lune-app architecture` — contract folder names, `#[path]`
-  loading, contract re-exports, dependency direction, and where a third-party
-  version is declared.
+  loading, contract re-exports, dependency direction, which modules may name
+  another layer's `domain/`, and where a third-party version is declared.
 - `cargo test -p lune-app package_names` — every crate is named for its path,
   so the inventory below still describes the tree.
 - `grep -rn '#\[path' crates/app` — tests, and `main.rs`'s dotted `qml.transport` and `.contracts` modules.
