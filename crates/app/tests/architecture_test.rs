@@ -17,13 +17,15 @@
 //! - a module names another layer's `domain/` only where the module is a
 //!   composition root or a Qt/OS adapter whose reason is recorded, so every
 //!   other call goes through that layer's `contract`;
+//! - every trait a contract declares is one row of `ARCHITECTURE.md`'s port
+//!   map, and every row is one of those traits;
 //! - a third-party crate's version lives in the root `[workspace.dependencies]`
 //!   (or in the short platform-only list below), so a new dependency is a
 //!   decision about the layer that adapts it, not a line in one manifest.
 //!
 //! `AGENTS.md` says what to do when one of these fails.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 fn app_dir() -> PathBuf {
@@ -82,6 +84,13 @@ fn rust_files(root: &Path) -> Vec<PathBuf> {
 
 fn relative(path: &Path) -> String {
     path.strip_prefix(app_dir())
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+fn repo_relative(path: &Path) -> String {
+    path.strip_prefix(repo_root())
         .unwrap_or(path)
         .to_string_lossy()
         .replace('\\', "/")
@@ -636,6 +645,126 @@ fn a_module_names_another_layers_domain_only_when_its_reason_is_recorded() {
          drop the entry so the list keeps stating why each remaining one is \
          allowed:\n{}",
         stale.join("\n")
+    );
+}
+
+/// The traits a source declares, by name: `pub trait X` and
+/// `pub(crate) trait X`.
+fn traits_in(source: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for line in source.lines() {
+        let line = line.trim_start();
+        let rest = line
+            .strip_prefix("pub trait ")
+            .or_else(|| line.strip_prefix("pub(crate) trait "));
+        let Some(rest) = rest else {
+            continue;
+        };
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        if !name.is_empty() {
+            names.push(name);
+        }
+    }
+    names
+}
+
+/// Every trait a contract declares, as `(name, file)`: from a `.contracts`
+/// crate or folder, or from a crate's own `contracts/` folder (`src/contracts/`,
+/// or a module's `contracts/`).
+fn declared_ports() -> Vec<(String, String)> {
+    let mut ports = Vec::new();
+    for path in rust_files(&repo_root()) {
+        let file = repo_relative(&path);
+        let segments: Vec<&str> = file.split('/').collect();
+        let inside_contracts = segments[..segments.len().saturating_sub(1)]
+            .iter()
+            .any(|segment| *segment == "contracts" || segment.ends_with(".contracts"));
+        if !inside_contracts {
+            continue;
+        }
+        for name in traits_in(&read(&path)) {
+            ports.push((name, file.clone()));
+        }
+    }
+    ports
+}
+
+/// The names in `ARCHITECTURE.md`'s port map: the first cell of every table row
+/// under `## The ports`, which is the trait the row is about.
+fn port_map() -> Vec<String> {
+    let text = read(&repo_root().join("ARCHITECTURE.md"));
+    let mut in_section = false;
+    let mut names = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(heading) = line.strip_prefix("## ") {
+            in_section = heading.trim() == "The ports";
+            continue;
+        }
+        if !in_section {
+            continue;
+        }
+        let Some(cell) = line.strip_prefix("| `") else {
+            continue;
+        };
+        let name: String = cell.chars().take_while(|c| *c != '`').collect();
+        if !name.is_empty() {
+            names.push(name);
+        }
+    }
+    names
+}
+
+#[test]
+fn the_port_map_names_every_contract_trait_and_nothing_else() {
+    let mut declared: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (name, file) in declared_ports() {
+        declared.entry(name).or_default().push(file);
+    }
+    let mapped = port_map();
+    let rows: BTreeSet<&String> = mapped.iter().collect();
+
+    let mut problems = Vec::new();
+    for (name, files) in &declared {
+        if !rows.contains(name) {
+            problems.push(format!(
+                "{name} ({}) is declared but has no row in the port map",
+                files.join(", ")
+            ));
+        }
+    }
+    for name in &rows {
+        if !declared.contains_key(*name) {
+            problems.push(format!(
+                "the port map's row `{name}` names no trait in a contracts folder"
+            ));
+        }
+    }
+    let mut counted: BTreeMap<&String, usize> = BTreeMap::new();
+    for name in &mapped {
+        *counted.entry(name).or_default() += 1;
+    }
+    for (name, count) in &counted {
+        if *count > 1 {
+            problems.push(format!("the port map has {count} rows for `{name}`"));
+        }
+    }
+    assert!(
+        counted.len() >= 40,
+        "the port map lists only {} traits; the map and this reader have drifted apart",
+        counted.len()
+    );
+    assert!(
+        problems.is_empty(),
+        "the port map in `ARCHITECTURE.md` no longer matches the tree:\n{}\n\n\
+         Every trait declared in a `.contracts` crate or folder, or in a crate's \
+         `contracts/` folder, is one row of `## The ports` naming its contract, \
+         its implementor, and the composition root that injects it, and no row \
+         names anything else. Fix the map, or the contract, not this test.",
+        problems.join("\n")
     );
 }
 

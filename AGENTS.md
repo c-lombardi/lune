@@ -19,7 +19,7 @@ Three checks keep it true, all under `crates/app/tests/`:
 
 | Check | What it holds |
 | --- | --- |
-| `architecture_test` | contract folder naming, `#[path]` loading, contract re-export, dependency direction, contract boundaries, one version per third-party crate, and which modules may name another layer's `domain/` |
+| `architecture_test` | contract folder naming, `#[path]` loading, contract re-export, dependency direction, contract boundaries, one version per third-party crate, which modules may name another layer's `domain/`, and that `ARCHITECTURE.md`'s port map lists every contract trait |
 | `package_names_test` | every crate's package name is derived from its folder path |
 | `qml_api_map_test` | every QML view, bridge, and object is the one `crates/app/qml/README.md` documents |
 

@@ -227,10 +227,11 @@ The last three are internal ports: a slice crate declares what it needs from
 above in its own `src/contracts/` and the app fills it, which is how a piece of
 the slice stays testable without the session or Qt.
 
-This map is documentation, not a check. `architecture_test` holds the crate
-direction, the contract boundary, and the recorded implementation reaches; it
-does not know that a trait has a row here, so a new port adds its row when it
-lands and a deleted implementor takes its row with it.
+`architecture_test` holds this map to the tree, in both directions:
+`the_port_map_names_every_contract_trait_and_nothing_else` reads every trait
+declared in a `.contracts` crate or folder and in a crate's own `contracts/`
+folder, and requires a row for each — and no row without one — so a new port
+adds its row when it lands and a deleted one takes its row with it.
 
 ## Layout
 
