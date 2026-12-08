@@ -5,7 +5,7 @@
 //! is re-exported here so callers reach it through the layer. The bridges are
 //! crate-visible so it can re-export them.
 //! The code behind each is in `api.contracts/` and `api/domain/`,
-//! `models.contracts/` and `models/domain/`, or [`crate::data::domain::platform`]
+//! `qml.models.contracts/` and `models/domain/`, or [`crate::data::domain::platform`]
 //! (the OS adapters).
 //! CXX-Qt needs every bridge of a QML module in one
 //! folder (QTBUG-93443), which is why they are kept apart from their code.

@@ -3,6 +3,9 @@
 //! models call, and the startup entry. The implementations are in
 //! `app.api.domain`.
 //!
+//! Called by `app` (`main.rs` calls `run`), by `models` (the `grouping_bar` and
+//! `queue` surfaces), and by `qml` through the payloads the bridges hold.
+//!
 //! This is the dotted folder beside `api/`, named for the access path; `api/mod.rs`
 //! re-exports it as its `contract`.
 

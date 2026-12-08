@@ -5,6 +5,9 @@
 //! change through [`Change`]. Features read and write it only through
 //! [`Session`]; the implementation and its Qt-thread delivery stay in the app.
 //!
+//! Called by `api`, by `models`, and by this layer's own `domain.rs`, which
+//! implements [`Session`].
+//!
 //! This is the dotted folder beside `session/`, named for the access path;
 //! `session/mod.rs` re-exports it as its `contract`.
 

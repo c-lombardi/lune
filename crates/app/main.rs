@@ -3,14 +3,15 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 // Each layer has a `domain/` (the implementation, `app.<layer>.domain`) and a
-// contract in the dotted folder beside it (what the rest of the app may name,
-// `app.<layer>.contracts`): `api.contracts/`, `models.contracts/`,
-// `session.contracts/`, and `data.contracts/`. `qml.transport/` holds the
-// CXX-Qt bridges with QML (one folder, which CXX-Qt requires) and
-// `qml.transport.contracts/` is its contract. Dotted names are no identifiers,
-// so every dotted folder is loaded through `#[path]`, and each layer re-exports
-// its own contract as `contract` for its callers. `main.rs` is the process
-// entry and calls `api::contract::run`.
+// contract in the dotted folder beside it, named for the consumer that calls it
+// (what that consumer may name): `api.contracts/`, `session.contracts/`, and
+// `data.contracts/`, which several layers call and so the app root names
+// (`app.<layer>.contracts`), and `qml.models.contracts/`, which only QML calls.
+// `qml.transport/` holds the CXX-Qt bridges with QML (one folder, which CXX-Qt
+// requires) and `qml.transport.contracts/` is its contract. Dotted names are no
+// identifiers, so every dotted folder is loaded through `#[path]`, and each
+// layer re-exports its own contract as `contract` for its callers. `main.rs` is
+// the process entry and calls `api::contract::run`.
 mod api;
 mod config;
 mod data;
@@ -25,7 +26,7 @@ mod test_util;
 mod api_contracts;
 #[path = "data.contracts/mod.rs"]
 mod data_contracts;
-#[path = "models.contracts/mod.rs"]
+#[path = "qml.models.contracts/mod.rs"]
 mod models_contracts;
 #[path = "session.contracts/mod.rs"]
 mod session_contracts;

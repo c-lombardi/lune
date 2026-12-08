@@ -1,5 +1,5 @@
 //! The model layer's implementation (`app.models.domain`): one module per list
-//! model. The surface the bridges name is `app.models.contracts`.
+//! model. The surface the bridges name is `qml.models.contracts`.
 
 pub(crate) mod album_grid;
 pub(crate) mod albums;

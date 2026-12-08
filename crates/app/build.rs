@@ -40,7 +40,7 @@ fn main() -> std::io::Result<()> {
     println!("cargo::rerun-if-changed=qml.transport");
     println!("cargo::rerun-if-changed=qml.transport.contracts");
     println!("cargo::rerun-if-changed=api.contracts");
-    println!("cargo::rerun-if-changed=models.contracts");
+    println!("cargo::rerun-if-changed=qml.models.contracts");
     println!("cargo::rerun-if-changed=session.contracts");
     println!("cargo::rerun-if-changed=data.contracts");
     println!("cargo::rerun-if-changed=../../packaging/icon/lune-1024.png");
