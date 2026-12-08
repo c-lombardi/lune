@@ -131,6 +131,107 @@ The list is one file and one reason per entry, never a folder or a pattern, so
 a new reach is a decision. The test also fails when an entry no longer reaches
 anything, so the list cannot outlive its reason.
 
+## The ports
+
+Every trait in this project crosses a layer: it is declared in a contract crate,
+implemented in a crate on the other side of the boundary, and named together in
+exactly one composition root. That is the mechanism behind "dependencies point
+down" — a port lets the caller hold the callee without naming it, and (for the
+upward ports) lets the layer below ask for something only the layer above has,
+without depending on it.
+
+Each row reads: **Port** — the trait; **Declared in** — the `.contracts` crate
+that owns its name, or the crate's own `src/contracts/` for an internal port;
+**Implemented in** — the one type that fills it; **Injected at** — the
+composition root that names that type and hands it over. An implementation
+crate never names the crate that injects it.
+
+A port is **downward** when the contract sits below its caller and the
+implementation is another layer down (`ColumnsApi`, `Session`), and **upward**
+when the implementation sits above the contract, because the thing the port
+needs belongs to the caller: `SessionSaves`, `SaveSink`, `PlayQueue`, `GainSource`,
+`WindowLayoutSession`, and `AudioOutput`. The `Send + Sync` bounds are the map's
+second axis: the ports that cross a thread have them, the ones that stay on the
+Qt thread (`LibraryLock`, `Ui`, `AudioOutput`, `FileManager`, `MediaControls`)
+do not.
+
+### Below the app
+
+| Port | Declared in | Implemented in | Injected at |
+| --- | --- | --- | --- |
+| `LibraryReader` | `crates/app/core.contracts` | `crates/app/core` (`OpenLibrary`) | `crates/app/core`'s `open_read_only`, the only way the app makes one |
+| `AudioPlayer` | `crates/app/engine.contracts` | `crates/engine` (`Player`) | `crates/app/engine`'s `open`, called by `crates/app/api/domain/player/mod.rs` |
+| `PlayQueue` | `crates/app/engine.contracts` | `crates/app/qml.api.domain.session/state` (`EngineQueue`) | `crates/app/api/domain/player/mod.rs`, as `app_engine::open(config, Arc::new(session::EngineQueue))` — upward: the engine names the app's queue |
+| `GainSource` | `crates/core` (`lune_core::contracts`) | `crates/core` (`ReplayGain`, `Unity`) | `crates/app/api/domain/player/mod.rs`, with `session::set_gain_source(app_core::gain_source(..))` — upward: core's values, the app's settings |
+
+### Between the app's layers
+
+| Port | Declared in | Implemented in | Injected at |
+| --- | --- | --- | --- |
+| `Session` | `crates/app/session.contracts` | `crates/app/session/domain.rs` (`AppSession`) | `session/domain.rs`, the static `APP` that `current()` returns |
+| `Connections` | `crates/app/data.contracts/connections.rs` | `crates/app/data/domain/connections_provider.rs` (`AppConnections`) | `connections_provider.rs`, the static that `current()` returns |
+| `Opening` | `crates/app/data.contracts/opening.rs` | `crates/app/data/domain/connections_provider.rs` (`Opening`) | returned by `AppConnections::opening()`, given to the library thread's notifier |
+| `SessionSaves` | `crates/app/qml.api.domain.data/library/src/contracts` | `crates/app/session/domain.rs` (`SessionForWriter`) | `crates/app/api/domain/library.rs`, as `Arc::new(SessionForWriter)` — upward |
+| `SaveSink` | `crates/app/qml.api.domain.session.contracts/state/src/save_sink.rs` | `crates/app/qml.api.domain.data/library/src/writer.rs` (`Writes`) | `crates/app/session/domain.rs`'s `set_writes`, called from `crates/app/api/domain/library.rs` — upward |
+
+### Startup
+
+The ports `main.rs` runs before Qt exists. `crates/app/qml.api/startup` owns the
+order; `crates/app/api/domain/startup.rs` fills all six.
+
+| Port | Declared in | Implemented in | Injected at |
+| --- | --- | --- | --- |
+| `StartupApi` | `crates/app/qml.api.contracts/startup` | `crates/app/qml.api/startup` (`StandardStartup`) | `crates/app/api/domain/startup.rs` |
+| `LibraryLock` | `crates/app/qml.api.contracts/startup` | `crates/app/api/domain/startup.rs` (`CoreLock`) | `crates/app/api/domain/startup.rs`, in `StandardStartup::new` |
+| `SecondInstance` | `crates/app/qml.api.contracts/startup` | `crates/app/api/domain/startup.rs` (`RunningApp`) | same |
+| `Preparation` | `crates/app/qml.api.contracts/startup` | `crates/app/api/domain/startup.rs` (`Wiring`) | same |
+| `Ui` | `crates/app/qml.api.contracts/startup` | `crates/app/api/domain/startup.rs` (`QtUi`) | same |
+| `Shutdown` | `crates/app/qml.api.contracts/startup` | `crates/app/api/domain/startup.rs` (`SessionShutdown`) | same |
+
+### The QML slices
+
+The slice crates are wired only from the unsliced `api/domain/<feature>.rs`, so
+the bridges name the API object, and the API object holds `Box<dyn …>` traits
+rather than the crates below it.
+
+| Port | Declared in | Implemented in | Injected at |
+| --- | --- | --- | --- |
+| `ColumnsApi` | `crates/app/qml.api.contracts/columns` | `crates/app/qml.api/columns` (`Columns`) | `crates/app/api/domain/columns.rs` |
+| `PlayerApi` | `crates/app/qml.api.contracts/player` | `crates/app/qml.api/player` (`Player`) | `crates/app/api/domain/player/mod.rs` |
+| `QueueApi` | `crates/app/qml.api.contracts/queue` | `crates/app/qml.api/queue` (`Queue`) | `crates/app/api/domain/queue.rs`, in `init` |
+| `GroupingBarApi` | `crates/app/qml.api.contracts/grouping_bar` | `crates/app/qml.api/grouping_bar` (`GroupingBar`) | `crates/app/api/domain/grouping_bar.rs` |
+| `TrackSelectionApi` | `crates/app/qml.api.contracts/track_selection` | `crates/app/qml.api/track_selection` (`TrackSelection`) | `crates/app/api/domain/track_selection.rs` |
+| `WindowLayoutApi` | `crates/app/qml.api.contracts/window_layout` | `crates/app/qml.api/window_layout` (`WindowLayout`) | `crates/app/api/domain/window_layout.rs` |
+| `AudioOutput` | `crates/app/qml.api.contracts/player` | `crates/app/api/domain/player/mod.rs` (`Output`) | `crates/app/api/domain/player/mod.rs`, `Outgoing::apply(&mut Output(..))` — upward |
+| `ColumnsDomain` | `crates/app/qml.api.domain.contracts/columns` | `crates/app/qml.api.domain/columns` (`StandardColumnsDomain`) | `crates/app/api/domain/columns.rs`, and nested inside `StandardWindowLayoutDomain` in `api/domain/window_layout.rs` |
+| `PlayerDomain` | `crates/app/qml.api.domain.contracts/player` | `crates/app/qml.api.domain/player` (`StandardPlayerDomain`) | `crates/app/api/domain/player/mod.rs` |
+| `QueueDomain` | `crates/app/qml.api.domain.contracts/queue` | `crates/app/qml.api.domain/queue` (`StandardQueueDomain`) | `crates/app/api/domain/queue.rs` |
+| `GroupingDomain` | `crates/app/qml.api.domain.contracts/grouping_bar` | `crates/app/qml.api.domain/grouping_bar` (`StandardGroupingDomain`) | `crates/app/api/domain/grouping_bar.rs` |
+| `TrackSelectionDomain` | `crates/app/qml.api.domain.contracts/track_selection` | `crates/app/qml.api.domain/track_selection` (`StandardTrackSelectionDomain`) | `crates/app/api/domain/track_selection.rs` |
+| `WindowLayoutDomain` | `crates/app/qml.api.domain.contracts/window_layout` | `crates/app/qml.api.domain/window_layout` (`StandardWindowLayoutDomain`) | `crates/app/api/domain/window_layout.rs` |
+| `PlayerSession` | `crates/app/qml.api.domain.session.contracts/player` | `crates/app/qml.api.domain.session/player` (`SharedPlayerSession`) | `crates/app/api/domain/player/mod.rs` |
+| `QueueSession` | `crates/app/qml.api.domain.session.contracts/queue` | `crates/app/qml.api.domain.session/queue` (`SharedQueueSession`) | `crates/app/api/domain/queue.rs` |
+| `GroupingSession` | `crates/app/qml.api.domain.session.contracts/grouping_bar` | `crates/app/qml.api.domain.session/grouping_bar` (`SharedGroupingSession`) | `crates/app/api/domain/grouping_bar.rs` |
+| `WindowLayoutSession` | `crates/app/qml.api.domain.session.contracts/window_layout` | `crates/app/api/domain/window_layout.rs` (`SessionWindowLayout`) | `crates/app/api/domain/window_layout.rs` — upward: the window file is the app's |
+| `PlayerSource` | `crates/app/qml.api.domain.data.contracts/player` | `crates/app/qml.api.domain.data/player` (`SessionPlayer`) | `crates/app/api/domain/player/mod.rs` |
+| `QueueSource` | `crates/app/qml.api.domain.data.contracts/queue` | `crates/app/qml.api.domain.data/queue` (`SessionQueue`) | `crates/app/api/domain/queue.rs` |
+| `GroupingStore` | `crates/app/qml.api.domain.data.contracts/grouping_bar` | `crates/app/qml.api.domain.data/grouping_bar` (`FileGroupingStore`) | `crates/app/api/domain/grouping_bar.rs` |
+| `WindowStore` | `crates/app/qml.api.domain.data.contracts/window_layout` | `crates/app/qml.api.domain.data/window_layout` (`FileWindowStore`) | `crates/app/api/domain/window_layout.rs` |
+| `MediaControls` | `crates/app/qml.api.domain.data.contracts/platform` | `crates/app/qml.api.domain.data/platform` (`Souvlaki`) | not injected: `media_controls::system(..)` in `api/domain/player/mod.rs` returns the boxed adapter |
+| `FileManager` | `crates/app/qml.api.domain.data/platform/src/file_manager/contracts` | `crates/app/qml.api.domain.data/platform` (`System`) | not injected: `file_manager::system()` in `models/domain/track_properties.rs` |
+| `PlayerData` | `crates/app/qml.api.domain.data/player/src/contracts` | `crates/app/api/domain/player/mod.rs` (`SessionPlayerData`) | `crates/app/api/domain/player/mod.rs` — upward |
+| `QueueData` | `crates/app/qml.api.domain.data/queue/src/contracts` | `crates/app/api/domain/queue.rs` (`SessionQueueData`) | `crates/app/api/domain/queue.rs` — upward |
+| `CurrentRowNotice` | `crates/app/qml.api.domain.session/player/src/contracts` | `crates/app/api/domain/player/mod.rs` (`QueuePaneNotice`) | `crates/app/api/domain/player/mod.rs` — upward |
+
+The last three are internal ports: a slice crate declares what it needs from
+above in its own `src/contracts/` and the app fills it, which is how a piece of
+the slice stays testable without the session or Qt.
+
+This map is documentation, not a check. `architecture_test` holds the crate
+direction, the contract boundary, and the recorded implementation reaches; it
+does not know that a trait has a row here, so a new port adds its row when it
+lands and a deleted implementor takes its row with it.
+
 ## Layout
 
 Cargo workspace (packages are named `lune-core`, `lune-engine`, `lune-pulse-cookie`, `lune-cli`, `lune-app`, because a package named `core` would shadow Rust's built-in `core`):
