@@ -56,6 +56,9 @@ fn run(started: Instant) -> anyhow::Result<()> {
 }
 
 #[cfg(test)]
+#[path = "tests/architecture_test.rs"]
+mod architecture_test;
+#[cfg(test)]
 #[path = "tests/package_names_test.rs"]
 mod package_names_test;
 #[cfg(test)]

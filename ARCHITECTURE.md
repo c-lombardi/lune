@@ -96,8 +96,16 @@ Three checks hold it to this: `crates/app/tests/qml_api_map_test.rs` compares
 the bridges, the views, and `crates/app/qml/README.md`;
 `crates/app/tests/package_names_test.rs` derives every package name under
 `crates/app` from its folder path and fails when a crate is named by hand, so
-no table row can drift from the tree; and `cargo metadata --no-deps` with
-`cargo tree -i` answer the rest without a build.
+no table row can drift from the tree; and `crates/app/tests/architecture_test.rs`
+reads the tree and the manifests generically — a contract folder must name its
+consumers and its producer, a dotted module must be loaded by `main.rs` as the
+module its path spells and be re-exported as `contract`, a crate must not depend
+on an implementation above its layer, a contract may name only other contracts
+and the foundation crates, and a third-party version must live in the root
+`[workspace.dependencies]` — so a folder added later is held to the same shape
+rather than checked against a list of today's names. `cargo metadata --no-deps`
+with `cargo tree -i` answer the rest without a build. `AGENTS.md` says what to
+do when one of them fails.
 
 ## Layout
 
@@ -314,6 +322,9 @@ there and not in the rules; the session itself is behind
 - `cargo metadata --no-deps` — every manifest and the workspace resolve.
 - `cargo fmt --all --check` — every file parses, so a module or path typo shows up.
 - `cargo tree -i <crate>` — who depends on it. A layer's crate should list only the layers above it and the composition roots.
+- `cargo test -p lune-app architecture` — contract folder names, `#[path]`
+  loading, contract re-exports, dependency direction, and where a third-party
+  version is declared.
 - `cargo test -p lune-app package_names` — every crate is named for its path,
   so the inventory below still describes the tree.
 - `grep -rn '#\[path' crates/app` — tests, and `main.rs`'s dotted `qml.transport` and `.contracts` modules.
